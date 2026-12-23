@@ -126,6 +126,7 @@ public sealed class ComposeTests : IDisposable
     [Fact]
     public async Task Repeats_are_remembered_after_a_restart_without_their_contents()
     {
+        Store().Keep(new Candidate(Shop, ""));
         _lock.Open();
         var draft = Draft();
         draft.Document.Text = "secret-body";
