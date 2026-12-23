@@ -5,6 +5,7 @@
 - Connect with a connection string or Microsoft sign-in. The connection is tested before it is saved.
 - Microsoft sign-in lists your Service Bus namespaces, so you can pick one instead of typing its name.
 - Large namespaces open at once and fill in while you work.
+- Queues open with fewer round trips, and ahead of counts and other background work.
 - Large queues show their newest messages at once and load the rest in the background.
 - Sort queues and topics by name, dead letters or active messages.
 - Long names show their last part first, and the queues with the most dead letters come first.
@@ -17,5 +18,6 @@
 - Reads and changes are paced on Basic and Standard namespaces, so Peekbus doesn’t slow down your apps.
 - Works with the Service Bus emulator, including message counts, which the emulator doesn’t report.
 - Command bar for doing all of this from the keyboard.
+- About panel behind the icon at the top left, with the version, manual and release notes.
 - Light and dark themes.
 - Sample data for trying it without Azure.

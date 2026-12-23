@@ -10,13 +10,15 @@ public sealed class BackwardReader(Func<long, int, CancellationToken, Task<IRead
 
     public async Task<IReadOnlyList<BusMessage>?> Read(long before, int count, CancellationToken cancel)
     {
+        var messages = new List<BusMessage>();
         if (before == long.MaxValue)
         {
-            if (_lastEnd > 0 && await ReadFromLastEnd(count, cancel) is { } known) return known;
-            if (await FindEnd(cancel) is not { } found) return null;
-            before = _lastEnd = found;
+            before = Math.Max(0, _lastEnd - count);
+            var known = _lastEnd > 0 ? await peek(before, IBus.QuickRead, cancel) : [];
+            if (known.Count is > 0 and < IBus.QuickRead) messages.AddRange(known);
+            else if (await FindEnd(cancel) is { } found) before = found;
+            else return null;
         }
-        var messages = new List<BusMessage>();
         var window = (long)count;
         while (before > 0 && messages.Count < count)
         {
@@ -34,15 +36,8 @@ public sealed class BackwardReader(Func<long, int, CancellationToken, Task<IRead
             before = from;
             if (inside.Count < count / Growth) window = Math.Min(window * Growth, 1L << PartitionBit);
         }
+        if (messages.Count > 0) _lastEnd = Math.Max(_lastEnd, messages[^1].Sequence + 1);
         return messages;
-    }
-
-    private async Task<IReadOnlyList<BusMessage>?> ReadFromLastEnd(int count, CancellationToken cancel)
-    {
-        var read = await peek(Math.Max(0, _lastEnd - count), IBus.QuickRead, cancel);
-        if (read.Count < count || read.Count == IBus.QuickRead) return null;
-        _lastEnd = read[^1].Sequence + 1;
-        return read;
     }
 
     private async Task<long?> FindEnd(CancellationToken cancel)

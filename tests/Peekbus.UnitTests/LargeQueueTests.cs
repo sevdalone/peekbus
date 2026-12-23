@@ -74,6 +74,29 @@ public class LargeQueueTests
         Assert.Equal(all, found);
     }
 
+    [Theory, InlineData("dense"), InlineData("sparse"), InlineData("random")]
+    public async Task Opening_again_goes_straight_to_the_end(string shape)
+    {
+        var all = Shape(shape);
+        var shown = all[..^20];
+        var reads = 0;
+        var reader = new BackwardReader((from, most, _) =>
+        {
+            reads++;
+            return Task.FromResult<IReadOnlyList<BusMessage>>([.. shown.Where(s => s >= from).Take(most).Select(s => new BusMessage { Sequence = s, Enqueued = default, Body = default })]);
+        });
+        await reader.Read(long.MaxValue, 50, default);
+        shown = all;
+        reads = 0;
+        var newest = await reader.Read(long.MaxValue, 50, default);
+        Assert.Equal(all.TakeLast(newest!.Count), newest.Select(m => m.Sequence));
+        Assert.True(newest.Count >= 50);
+        if (shape == "dense") Assert.Equal(1, reads);
+        shown = all[..^200];
+        newest = await reader.Read(long.MaxValue, 50, default);
+        Assert.Equal(shown.TakeLast(newest!.Count), newest.Select(m => m.Sequence));
+    }
+
     [Fact]
     public async Task Partitioned_queues_are_read_from_the_start()
     {

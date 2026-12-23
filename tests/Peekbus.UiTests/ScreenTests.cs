@@ -501,4 +501,18 @@ public class ScreenTests
         Assert.Equal("order-7970", stage.Shell.Messages.Selected!.Id);
         stage.Shoot($"30-all-loaded-{theme}");
     }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task About_opens_from_the_icon_in_the_top_bar(string theme)
+    {
+        using var stage = await Stage.Sample(Theme(theme));
+        await stage.Click(stage.Find<Button>("AboutButton"));
+        await stage.Settle();
+        var button = stage.Find<Button>("AboutButton");
+        Assert.True(button.Flyout!.IsOpen);
+        Assert.StartsWith("Version 0.", ((Peekbus.Features.About.AboutView)((Flyout)button.Flyout).Content!).GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text);
+        stage.Shoot($"31-about-{theme}");
+        await stage.Press(Key.Escape);
+        Assert.False(button.Flyout.IsOpen);
+    }
 }

@@ -13,7 +13,7 @@ Sign-in uses your Azure CLI session if there is one, otherwise your browser. Pee
 
 Peekbus opens the namespace after one quick check. Large namespaces fill in while you work: the screen shows how many topics have been read, and you can open anything already on the left. Counts refresh every 20 seconds, or less often on namespaces that take long to read.
 
-The menu with the namespace name, at the top left, switches to another namespace, adds one or forgets the current one.
+The menu with the namespace name, at the top left, switches to another namespace, adds one or forgets the current one. The Peekbus icon next to it shows the version and links to this manual, the release notes and the page for reporting a problem.
 
 ## The list on the left
 

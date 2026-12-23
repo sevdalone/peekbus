@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Peekbus.Features.About.AboutView">
+  <StackPanel Width="292" Margin="8,8,8,6" Spacing="14">
+    <StackPanel Orientation="Horizontal" Spacing="12" Margin="8,4,8,0">
+      <Image Source="avares://Peekbus/Assets/Icon/peekbus.png" Width="48" Height="48" RenderOptions.BitmapInterpolationMode="HighQuality" />
+      <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="Peekbus" Classes="h2" /><SelectableTextBlock x:Name="VersionText" Foreground="{DynamicResource InkMuted}" /></StackPanel>
+    </StackPanel>
+    <TextBlock Text="Read, fix and resend Azure Service Bus messages." Classes="wrap" Margin="8,0" />
+    <StackPanel Margin="-5,0">
+      <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="blob/main/docs/MANUAL.md" Click="OnLink" Content="Manual" />
+      <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="blob/main/docs/RELEASE_NOTES.md" Click="OnLink" Content="Release notes" />
+      <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="issues/new" Click="OnLink" Content="Report a problem" />
+      <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="" Click="OnLink" Content="Source code" />
+    </StackPanel>
+    <TextBlock Text="MIT license. Not affiliated with or endorsed by Microsoft." Classes="muted wrap" FontSize="12" Margin="8,0,8,4" />
+  </StackPanel>
+</UserControl>

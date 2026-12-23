@@ -10,7 +10,6 @@ namespace Peekbus.Features.Shell;
 
 public sealed partial class MainWindow : Window
 {
-
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
     private TimeSpan _sinceCounts;
     private bool _mayClose;
@@ -41,6 +40,8 @@ public sealed partial class MainWindow : Window
         Opened += (_, _) => _clock.Start();
         Closed += (_, _) => _clock.Stop();
     }
+
+    public void ShowAbout() => AboutButton.Flyout?.ShowAt(AboutButton);
 
     private ShellViewModel? Shell => DataContext as ShellViewModel;
 

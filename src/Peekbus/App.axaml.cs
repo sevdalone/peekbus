@@ -27,6 +27,11 @@ public sealed class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    private void OnAbout(object? sender, EventArgs click)
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: MainWindow window }) window.ShowAbout();
+    }
+
     private static void ExitAfterFirstFrame(MainWindow window, IClassicDesktopStyleApplicationLifetime desktop) =>
         window.Opened += (_, _) => window.RequestAnimationFrame(_ => window.RequestAnimationFrame(_ =>
         {
