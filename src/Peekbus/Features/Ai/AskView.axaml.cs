@@ -17,7 +17,6 @@ public sealed partial class AskView : UserControl
         AttachedToVisualTree += (_, _) => Follow(DataContext as AskViewModel);
         DetachedFromVisualTree += (_, _) => Follow(null);
         QuestionBox.KeyDown += OnQuestionKey;
-        KeyBox.KeyDown += OnKeyKey;
         Scroller.ScrollChanged += (_, change) =>
         {
             var wasAtEnd = Scroller.Offset.Y - change.OffsetDelta.Y + Scroller.Viewport.Height - change.ViewportDelta.Y >= Scroller.Extent.Height - change.ExtentDelta.Y - NearEnd;
@@ -51,13 +50,6 @@ public sealed partial class AskView : UserControl
     {
         if (key.Key != Key.Enter || _followed is not { } ask) return;
         if (ask.AskCommand.CanExecute(null)) ask.AskCommand.Execute(null);
-        key.Handled = true;
-    }
-
-    private void OnKeyKey(object? sender, KeyEventArgs key)
-    {
-        if (key.Key != Key.Enter || _followed is not { } ask) return;
-        if (ask.SaveKeyCommand.CanExecute(null)) ask.SaveKeyCommand.Execute(null);
         key.Handled = true;
     }
 

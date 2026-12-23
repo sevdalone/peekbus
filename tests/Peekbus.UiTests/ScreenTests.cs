@@ -551,11 +551,60 @@ public class ScreenTests
         await stage.Until(() => stage.Shell.Ask is { IsLooking: false });
         Assert.True(stage.Shell.Ask!.IsSettingUp);
         stage.Shoot($"33-ask-setup-{theme}");
-        stage.Shell.Ask.Key = "sk-test";
+        stage.Shell.Ask.Cloud.Key = "sk-test";
         await stage.Click(stage.Find<Button>("SaveKey"));
         await stage.Until(() => stage.Shell.Ask.NeedsPermission);
-        Assert.Empty(stage.Shell.Ask.Key);
+        Assert.Empty(stage.Shell.Ask.Cloud.Key);
         stage.Shoot($"34-ask-permission-{theme}");
+        Assert.Empty(stage.Ai.Sent);
+    }
+
+    [AvaloniaTheory, InlineData("light", 1440), InlineData("dark", 1440), InlineData("light", 980)]
+    public async Task Any_cloud_service_can_be_set_up(string theme, int width)
+    {
+        using var stage = await Stage.Sample(Theme(theme), width: width);
+        stage.Ai.Services[AiProvider.Claude] = new AiService(AiProvider.Claude, "", []);
+        await stage.Click(stage.Find<Button>("AskAiButton"));
+        await stage.Until(() => stage.Shell.Ask is { IsLooking: false });
+        var ask = stage.Shell.Ask!;
+        ask.ToggleSetupCommand.Execute(null);
+        var cloud = ask.Cloud;
+        CloudChoice Choice(AiProvider provider) => cloud.Choices.Single(c => c.Service.Provider == provider);
+        Assert.Equal((AiProvider.Claude, true), (cloud.Service.Provider, cloud.IsSaved));
+        await stage.Settle();
+        stage.Shoot($"60-cloud-saved-{theme}-{width}");
+        await stage.Click(stage.Window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.DataContext == Choice(AiProvider.Gemini)));
+        Assert.True(cloud.IsMissing);
+        stage.Shoot($"61-cloud-gemini-{theme}-{width}");
+        Choice(AiProvider.AzureOpenAi).IsChosen = true;
+        Assert.Single(cloud.Choices, c => c.IsChosen);
+        cloud.Key = "k";
+        Assert.False(cloud.SaveKeyCommand.CanExecute(null));
+        (cloud.Address, cloud.ModelNames) = ("http://my-resource.openai.azure.com", "shop-gpt");
+        await stage.Settle();
+        await stage.Click(stage.Find<Button>("SaveKey"));
+        Assert.NotEmpty(cloud.AddressProblem);
+        Assert.False(stage.Ai.Services.ContainsKey(AiProvider.AzureOpenAi));
+        stage.Shoot($"62-cloud-azure-{theme}-{width}");
+        Choice(AiProvider.Other).IsChosen = true;
+        Assert.Equal(("", "", ""), (cloud.Key, cloud.Address, cloud.AddressProblem));
+        (cloud.Key, cloud.Address, cloud.ModelNames) = ("k", "https://openrouter.ai/api/v1", "large, small");
+        stage.Ai.Refusal = "openrouter.ai didn’t accept this key. Check it, then save it again.";
+        await stage.Settle();
+        await stage.Click(stage.Find<Button>("SaveKey"));
+        await stage.Until(() => cloud.KeyProblem.Length > 0);
+        Assert.Equal("k", cloud.Key);
+        stage.Shoot($"63-cloud-refused-{theme}-{width}");
+        stage.Ai.Refusal = "";
+        await stage.Click(stage.Find<Button>("SaveKey"));
+        await stage.Until(() => ask.Model?.Provider == AiProvider.Other);
+        Assert.Equal((true, false), (cloud.IsSaved, ask.HasPermission));
+        Assert.Equal(["large", "small"], stage.Ai.Services[AiProvider.Other].Models);
+        await stage.Settle();
+        stage.Shoot($"64-cloud-other-{theme}-{width}");
+        await stage.Click(stage.Find<Button>("ForgetKey"));
+        await stage.Until(() => ask.Model?.Provider == AiProvider.Claude);
+        Assert.True(cloud.IsMissing);
         Assert.Empty(stage.Ai.Sent);
     }
 

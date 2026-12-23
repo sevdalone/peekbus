@@ -4,7 +4,7 @@ using Peekbus.Platform;
 
 namespace Peekbus.Features.Ai;
 
-public enum AiProvider { Ollama, LmStudio, Claude }
+public enum AiProvider { Ollama, LmStudio, Claude, OpenAi, Gemini, AzureOpenAi, Other }
 
 public sealed record AiModel(AiProvider Provider, string Id, string Name, string SendsTo = "")
 {
@@ -28,19 +28,24 @@ public interface IChatModel
 
 public interface IAiModels
 {
-    bool HasClaudeKey { get; }
     Task<IReadOnlyList<AiModel>> Find(CancellationToken cancel);
     IChatModel Connect(AiModel model);
-    void SaveClaudeKey(string key);
-    void ForgetClaudeKey();
+    AiService? Saved(AiProvider provider);
+    Task Save(AiService service, string key, CancellationToken cancel);
+    void Forget(AiProvider provider);
 }
 
 public sealed class AiException(string message) : Exception(message);
+
+public sealed record AiService(AiProvider Provider, string Address, IReadOnlyList<string> Models);
+
+public sealed record AiServices(IReadOnlyList<AiService> All);
 
 public sealed record AiChoices(AiModel? Model, IReadOnlyList<string> Allowed);
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(AiChoices))]
+[JsonSerializable(typeof(AiServices))]
 internal sealed partial class AiJson : JsonSerializerContext;
 
 public sealed class AiSettings(AppFolder folder)

@@ -20,7 +20,7 @@ public sealed class App : Application
             var folder = AppFolder.Default();
             var secrets = SecretStore.ForThisSystem();
             var store = new ConnectionStore(folder, secrets, ConnectionStore.Using(account));
-            var shell = new ShellViewModel(store, folder, new NamespaceFinder(account, () => new SocketsHttpHandler()), new AiModels(secrets, AiModels.Ollama, AiModels.LmStudio, AiModels.Claude), TimeProvider.System);
+            var shell = new ShellViewModel(store, folder, new NamespaceFinder(account, () => new SocketsHttpHandler()), new AiModels(secrets, folder, AiAddresses.Real), TimeProvider.System);
             var window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
             if (desktop.Args?.Contains(Program.MeasureStartup) == true) ExitAfterFirstFrame(window, desktop);

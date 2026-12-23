@@ -71,9 +71,17 @@ Each lookup is listed above the answer. Click one to see exactly what the model 
 
 **A model on this computer.** Install [Ollama](https://ollama.com/download) or [LM Studio](https://lmstudio.ai), download a model that can use tools, and start the app. Peekbus finds it at its usual address. Larger models answer better, and the first question takes longer while the model loads. Peekbus shortens very long lookups for these models.
 
-Ollama can also run models in its own cloud. Peekbus labels those and asks for permission, as it does for Claude. If you set up LM Studio to use a model on another of your computers, your questions go to that computer.
+Ollama can also run models in its own cloud. Peekbus labels those and asks for permission, as it does for the services below. If you set up LM Studio to use a model on another of your computers, your questions go to that computer.
 
-**Claude, with your own API key.** Add an Anthropic API key under the model settings button. Anthropic bills you for what you use. The key is kept in your computer's keychain. Claude Opus 5.6, the first choice, needs an Anthropic account that allows 30-day data retention. If Claude's safety checks decline a question, Anthropic may pass it to another Claude model.
+**A cloud model, with your own API key.** Open the model settings, choose a service and save your key. Peekbus checks the key with the service first, keeps it in your computer's keychain, and marks the service as set up. You can set up several and switch between their models at the top. The service bills you for what you use.
+
+- **Claude.** Claude Opus 5.6, the first choice, needs an Anthropic account that allows 30-day data retention. If Claude's safety checks decline a question, Anthropic may pass it to another Claude model.
+- **OpenAI.** Peekbus asks OpenAI not to store the answers. Your account's own data settings still apply.
+- **Gemini.** On Google's unpaid tier, Google may use what you send to improve its products. Use a key from a project with billing for real messages.
+- **Azure OpenAI.** Enter the address of your resource, such as `https://my-resource.openai.azure.com`, and the name of your deployment. The deployment must support the Responses API and tools.
+- **Other.** Any service with an OpenAI-compatible address, such as OpenRouter (`https://openrouter.ai/api/v1`), Mistral (`https://api.mistral.ai/v1`) or your company's gateway. Enter the model names as the service writes them, and choose models that can use tools. The address must start with `https://`, unless it is on this computer. Peekbus can't tell where a gateway passes your questions on to, so it asks for permission even then.
+
+To change a key, address or model name, choose **Forget it** and enter it again.
 
 A model that runs elsewhere gets nothing until you choose **Allow for this namespace**. That covers one namespace and one service, and you can take it back in the model settings. Your question, the name of the queue you have open, the lookups, and Peekbus's fixed instructions with the namespace name are what is sent.
 

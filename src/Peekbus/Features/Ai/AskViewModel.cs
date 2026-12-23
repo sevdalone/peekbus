@@ -89,6 +89,7 @@ public sealed partial class AskViewModel : ObservableObject
         _connection = connection;
         _lookups = new BusTools(() => [connection], _ => bus, clock);
         (_models, _settings, _current, _open, _showAiApps, _close) = (models, settings, current, open, showAiApps, close);
+        Cloud = new CloudSetupViewModel(models, settings.Model is { IsLocal: false } last ? last.Provider : null, ServicesChanged);
         _instructions = $"You answer questions about {connection.Name}, one Azure Service Bus namespace, inside the Peekbus app. {BusTools.Guidance} "
             + "Look things up before you answer, and never guess names or counts. Give the conclusion first, then the evidence: exact queue names, errors and counts. "
             + "Keep it short. Use plain sentences or a short list, no tables. Say so when you could not check something. "
@@ -115,19 +116,12 @@ public sealed partial class AskViewModel : ObservableObject
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AskCommand))]
     private string _question = "";
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(SaveKeyCommand))]
-    private string _key = "";
-
-    [ObservableProperty]
-    private string _keyProblem = "";
-
     public string Title => "Ask AI";
+    public CloudSetupViewModel Cloud { get; }
     public ObservableCollection<Exchange> Exchanges { get; } = [];
     public IReadOnlyList<string> Examples { get; }
     public bool IsSettingUp => WantsSetup || (Model is null && !IsLooking);
     public bool HasModels => Found.Count > 0;
-    public bool HasKey => _models.HasClaudeKey;
-    public bool NeedsKey => !HasKey;
     public bool IsCloud => Model is { IsLocal: false };
     public bool HasPermission => Model is { } model && _settings.MaySend(_connection.Id, model);
     public bool NeedsPermission => Model is not null && !HasPermission && !IsSettingUp;
@@ -177,8 +171,7 @@ public sealed partial class AskViewModel : ObservableObject
         Model = found.FirstOrDefault(m => m == (Model ?? _settings.Model)) ?? found.FirstOrDefault(m => m.IsLocal) ?? found.FirstOrDefault();
         IsLooking = false;
         OnPropertyChanged(nameof(LocalText));
-        OnPropertyChanged(nameof(HasKey));
-        OnPropertyChanged(nameof(NeedsKey));
+        Cloud.Refresh();
         AskCommand.NotifyCanExecuteChanged();
     }
 
@@ -228,7 +221,7 @@ public sealed partial class AskViewModel : ObservableObject
 
     private async Task Answer(Exchange exchange, AiModel model, CancellationToken cancel)
     {
-        var chat = _models.Connect(model);
+        var chat = await Task.Run(() => _models.Connect(model), cancel);
         for (var round = 0; round < MostRounds; round++)
         {
             exchange.Status = round > 0 ? "Thinking about what it found" : model.IsLocal ? $"Thinking. {model.Name} may need a moment to load." : "Thinking";
@@ -305,39 +298,11 @@ public sealed partial class AskViewModel : ObservableObject
     [RelayCommand]
     private void ToggleSetup() => WantsSetup = !WantsSetup;
 
-    private bool HasTypedKey() => !string.IsNullOrWhiteSpace(Key);
-
-    [RelayCommand(CanExecute = nameof(HasTypedKey))]
-    private async Task SaveKey()
+    private async Task ServicesChanged(AiProvider provider, bool isSaved)
     {
-        KeyProblem = "";
-        try
-        {
-            _models.SaveClaudeKey(Key);
-        }
-        catch (SecretStoreException failure)
-        {
-            KeyProblem = failure.Message;
-            return;
-        }
-        Key = "";
+        if (_looking is { IsCompleted: false } running) await running;
         await Look();
-    }
-
-    [RelayCommand]
-    private async Task ForgetKey()
-    {
-        KeyProblem = "";
-        try
-        {
-            _models.ForgetClaudeKey();
-        }
-        catch (SecretStoreException failure)
-        {
-            KeyProblem = failure.Message;
-            return;
-        }
-        await Look();
+        if (isSaved && Exchanges.Count == 0 && Found.FirstOrDefault(m => m.Provider == provider) is { } added) Model = added;
     }
 
     [RelayCommand]

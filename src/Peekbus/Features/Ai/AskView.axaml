@@ -26,17 +26,7 @@
               <Button x:Name="LookAgain" Classes="small" Margin="0,0,6,6" Command="{Binding LookCommand}" Content="Look again" />
             </WrapPanel>
           </StackPanel>
-          <StackPanel Spacing="8">
-            <TextBlock Text="Claude, with your own API key" Classes="h2" />
-            <TextBlock Text="Your questions and what it looks up go to Anthropic, which bills the key. Peekbus asks before a namespace is used this way." Classes="wrap" />
-            <StackPanel Spacing="6" IsVisible="{Binding NeedsKey}">
-              <TextBlock Text="Anthropic API key" Classes="strong" Margin="0,4,0,0" />
-              <Grid ColumnDefinitions="*,Auto,Auto"><TextBox x:Name="KeyBox" PasswordChar="•" Text="{Binding Key}" AutomationProperties.Name="Anthropic API key" /><Button Grid.Column="1" x:Name="SaveKey" Margin="8,0,0,0" Command="{Binding SaveKeyCommand}" Content="Save key" /><Button Grid.Column="2" Classes="link" Margin="6,0,0,0" Tag="https://platform.claude.com/settings/keys" Click="OnLink" Content="Get a key" /></Grid>
-              <TextBlock Text="Saved in this computer’s keychain, never in a file." Classes="muted wrap" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasKey}"><s:Icon Kind="circle-check" Classes="good" /><TextBlock Text="Your key is saved in this computer’s keychain." /><Button Classes="link" Command="{Binding ForgetKeyCommand}" Content="Forget it" /></StackPanel>
-            <TextBlock Text="{Binding KeyProblem}" Classes="danger wrap" IsVisible="{Binding KeyProblem.Length}" />
-          </StackPanel>
+          <vm:CloudSetupView DataContext="{Binding Cloud}" />
           <StackPanel Spacing="8">
             <TextBlock Text="A Claude subscription" Classes="h2" />
             <TextBlock Text="A subscription works through Claude Code instead. It can read this namespace once you allow it." Classes="wrap" />

@@ -1,18 +1,13 @@
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Peekbus.Features.Ai;
 
-internal sealed class ClaudeChat(HttpClient http, Uri address, string key, string model) : IChatModel
+internal sealed class ClaudeChat(CloudCall cloud, string model) : IChatModel
 {
     private const int MostTokens = 32_000;
-    private const int MostTries = 3;
-    private const string Version = "2026-10-21";
-    private const string Fallback = "server-side-fallback-2026-07-01";
     private const string Data = "data:";
-    private static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(20);
 
     public async Task<Turn.Replied> Reply(string instructions, IReadOnlyList<Turn> turns, IReadOnlyList<BusTool> tools, Action<string> onText, CancellationToken cancel)
     {
@@ -22,9 +17,8 @@ internal sealed class ClaudeChat(HttpClient http, Uri address, string key, strin
             ["cache_control"] = new JsonObject { ["type"] = "ephemeral" }, ["fallbacks"] = "default",
             ["tools"] = new JsonArray([.. tools.Select(t => (JsonNode)new JsonObject { ["name"] = t.Name, ["description"] = t.Description, ["input_schema"] = JsonNode.Parse(t.Schema) })]),
             ["messages"] = new JsonArray([.. turns.Select(Describe)]),
-        }.ToJsonString();
-        using var answer = await Send(() => Request(HttpMethod.Post, address, "/v1/messages", key, body), cancel);
-        using var stream = new StreamReader(await answer.Content.ReadAsStreamAsync(cancel));
+        };
+        using var stream = await cloud.Stream("v1/messages", body, cancel);
         var blocks = new SortedDictionary<int, JsonObject>();
         var inputs = new Dictionary<int, StringBuilder>();
         var stop = "";
@@ -54,66 +48,6 @@ internal sealed class ClaudeChat(HttpClient http, Uri address, string key, strin
             .Select(b => new ToolCall((string)b["id"]!, (string)b["name"]!, AiModels.ParseArguments(b["input"]!.ToJsonString())))];
         var text = string.Concat(blocks.Values.Where(b => (string?)b["type"] == "text").Select(b => (string?)b["text"]));
         return new Turn.Replied(text, calls, new JsonArray([.. blocks.Values]));
-    }
-
-    public static async Task<IReadOnlyList<(string Id, string Name)>> List(HttpClient http, Uri address, string key, CancellationToken cancel)
-    {
-        using var answer = await http.SendAsync(Request(HttpMethod.Get, address, "/v1/models?limit=100", key), cancel);
-        answer.EnsureSuccessStatusCode();
-        using var list = JsonDocument.Parse(await answer.Content.ReadAsStringAsync(cancel));
-        return [.. list.RootElement.GetProperty("data").EnumerateArray().Select(m => (m.GetProperty("id").GetString()!, m.GetProperty("display_name").GetString()!))];
-    }
-
-    private static HttpRequestMessage Request(HttpMethod method, Uri address, string path, string key, string? body = null)
-    {
-        var request = new HttpRequestMessage(method, new Uri(address, path));
-        request.Headers.Add("x-api-key", key);
-        request.Headers.Add("anthropic-version", Version);
-        if (body is null) return request;
-        request.Headers.Add("anthropic-beta", Fallback);
-        request.Content = new StringContent(body, Encoding.UTF8, "application/json");
-        return request;
-    }
-
-    private async Task<HttpResponseMessage> Send(Func<HttpRequestMessage> request, CancellationToken cancel)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            HttpResponseMessage answer;
-            try
-            {
-                answer = await http.SendAsync(request(), HttpCompletionOption.ResponseHeadersRead, cancel);
-            }
-            catch (HttpRequestException)
-            {
-                throw new AiException("Can’t reach Anthropic. Check your network, then ask again.");
-            }
-            if (answer.IsSuccessStatusCode) return answer;
-            var pause = answer.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(attempt);
-            if (attempt < MostTries && pause <= LongestPause && (answer.StatusCode == HttpStatusCode.TooManyRequests || (int)answer.StatusCode >= 500))
-            {
-                answer.Dispose();
-                await Task.Delay(pause, cancel);
-                continue;
-            }
-            using (answer) throw await Explain(answer, cancel);
-        }
-    }
-
-    private static async Task<AiException> Explain(HttpResponseMessage answer, CancellationToken cancel)
-    {
-        if (answer.StatusCode == HttpStatusCode.Unauthorized) return new AiException("Anthropic didn’t accept the API key. Forget it under Model settings, then add a new one.");
-        if (answer.StatusCode == HttpStatusCode.TooManyRequests) return new AiException("Anthropic’s rate limit is reached. Wait a minute, then ask again.");
-        if ((int)answer.StatusCode >= 500) return new AiException("Anthropic is having trouble answering. Wait a minute, then ask again.");
-        var problem = "";
-        try
-        {
-            problem = (string?)JsonNode.Parse(await answer.Content.ReadAsStringAsync(cancel))?["error"]?["message"] ?? "";
-        }
-        catch (Exception unreadable) when (unreadable is JsonException or InvalidOperationException)
-        {
-        }
-        return new AiException($"Anthropic refused the question: {(problem.Length > 0 ? problem : $"error {(int)answer.StatusCode}")}");
     }
 
     private static void Extend(JsonObject block, JsonNode delta, int index, Dictionary<int, StringBuilder> inputs, Action<string> onText)

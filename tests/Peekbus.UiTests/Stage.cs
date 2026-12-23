@@ -36,13 +36,29 @@ internal sealed class FakeAi : IAiModels, IChatModel
     public static readonly AiModel Local = new(AiProvider.Ollama, "qwen3:4b", "qwen3:4b");
     public static readonly AiModel Claude = new(AiProvider.Claude, "claude-opus-5-6", "Claude Opus 5.6", "Anthropic");
     public List<AiModel> Models { get; } = [];
-    public bool HasClaudeKey { get; private set; }
+    public Dictionary<AiProvider, AiService> Services { get; } = [];
+    public string Refusal { get; set; } = "";
     public TaskCompletionSource? Hold { get; set; }
     public List<IReadOnlyList<Turn>> Sent { get; } = [];
-    public Task<IReadOnlyList<AiModel>> Find(CancellationToken cancel) => Task.FromResult<IReadOnlyList<AiModel>>([.. Models, .. HasClaudeKey ? new[] { Claude } : []]);
+    public Task<IReadOnlyList<AiModel>> Find(CancellationToken cancel) => Task.FromResult<IReadOnlyList<AiModel>>([.. Models, .. Services.Values.Select(Offer)]);
     public IChatModel Connect(AiModel model) => this;
-    public void SaveClaudeKey(string key) => HasClaudeKey = true;
-    public void ForgetClaudeKey() => HasClaudeKey = false;
+    public AiService? Saved(AiProvider provider) => Services.GetValueOrDefault(provider);
+    public void Forget(AiProvider provider) => Services.Remove(provider);
+
+    public Task Save(AiService service, string key, CancellationToken cancel)
+    {
+        if (Refusal.Length > 0) throw new AiException(Refusal);
+        Services[service.Provider] = service;
+        return Task.CompletedTask;
+    }
+
+    private static AiModel Offer(AiService service) => service.Provider switch
+    {
+        AiProvider.Claude => Claude,
+        AiProvider.OpenAi => new AiModel(AiProvider.OpenAi, "gpt-6.3-astra", "gpt-6.3-astra", "OpenAI"),
+        AiProvider.Gemini => new AiModel(AiProvider.Gemini, "gemini-helium", "gemini-helium", "Google"),
+        _ => new AiModel(service.Provider, service.Models[0], service.Models[0], new Uri(service.Address).Authority),
+    };
 
     public async Task<Turn.Replied> Reply(string instructions, IReadOnlyList<Turn> turns, IReadOnlyList<BusTool> tools, Action<string> onText, CancellationToken cancel)
     {

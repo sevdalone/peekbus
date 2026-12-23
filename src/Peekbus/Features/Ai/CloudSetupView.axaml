@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Ai" x:Class="Peekbus.Features.Ai.CloudSetupView" x:DataType="vm:CloudSetupViewModel">
+  <StackPanel Spacing="8">
+    <TextBlock Text="A cloud model, with your own API key" Classes="h2" />
+    <TextBlock Text="Your questions and what it looks up go to the service you choose, which bills your key. Peekbus asks before a namespace is used this way." Classes="wrap" />
+    <ItemsControl x:Name="Services" ItemsSource="{Binding Choices}" Margin="0,4,0,0" AutomationProperties.Name="Cloud service">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CloudChoice">
+        <RadioButton GroupName="CloudService" Margin="0,0,20,6" IsChecked="{Binding IsChosen}" AutomationProperties.Name="{Binding Label}"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="{Binding Service.Name}" /><s:Icon Kind="circle-check" Size="14" Classes="good" IsVisible="{Binding IsSaved}" ToolTip.Tip="Set up" /></StackPanel></RadioButton>
+      </DataTemplate></ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock Text="{Binding Service.About}" Classes="wrap" IsVisible="{Binding Service.About.Length}" />
+    <StackPanel Spacing="12" Margin="0,4,0,0" IsVisible="{Binding IsMissing}">
+      <StackPanel Spacing="6" IsVisible="{Binding Service.HasAddress}">
+        <TextBlock Text="{Binding Service.AddressLabel}" Classes="strong" />
+        <TextBox x:Name="AddressBox" Text="{Binding Address}" PlaceholderText="{Binding Service.AddressExample}" AutomationProperties.Name="{Binding Service.AddressLabel}" />
+        <TextBlock Text="{Binding AddressProblem}" Classes="danger wrap" IsVisible="{Binding AddressProblem.Length}" AutomationProperties.LiveSetting="Assertive" />
+      </StackPanel>
+      <StackPanel Spacing="6" IsVisible="{Binding Service.HasAddress}">
+        <TextBlock Text="{Binding Service.ModelLabel}" Classes="strong" />
+        <TextBox x:Name="ModelBox" Text="{Binding ModelNames}" PlaceholderText="{Binding Service.ModelExample}" AutomationProperties.Name="{Binding Service.ModelLabel}" />
+      </StackPanel>
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding Service.KeyLabel}" Classes="strong" />
+        <Grid ColumnDefinitions="*,Auto,Auto"><TextBox x:Name="KeyBox" PasswordChar="•" Text="{Binding Key}" AutomationProperties.Name="{Binding Service.KeyLabel}" /><Button Grid.Column="1" x:Name="SaveKey" Margin="8,0,0,0" Command="{Binding SaveKeyCommand}" Content="Save" /><Button Grid.Column="2" Classes="link" Margin="6,0,0,0" Tag="{Binding Service.KeyPage}" Click="OnLink" IsVisible="{Binding Service.KeyPage.Length}" Content="Get a key" /></Grid>
+        <TextBlock x:Name="Problem" Text="{Binding KeyProblem}" Classes="danger wrap" IsVisible="{Binding KeyProblem.Length}" AutomationProperties.LiveSetting="Assertive" />
+        <Panel><TextBlock Text="The key is saved in this computer’s keychain, never in a file." Classes="muted wrap" IsVisible="{Binding !Status.Length}" /><TextBlock Text="{Binding Status}" Classes="muted wrap" IsVisible="{Binding Status.Length}" AutomationProperties.LiveSetting="Polite" /></Panel>
+      </StackPanel>
+    </StackPanel>
+    <StackPanel Spacing="6" IsVisible="{Binding IsSaved}">
+      <Grid ColumnDefinitions="Auto,Auto,*"><s:Icon Kind="circle-check" Classes="good" Margin="0,0,8,0" /><TextBlock Grid.Column="1" Text="{Binding SavedText}" MaxWidth="480" TextWrapping="Wrap" VerticalAlignment="Center" /><Button Grid.Column="2" x:Name="ForgetKey" Classes="link" Margin="8,0,0,0" HorizontalAlignment="Left" Command="{Binding ForgetKeyCommand}" Content="Forget it" /></Grid>
+      <TextBlock Text="{Binding KeyProblem}" Classes="danger wrap" IsVisible="{Binding KeyProblem.Length}" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>
