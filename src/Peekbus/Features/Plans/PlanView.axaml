@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Plans" x:Class="Peekbus.Features.Plans.PlanView" x:DataType="vm:PlanViewModel">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Grid ColumnDefinitions="*,Auto" Margin="16,14,12,6">
+      <TextBlock Text="{Binding Plan.Title}" Classes="h2" /><Button Grid.Column="1" Classes="small quiet" Command="{Binding CloseCommand}" IsEnabled="{Binding !IsRunning}" ToolTip.Tip="Close" AutomationProperties.Name="Close"><s:Icon Kind="x" /></Button>
+    </Grid>
+    <ScrollViewer Grid.Row="1">
+      <StackPanel Margin="16,6,16,16" Spacing="16">
+        <TextBlock Text="What will happen" Classes="muted strong" IsVisible="{Binding !IsDone}" />
+        <ItemsControl ItemsSource="{Binding Plan.Steps}" IsVisible="{Binding !IsDone}">
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PlanStep">
+            <Grid ColumnDefinitions="26,*,Auto" Margin="0,0,0,14">
+              <Panel VerticalAlignment="Top" HorizontalAlignment="Left" Margin="0,1,0,0"><s:Icon Kind="arrow-right" Size="15" Classes="muted" IsVisible="{Binding !IsWarning}" /><s:Icon Kind="triangle-alert" Size="15" Classes="caution" IsVisible="{Binding IsWarning}" /></Panel>
+              <StackPanel Grid.Column="1"><TextBlock Text="{Binding Title}" Classes="strong wrap" /><TextBlock Text="{Binding Detail}" Classes="muted wrap" /></StackPanel>
+              <TextBlock Grid.Column="2" Text="{Binding Change}" Classes="mono strong" Classes.caution="{Binding IsWarning}" VerticalAlignment="Top" Margin="12,1,0,0" />
+            </Grid>
+          </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Classes="note" IsVisible="{Binding ShowsCaution}"><TextBlock Text="{Binding Plan.Caution}" Classes="caution wrap" /></Border>
+        <StackPanel Spacing="12" IsVisible="{Binding IsReviewing}">
+          <TextBlock Text="{Binding EditedText}" Classes="good wrap" IsVisible="{Binding HasEdits}" />
+          <CheckBox IsChecked="{Binding KeepIds}" IsVisible="{Binding Plan.CanKeepIds}" Content="Keep the original message IDs" ToolTip.Tip="Off by default: each copy gets a new ID" />
+          <StackPanel Spacing="6" IsVisible="{Binding Plan.NeedsTypedName}"><TextBlock Text="{Binding NamePrompt}" Classes="strong" /><TextBox x:Name="NameBox" Text="{Binding TypedName}" AutomationProperties.Name="{Binding NamePrompt}" /></StackPanel>
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding IsRunning}"><ProgressBar Value="{Binding Progress}" /><TextBlock Text="{Binding ProgressText}" Classes="mono muted" /></StackPanel>
+        <Border Classes="note" Classes.good="{Binding IsClean}" IsVisible="{Binding IsDone}"><StackPanel Spacing="4"><TextBlock Text="{Binding ResultTitle}" Classes="strong" /><TextBlock Text="{Binding ResultText}" Classes="wrap" /></StackPanel></Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,12">
+      <Panel>
+        <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding IsReviewing}">
+          <Button Command="{Binding CloseCommand}" Content="Cancel" />
+          <Button Grid.Column="2" x:Name="RunButton" Classes.primary="{Binding IsSafe}" Classes.destroy="{Binding IsDangerous}" Command="{Binding RunCommand}"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="{Binding RunIcon}" Size="14" /><TextBlock Text="{Binding RunLabel}" /></StackPanel></Button>
+        </Grid>
+        <Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsRunning}" />
+        <Button x:Name="DoneButton" Command="{Binding CloseCommand}" Content="Done" HorizontalAlignment="Right" IsVisible="{Binding IsDone}" />
+      </Panel>
+    </Border>
+  </Grid>
+</UserControl>

@@ -1,0 +1,22 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Entities" x:Class="Peekbus.Features.Entities.EntityTreeView" x:DataType="vm:EntityTreeViewModel">
+  <Grid RowDefinitions="Auto,*">
+    <TextBox x:Name="FilterBox" Text="{Binding Filter}" PlaceholderText="Filter entities" Margin="10,10,10,4" AutomationProperties.Name="Filter entities">
+      <TextBox.InnerLeftContent><s:Icon Kind="search" Size="14" Classes="muted" Margin="9,0,0,0" /></TextBox.InnerLeftContent>
+    </TextBox>
+    <ListBox Grid.Row="1" x:Name="List" Classes="tree" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" AutomationProperties.Name="Entities">
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem" x:DataType="vm:EntityRow"><Setter Property="IsEnabled" Value="{Binding IsEntity}" /><Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" /></Style>
+      </ListBox.Styles>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:EntityRow">
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="{Binding Indent}" Background="Transparent">
+            <s:Icon Kind="{Binding Icon}" Size="14" Classes="muted" Margin="0,0,8,0" IsVisible="{Binding IsEntity}" />
+            <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" Classes.muted="{Binding IsHeading}" Classes.strong="{Binding IsHeading}" ToolTip.Tip="{Binding Key}" />
+            <TextBlock Grid.Column="2" Text="{Binding DeadText}" Classes="mono danger strong" Margin="8,0,0,0" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock Grid.Row="1" Text="No entity has this name." Classes="muted" Margin="18,14" VerticalAlignment="Top" IsVisible="{Binding FoundNothing}" />
+  </Grid>
+</UserControl>

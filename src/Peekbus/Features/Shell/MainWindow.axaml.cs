@@ -1,0 +1,122 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Peekbus.Features.Commands;
+using Peekbus.Features.Connections;
+
+namespace Peekbus.Features.Shell;
+
+public sealed partial class MainWindow : Window
+{
+    private static readonly TimeSpan CountInterval = TimeSpan.FromSeconds(20);
+
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
+    private TimeSpan _sinceCounts;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        TitleContent.Margin = OperatingSystem.IsMacOS() ? new Thickness(82, 0, 12, 0) : new Thickness(12, 0, 150, 0);
+        Columns.ColumnDefinitions[0].MinWidth = 180;
+        Columns.ColumnDefinitions[2].MinWidth = 340;
+        Columns.ColumnDefinitions[4].MinWidth = 340;
+        SizeChanged += (_, change) => CommandBox.Width = Math.Clamp(change.NewSize.Width - 560, 340, 520);
+        CommandKey.Text = OperatingSystem.IsMacOS() ? "⌘K" : "Ctrl K";
+        CommandBox.GotFocus += (_, _) => Shell?.Commands.Open();
+        CommandBox.LostFocus += (_, _) => Shell?.Commands.Close();
+        CommandBox.AddHandler(KeyDownEvent, OnCommandKey, RoutingStrategies.Tunnel);
+        CommandList.AddHandler(PointerPressedEvent, OnSuggestion, RoutingStrategies.Tunnel);
+        Messages.EditAsked += () => Inspector.FocusEditor();
+        AddHandler(KeyDownEvent, OnWindowKey, RoutingStrategies.Tunnel);
+        TitleBar.PointerPressed += (_, press) =>
+        {
+            if (press.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            else BeginMoveDrag(press);
+        };
+        _clock.Tick += OnTick;
+        Opened += (_, _) => _clock.Start();
+        Closed += (_, _) => _clock.Stop();
+    }
+
+    private ShellViewModel? Shell => DataContext as ShellViewModel;
+
+    private void OnTick(object? sender, EventArgs tick)
+    {
+        if (Shell is not { } shell) return;
+        shell.Tick();
+        _sinceCounts += _clock.Interval;
+        if (!IsActive || _sinceCounts < CountInterval || shell.Plan is { IsRunning: true }) return;
+        _sinceCounts = TimeSpan.Zero;
+        _ = shell.RefreshCounts();
+    }
+
+    private void OnWindowKey(object? sender, KeyEventArgs key)
+    {
+        if (Shell is not { } shell) return;
+        var command = Shortcuts.Command;
+        switch (key.Key)
+        {
+            case Key.K when key.KeyModifiers == command && shell.IsConnected:
+                CommandBox.Focus();
+                break;
+            case Key.F when key.KeyModifiers == command && shell.IsWorking:
+                Messages.FocusSearch();
+                break;
+            case Key.R when key.KeyModifiers == command:
+                shell.RefreshCommand.Execute(null);
+                break;
+            case Key.Escape when shell.Commands.IsOpen:
+                Messages.FocusTable();
+                break;
+            case Key.Escape when shell.Plan is { IsRunning: false } plan:
+                plan.Close();
+                Messages.FocusTable();
+                break;
+            case Key.Escape when Inspector.IsKeyboardFocusWithin:
+                Messages.FocusTable();
+                break;
+            default:
+                return;
+        }
+        key.Handled = true;
+    }
+
+    private void OnCommandKey(object? sender, KeyEventArgs key)
+    {
+        if (Shell is not { } shell) return;
+        switch (key.Key)
+        {
+            case Key.Down:
+                shell.Commands.Move(1);
+                break;
+            case Key.Up:
+                shell.Commands.Move(-1);
+                break;
+            case Key.Enter:
+                shell.Commands.RunSelected();
+                Messages.FocusTable();
+                break;
+            default:
+                return;
+        }
+        key.Handled = true;
+    }
+
+    private void OnSuggestion(object? sender, PointerPressedEventArgs press)
+    {
+        if ((press.Source as Control)?.DataContext is not Suggestion suggestion || Shell is not { } shell) return;
+        press.Handled = true;
+        shell.Commands.Run(suggestion);
+        Messages.FocusTable();
+    }
+
+    private void OnConnection(object? sender, RoutedEventArgs click)
+    {
+        if (sender is Control { DataContext: Connection connection } && Shell is { } shell) shell.UseCommand.Execute(connection);
+        ConnectionButton.Flyout?.Hide();
+    }
+
+    private void OnFlyoutAction(object? sender, RoutedEventArgs click) => ConnectionButton.Flyout?.Hide();
+}

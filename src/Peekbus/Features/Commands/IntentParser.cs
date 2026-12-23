@@ -46,7 +46,7 @@ public static class IntentParser
 
     private static IReadOnlyList<Suggestion> Starters(CommandContext context)
     {
-        var worst = context.Entities.Where(e => e.DeadLetters > 0).OrderByDescending(e => e.DeadLetters).Take(3)
+        var worst = context.Entities.Where(e => e.DeadLetters > 0 && e.Key != context.CurrentKey).OrderByDescending(e => e.DeadLetters).Take(3)
             .Select(e => Open(e, Shelf.DeadLetters));
         var current = Current(context);
         var here = current is { DeadLetters: > 0 } ? [Resend(current, MessageFilter.None)] : Array.Empty<Suggestion>();

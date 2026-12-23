@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Connections" x:Class="Peekbus.Features.Connections.ConnectView" x:DataType="vm:ConnectViewModel">
+  <ScrollViewer>
+    <StackPanel MaxWidth="520" Margin="24,64" Spacing="18">
+      <StackPanel Spacing="6"><TextBlock Text="Connect to a namespace" FontSize="24" FontWeight="SemiBold" /><TextBlock Text="Peekbus opens it read-only. Nothing changes until you unlock it." Classes="muted wrap" /></StackPanel>
+      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"><StackPanel Orientation="Horizontal">
+        <Button Classes="tab" Classes.on="{Binding UsesConnectionString}" Command="{Binding UseConnectionStringCommand}" Content="Connection string" />
+        <Button Classes="tab" Classes.on="{Binding IsSignIn}" Command="{Binding UseSignInCommand}" Content="Microsoft sign-in" /></StackPanel></Border>
+      <StackPanel Spacing="6" IsVisible="{Binding UsesConnectionString}">
+        <TextBlock Text="Connection string" Classes="strong" />
+        <TextBox x:Name="ConnectionBox" Text="{Binding ConnectionString}" PasswordChar="•" RevealPassword="{Binding #Reveal.IsChecked}" PlaceholderText="Endpoint=sb://" AutomationProperties.Name="Connection string"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
+        <CheckBox x:Name="Reveal" Content="Show it" />
+        <TextBlock Text="Stored in your system keychain, never in a file. It needs Manage rights to list entities." Classes="muted wrap" />
+      </StackPanel>
+      <StackPanel Spacing="6" IsVisible="{Binding IsSignIn}">
+        <TextBlock Text="Namespace name" Classes="strong" />
+        <TextBox Text="{Binding Host}" PlaceholderText="my-namespace" AutomationProperties.Name="Namespace name"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
+        <TextBlock Text="Uses your Azure CLI session if there is one, otherwise your browser opens. You need the Azure Service Bus Data Owner role." Classes="muted wrap" />
+      </StackPanel>
+      <Border Classes="note bad" IsVisible="{Binding Problem.Length}"><TextBlock Text="{Binding Problem}" Classes="wrap" /></Border>
+      <StackPanel Orientation="Horizontal" Spacing="8"><Button Classes="primary" Command="{Binding ConnectCommand}" Content="{Binding ConnectLabel}" /><Button Command="{Binding CancelCommand}" Content="Cancel" IsVisible="{Binding CanCancel}" /></StackPanel>
+      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,16,0,0">
+        <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Just looking?" Classes="strong" /><TextBlock Text="Try everything on a made-up shop. No Azure needed." Classes="muted" /></StackPanel><Button Grid.Column="1" Command="{Binding OpenSampleCommand}" Content="Open sample shop" /></Grid></Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

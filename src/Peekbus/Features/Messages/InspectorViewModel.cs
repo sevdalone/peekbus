@@ -1,0 +1,173 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using AvaloniaEdit.Document;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Peekbus.Features.Bus;
+
+namespace Peekbus.Features.Messages;
+
+public sealed record Fact(string Name, string Value, bool IsData, bool IsError);
+
+public sealed partial class InspectorViewModel : ObservableObject
+{
+    private const int FormattingLimit = 1024 * 1024;
+
+    private readonly MessagesViewModel _messages;
+    private string _original = "";
+    private bool _isShowing;
+
+    public InspectorViewModel(MessagesViewModel messages)
+    {
+        _messages = messages;
+        Document = new TextDocument();
+        Document.TextChanged += (_, _) => OnEdited();
+        messages.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(MessagesViewModel.Selected)) Show(messages.Selected?.Message);
+            if (change.PropertyName == nameof(MessagesViewModel.CanChange)) UpdateEditable();
+        };
+    }
+
+    public TextDocument Document { get; }
+    public HashSet<int> ChangedLines { get; } = [];
+    public event Action? ChangesShown;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasMessage), nameof(Title), nameof(SequenceText), nameof(PropertiesText))]
+    private BusMessage? _message;
+
+    [ObservableProperty]
+    private IReadOnlyList<Fact> _facts = [];
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsShowingProperties))]
+    private bool _isShowingBody = true;
+
+    [ObservableProperty]
+    private bool _isEditable;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasEdits))]
+    private string _editText = "";
+
+    public bool HasMessage => Message is not null;
+    public bool HasEdits => EditText.Length > 0;
+    public bool IsShowingProperties => !IsShowingBody;
+    public string Title => Message is null ? "" : Message.Subject.Length > 0 ? Message.Subject : "(no subject)";
+    public string SequenceText => Message?.Sequence.ToString() ?? "";
+    public string PropertiesText => (Message?.Properties.Count ?? 0).ToString();
+
+    [RelayCommand]
+    private void ShowBody() => IsShowingBody = true;
+
+    [RelayCommand]
+    private void ShowProperties() => IsShowingBody = false;
+
+    [RelayCommand]
+    private void DiscardEdits()
+    {
+        if (Message is null) return;
+        Document.Text = _original;
+    }
+
+    private void UpdateEditable() => IsEditable = Message is { IsEditable: true } && _messages.CanChange;
+
+    private void Show(BusMessage? message)
+    {
+        if (message is not null && Message?.Sequence == message.Sequence && _messages.Edits.ContainsKey(message.Sequence)) return;
+        _isShowing = true;
+        Message = message;
+        _original = message is null ? "" : Format(message);
+        Document.Text = message is not null && _messages.Edits.TryGetValue(message.Sequence, out var edited) ? edited : _original;
+        Document.UndoStack.ClearAll();
+        _isShowing = false;
+        Facts = message is null ? [] : [.. Describe(message).Where(f => f.Value.Length > 0)];
+        UpdateEditable();
+        CompareLines();
+    }
+
+    private void OnEdited()
+    {
+        if (_isShowing || Message is null) return;
+        var text = Document.Text;
+        _messages.Edit(Message.Sequence, text == _original ? null : text);
+        CompareLines();
+    }
+
+    private void CompareLines()
+    {
+        ChangedLines.Clear();
+        if (Message is not null && _messages.Edits.ContainsKey(Message.Sequence))
+            foreach (var line in LineChanges.Between(_original, Document.Text)) ChangedLines.Add(line);
+        EditText = Message is null || !_messages.Edits.ContainsKey(Message.Sequence) ? ""
+            : ChangedLines.Count switch { 0 => "Lines removed", 1 => "1 line changed", var n => $"{n} lines changed" };
+        ChangesShown?.Invoke();
+    }
+
+    private static IEnumerable<Fact> Describe(BusMessage message)
+    {
+        yield return new Fact("Error", message.DeadLetterReason.Length > 0 ? message.Error : "", false, true);
+        yield return new Fact("Reason", message.DeadLetterReason != message.Error ? message.DeadLetterReason : "", false, false);
+        yield return new Fact("Description", message.DeadLetterDescription, false, false);
+        yield return new Fact("Enqueued", $"{message.Enqueued.ToLocalTime():MMM d, HH:mm:ss}, {Ago(DateTimeOffset.Now - message.Enqueued)}", false, false);
+        yield return new Fact("Message ID", message.MessageId, true, false);
+        yield return new Fact("Correlation", message.CorrelationId, true, false);
+        yield return new Fact("Session", message.SessionId, true, false);
+        yield return new Fact("Type", message.ContentType, true, false);
+    }
+
+    internal static string Ago(TimeSpan age) => age switch
+    {
+        { TotalMinutes: < 1 } => "just now",
+        { TotalMinutes: < 60 } => Unit((int)age.TotalMinutes, "minute"),
+        { TotalHours: < 48 } => Unit((int)age.TotalHours, "hour"),
+        _ => Unit((int)age.TotalDays, "day"),
+    };
+
+    private static string Unit(int count, string unit) => $"{count} {unit}{(count == 1 ? "" : "s")} ago";
+
+    internal static string Format(BusMessage message)
+    {
+        if (message.Body.Length is 0 or > FormattingLimit || !message.IsEditable) return message.Text;
+        try
+        {
+            using var json = JsonDocument.Parse(message.Body);
+            using var buffer = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+                json.WriteTo(writer);
+            return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length).ReplaceLineEndings("\n");
+        }
+        catch (JsonException)
+        {
+            return message.Text;
+        }
+    }
+}
+
+internal static class LineChanges
+{
+    private const int ExactLimit = 1500;
+
+    public static IEnumerable<int> Between(string before, string after)
+    {
+        var old = before.ReplaceLineEndings("\n").Split('\n');
+        var now = after.ReplaceLineEndings("\n").Split('\n');
+        var start = 0;
+        while (start < old.Length && start < now.Length && old[start] == now[start]) start++;
+        var end = 0;
+        while (end < old.Length - start && end < now.Length - start && old[^(end + 1)] == now[^(end + 1)]) end++;
+        var (a, b) = (old[start..^end], now[start..^end]);
+        if (a.Length > ExactLimit || b.Length > ExactLimit) return Enumerable.Range(start + 1, b.Length);
+        var common = new int[a.Length + 1, b.Length + 1];
+        for (var i = a.Length - 1; i >= 0; i--)
+        for (var j = b.Length - 1; j >= 0; j--)
+            common[i, j] = a[i] == b[j] ? common[i + 1, j + 1] + 1 : Math.Max(common[i + 1, j], common[i, j + 1]);
+        var changed = new List<int>();
+        for (int i = 0, j = 0; j < b.Length;)
+        {
+            if (i < a.Length && a[i] == b[j]) (i, j) = (i + 1, j + 1);
+            else if (i < a.Length && common[i + 1, j] >= common[i, j + 1]) i++;
+            else changed.Add(start + ++j);
+        }
+        return changed;
+    }
+}

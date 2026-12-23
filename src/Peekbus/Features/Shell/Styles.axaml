@@ -1,0 +1,76 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell">
+  <Style Selector="Window"><Setter Property="FontFamily" Value="{DynamicResource Sans}" /><Setter Property="FontSize" Value="13" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /><Setter Property="Background" Value="{DynamicResource Surface}" /></Style>
+  <Style Selector="TextBlock"><Setter Property="VerticalAlignment" Value="Center" /></Style>
+  <Style Selector="TextBlock.muted, s|Icon.muted"><Setter Property="TextElement.Foreground" Value="{DynamicResource InkMuted}" /></Style>
+  <Style Selector="TextBlock.danger, s|Icon.danger"><Setter Property="TextElement.Foreground" Value="{DynamicResource Danger}" /></Style>
+  <Style Selector="TextBlock.caution, s|Icon.caution"><Setter Property="TextElement.Foreground" Value="{DynamicResource Caution}" /></Style>
+  <Style Selector="TextBlock.good, s|Icon.good"><Setter Property="TextElement.Foreground" Value="{DynamicResource Good}" /></Style>
+  <Style Selector="TextBlock.mono"><Setter Property="FontFamily" Value="{DynamicResource Mono}" /><Setter Property="FontSize" Value="12" /></Style>
+  <Style Selector="TextBlock.strong"><Setter Property="FontWeight" Value="SemiBold" /></Style>
+  <Style Selector="TextBlock.h1"><Setter Property="FontSize" Value="19" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+  <Style Selector="TextBlock.h2"><Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+  <Style Selector="TextBlock.wrap"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="LineHeight" Value="19" /></Style>
+
+  <Style Selector="Button">
+    <Setter Property="Height" Value="32" /><Setter Property="Padding" Value="12,0" /><Setter Property="CornerRadius" Value="7" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontSize" Value="13" />
+    <Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="VerticalContentAlignment" Value="Center" /><Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Hover}" /><Setter Property="BorderBrush" Value="{DynamicResource EdgeStrong}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Line}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource SurfaceSide}" /><Setter Property="BorderBrush" Value="{DynamicResource Line}" /><Setter Property="Foreground" Value="{DynamicResource InkMuted}" /></Style>
+  <Style Selector="Button.small"><Setter Property="Height" Value="28" /><Setter Property="Padding" Value="10,0" /></Style>
+  <Style Selector="Button.primary"><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /></Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentHover}" /><Setter Property="BorderBrush" Value="{DynamicResource AccentHover}" /><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /></Style>
+  <Style Selector="Button.destroy"><Setter Property="Background" Value="{DynamicResource DangerFill}" /><Setter Property="BorderBrush" Value="{DynamicResource DangerFill}" /><Setter Property="Foreground" Value="{DynamicResource OnDanger}" /></Style>
+  <Style Selector="Button.destroy:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.destroy:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource DangerFill}" /><Setter Property="Foreground" Value="{DynamicResource OnDanger}" /><Setter Property="BorderBrush" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="Button.quiet"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
+  <Style Selector="Button.link"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="4,0" /><Setter Property="Height" Value="26" /><Setter Property="Foreground" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="Button.unlocked"><Setter Property="Background" Value="{DynamicResource CautionSoft}" /><Setter Property="BorderBrush" Value="{DynamicResource Caution}" /><Setter Property="Foreground" Value="{DynamicResource Caution}" /></Style>
+  <Style Selector="Button.unlocked:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource CautionSoft}" /><Setter Property="Foreground" Value="{DynamicResource Caution}" /></Style>
+
+  <Style Selector="Button.tab"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="0,0,0,2" /><Setter Property="CornerRadius" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0,0,20,0" /><Setter Property="Height" Value="32" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Foreground" Value="{DynamicResource InkMuted}" /></Style>
+  <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /></Style>
+  <Style Selector="Button.tab.on"><Setter Property="Foreground" Value="{DynamicResource Ink}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="Button.tab.on:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+
+  <Style Selector="Button.chip"><Setter Property="Height" Value="28" /><Setter Property="Padding" Value="9,0" /><Setter Property="CornerRadius" Value="6" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Margin" Value="0,0,6,6" /></Style>
+  <Style Selector="Button.chip.on"><Setter Property="Background" Value="{DynamicResource DangerSoft}" /><Setter Property="BorderBrush" Value="{DynamicResource Danger}" /><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
+  <Style Selector="Button.chip.on:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource DangerSoft}" /><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
+  <Style Selector=":is(Button):focus-visible"><Setter Property="FocusAdorner"><FocusAdornerTemplate><Border BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="8" Margin="-2" /></FocusAdornerTemplate></Setter></Style>
+
+  <Style Selector="TextBox">
+    <Setter Property="MinHeight" Value="30" /><Setter Property="Padding" Value="8,5" /><Setter Property="CornerRadius" Value="6" /><Setter Property="FontSize" Value="13" /><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /><Setter Property="PlaceholderForeground" Value="{DynamicResource InkMuted}" /><Setter Property="VerticalContentAlignment" Value="Center" /><Setter Property="CaretBrush" Value="{DynamicResource Accent}" /><Setter Property="SelectionBrush" Value="{DynamicResource Accent}" /><Setter Property="SelectionForegroundBrush" Value="{DynamicResource OnAccent}" />
+  </Style>
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource EdgeStrong}" /></Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /><Setter Property="BorderThickness" Value="1" /></Style>
+  <Style Selector="TextBox.command"><Setter Property="FontSize" Value="14" /><Setter Property="Height" Value="32" /><Setter Property="CornerRadius" Value="7" /></Style>
+
+  <Style Selector="ListBox"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /></Style>
+  <Style Selector="ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="FontWeight" Value="Normal" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="ListBox.table ListBoxItem"><Setter Property="Height" Value="30" /><Setter Property="CornerRadius" Value="0" /></Style>
+  <Style Selector="ListBox.table ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BorderBrush" Value="{DynamicResource LineSoft}" /><Setter Property="BorderThickness" Value="0,0,0,1" /></Style>
+  <Style Selector="ListBox.table ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource RowHover}" /></Style>
+  <Style Selector="ListBox.table ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.table ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.table ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Chosen}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="ListBox.tree ListBoxItem"><Setter Property="Height" Value="28" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Margin" Value="8,0" /></Style>
+  <Style Selector="ListBox.tree ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>
+  <Style Selector="ListBox.tree ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.tree ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.tree ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /></Style>
+  <Style Selector="ListBox.tree ListBoxItem:selected TextBlock, ListBox.tree ListBoxItem:selected s|Icon"><Setter Property="TextElement.Foreground" Value="{DynamicResource OnAccent}" /></Style>
+  <Style Selector="ListBox.commands ListBoxItem"><Setter Property="Height" Value="40" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Margin" Value="6,0" /><Setter Property="Cursor" Value="Hand" /></Style>
+  <Style Selector="ListBox.commands ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>
+  <Style Selector="ListBox.commands ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Chosen}" /></Style>
+  <Style Selector="ListBoxItem:focus-visible"><Setter Property="FocusAdorner"><FocusAdornerTemplate><Border BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="4" /></FocusAdornerTemplate></Setter></Style>
+
+  <Style Selector="CheckBox"><Setter Property="MinHeight" Value="0" /><Setter Property="MinWidth" Value="0" /><Setter Property="Padding" Value="8,0,0,0" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="CheckBox /template/ Border#NormalRectangle"><Setter Property="CornerRadius" Value="4" /><Setter Property="BorderBrush" Value="{DynamicResource EdgeStrong}" /><Setter Property="Background" Value="{DynamicResource Surface}" /></Style>
+  <Style Selector="CheckBox:checked /template/ Border#NormalRectangle"><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="CheckBox:checked /template/ Path#CheckGlyph"><Setter Property="Fill" Value="{DynamicResource OnAccent}" /></Style>
+
+  <Style Selector="Border.key"><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="4" /><Setter Property="Padding" Value="5,1" /><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+  <Style Selector="Border.key TextBlock"><Setter Property="FontFamily" Value="{DynamicResource Mono}" /><Setter Property="FontSize" Value="11" /><Setter Property="Foreground" Value="{DynamicResource InkMuted}" /></Style>
+  <Style Selector="Border.note"><Setter Property="CornerRadius" Value="7" /><Setter Property="Padding" Value="12,10" /><Setter Property="Background" Value="{DynamicResource CautionSoft}" /></Style>
+  <Style Selector="Border.note.bad"><Setter Property="Background" Value="{DynamicResource DangerSoft}" /></Style>
+  <Style Selector="Border.note.good"><Setter Property="Background" Value="{DynamicResource GoodSoft}" /></Style>
+  <Style Selector="ProgressBar"><Setter Property="Foreground" Value="{DynamicResource Accent}" /><Setter Property="Background" Value="{DynamicResource Line}" /><Setter Property="MinHeight" Value="6" /><Setter Property="CornerRadius" Value="3" /></Style>
+  <Style Selector="ToolTip"><Setter Property="Background" Value="{DynamicResource Ink}" /><Setter Property="Foreground" Value="{DynamicResource Surface}" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="8,5" /></Style>
+</Styles>

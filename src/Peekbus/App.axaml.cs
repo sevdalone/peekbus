@@ -1,0 +1,33 @@
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using Peekbus.Features.Connections;
+using Peekbus.Features.Shell;
+using Peekbus.Platform;
+
+namespace Peekbus;
+
+public sealed class App : Application
+{
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var shell = new ShellViewModel(new ConnectionStore(AppFolder.Default(), SecretStore.ForThisSystem()), TimeProvider.System);
+            var window = new MainWindow { DataContext = shell };
+            desktop.MainWindow = window;
+            if (desktop.Args?.Contains(Program.MeasureStartup) == true) ExitAfterFirstFrame(window, desktop);
+            _ = shell.Start();
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void ExitAfterFirstFrame(MainWindow window, IClassicDesktopStyleApplicationLifetime desktop) =>
+        window.Opened += (_, _) => window.RequestAnimationFrame(_ => window.RequestAnimationFrame(_ =>
+        {
+            Console.WriteLine($"startup-ms {Program.MillisecondsSinceStart():F0}");
+            desktop.Shutdown();
+        }));
+}

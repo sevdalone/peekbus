@@ -1,0 +1,90 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel">
+  <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
+  <Panel>
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" IsVisible="{Binding Messages.HasEntity}">
+      <Grid ColumnDefinitions="*,Auto" Height="32" Margin="18,12,12,0">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock Text="{Binding Messages.Title}" Classes="h1" />
+          <TextBlock Text="{Binding Messages.Subtitle}" Classes="muted" Margin="0,3,0,0" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="small quiet" Command="{Binding PlanPurgeCommand}" IsVisible="{Binding Messages.Rows.Count}" ToolTip.Tip="Delete every message in this tab. You review it first."><TextBlock Text="Purge all" Classes="muted" /></Button>
+      </Grid>
+      <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="18,6,18,0" IsVisible="{Binding !Messages.IsTopic}">
+        <Grid ColumnDefinitions="Auto,Auto,*">
+          <Button Classes="tab" Classes.on="{Binding Messages.IsDeadShelf}" Command="{Binding ShowDeadLettersCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="Dead letters" /><TextBlock Text="{Binding Messages.DeadText}" Classes="mono danger strong" /></StackPanel>
+          </Button>
+          <Button Grid.Column="1" Classes="tab" Classes.on="{Binding Messages.IsActiveShelf}" Command="{Binding ShowActiveCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="Active" /><TextBlock Text="{Binding Messages.ActiveText}" Classes="mono strong" /></StackPanel>
+          </Button>
+          <TextBox Grid.Column="2" x:Name="SearchBox" Text="{Binding Messages.Search}" PlaceholderText="Search in messages" MaxWidth="260" MinWidth="120" x:FieldModifier="private" HorizontalAlignment="Right" Margin="0,0,0,6" AutomationProperties.Name="Search in messages">
+            <TextBox.InnerLeftContent><s:Icon Kind="text-search" Size="14" Classes="muted" Margin="9,0,0,0" /></TextBox.InnerLeftContent>
+          </TextBox>
+        </Grid>
+      </Border>
+      <ItemsControl Grid.Row="2" ItemsSource="{Binding Messages.Chips}" Margin="18,10,18,2" IsVisible="{Binding Messages.Chips.Count}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ErrorChip">
+              <Button Classes="chip" Classes.on="{Binding IsOn}" Click="OnChip" ToolTip.Tip="Show only this error">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <TextBlock Text="{Binding Error}" MaxWidth="240" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Count}" Classes="mono" />
+                  <s:Icon Kind="x" Size="12" IsVisible="{Binding IsOn}" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Border Grid.Row="3" Background="{DynamicResource Checked}" CornerRadius="7" Margin="18,0,18,6" Padding="12,5,6,5" IsVisible="{Binding Messages.HasChecked}">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+          <TextBlock Text="{Binding Messages.CheckedText}" Classes="strong" />
+          <Button Grid.Column="1" Classes="link" Margin="8,0,0,0" Command="{Binding Messages.ToggleAllCommand}">
+            <Panel><TextBlock Text="Select all shown" IsVisible="{Binding !Messages.AllChecked}" /><TextBlock Text="Clear selection" IsVisible="{Binding Messages.AllChecked}" /></Panel>
+          </Button>
+          <Button Grid.Column="3" Classes="small" Command="{Binding PlanDeleteCommand}" Margin="0,0,6,0"><TextBlock Text="Delete" Classes="danger" /></Button>
+          <Button Grid.Column="4" Classes="small primary" Command="{Binding PlanResendCommand}" Content="Resend" />
+        </Grid>
+      </Border>
+      <Border Grid.Row="4" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" IsVisible="{Binding Messages.Rows.Count}">
+        <Grid ColumnDefinitions="48,Auto,118,3*,5*,Auto,Auto" Height="28">
+          <CheckBox IsChecked="{Binding Messages.AllChecked, Mode=OneWay}" Command="{Binding Messages.ToggleAllCommand}" IsVisible="{Binding Messages.CanChange}" Margin="18,0,0,0" AutomationProperties.Name="Select all shown" />
+          <TextBlock Grid.Column="1" Text="Sequence" Classes="muted wide" Width="84" /><TextBlock Grid.Column="2" Text="Enqueued" Classes="muted" /><TextBlock Grid.Column="3" Text="Subject" Classes="muted" />
+          <Panel Grid.Column="4"><TextBlock Text="Error" Classes="muted" IsVisible="{Binding Messages.IsDeadShelf}" /><TextBlock Text="Message ID" Classes="muted" IsVisible="{Binding Messages.IsActiveShelf}" /></Panel>
+          <TextBlock Grid.Column="5" Text="Tries" Classes="muted wide" Width="50" TextAlignment="Right" /><TextBlock Grid.Column="6" Text="Size" Classes="muted wide" Width="56" TextAlignment="Right" Margin="0,0,16,0" />
+        </Grid>
+      </Border>
+      <ListBox Grid.Row="5" x:Name="Table" Classes="table" ItemsSource="{Binding Messages.Rows}" SelectedItem="{Binding Messages.Selected}" AutomationProperties.Name="Messages">
+        <ListBox.Styles><Style Selector="ListBoxItem" x:DataType="vm:MessageRow"><Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" /></Style></ListBox.Styles>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:MessageRow">
+            <Grid ColumnDefinitions="48,Auto,118,3*,5*,Auto,Auto">
+              <CheckBox IsChecked="{Binding IsChecked}" Margin="18,0,0,0" Focusable="False" IsVisible="{Binding $parent[UserControl].((shell:ShellViewModel)DataContext).Messages.CanChange, FallbackValue=False}" AutomationProperties.Name="Select message" />
+              <TextBlock Grid.Column="1" Text="{Binding Sequence}" Classes="mono wide" Width="84" />
+              <TextBlock Grid.Column="2" Text="{Binding Enqueued}" Classes="mono muted" />
+              <TextBlock Grid.Column="3" Text="{Binding Subject}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+              <Panel Grid.Column="4" Margin="0,0,10,0">
+                <TextBlock Text="{Binding Error}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Id}" Classes="mono muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Error.Length}" />
+                <Border HorizontalAlignment="Right" CornerRadius="4" Padding="6,1" Background="{DynamicResource GoodSoft}" IsVisible="{Binding IsEdited}"><TextBlock Text="Edited" Classes="good" FontSize="12" /></Border>
+              </Panel>
+              <TextBlock Grid.Column="5" Text="{Binding Tries}" Classes="mono wide" Width="50" TextAlignment="Right" />
+              <TextBlock Grid.Column="6" Text="{Binding Size}" Classes="mono muted wide" Width="56" TextAlignment="Right" Margin="0,0,16,0" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <StackPanel Grid.Row="5" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="340" IsVisible="{Binding Messages.IsEmpty}">
+        <TextBlock Text="{Binding Messages.EmptyTitle}" Classes="h2" HorizontalAlignment="Center" /><TextBlock Text="{Binding Messages.EmptyText}" Classes="muted wrap" TextAlignment="Center" />
+      </StackPanel>
+      <StackPanel Grid.Row="5" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="380" IsVisible="{Binding Messages.IsTopic}">
+        <TextBlock Text="A topic doesn’t hold messages" Classes="h2" HorizontalAlignment="Center" /><TextBlock Text="It copies each one to its subscriptions. Pick a subscription on the left to see them." Classes="muted wrap" TextAlignment="Center" />
+      </StackPanel>
+      <Border Grid.Row="5" Classes="note bad" VerticalAlignment="Top" Margin="18" IsVisible="{Binding Messages.Problem.Length}">
+        <Grid ColumnDefinitions="Auto,*,Auto"><s:Icon Kind="triangle-alert" Classes="danger" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Messages.Problem}" Classes="wrap" /><Button Grid.Column="2" Classes="small" Content="Try again" Command="{Binding RefreshCommand}" Margin="12,0,0,0" /></Grid>
+      </Border>
+    </Grid>
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="340" IsVisible="{Binding !Messages.HasEntity}">
+      <TextBlock Text="Pick a queue or subscription" Classes="h2" HorizontalAlignment="Center" /><TextBlock Text="Its messages show up here. Red numbers on the left are dead letters." Classes="muted wrap" TextAlignment="Center" />
+    </StackPanel>
+  </Panel>
+</UserControl>
