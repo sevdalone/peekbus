@@ -68,7 +68,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private void UseConnectionString() => Turn(() => UsesConnectionString = true);
 
     [RelayCommand]
-    private void UseSignIn() => Turn(() => UsesConnectionString = false);
+    private void UseSignIn() => Turn(() => (HasList, UsesConnectionString) = (HasList && UsesConnectionString, false));
 
     [RelayCommand]
     private void TypeName() => Turn(() => TypesName = true);
@@ -126,10 +126,10 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private async Task Discover(CancellationToken cancel)
     {
         Activity = "Waiting for Azure CLI or your browser, then reading your namespaces";
-        IReadOnlyList<FoundNamespace> found;
+        Discovery discovery;
         try
         {
-            found = await Task.Run(() => finder.Find(cancel), cancel);
+            discovery = await Task.Run(() => finder.Find(cancel), cancel);
         }
         catch (RequestFailedException refused) when (refused.Status is 401 or 403)
         {
@@ -137,15 +137,18 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
             return;
         }
         cancel.ThrowIfCancellationRequested();
+        var found = discovery.Namespaces;
+        var expired = discovery.Unread is [var first, ..] ? $"Azure needs a new sign-in for {first.User}, so its namespaces are missing. Run az login --tenant {first.Tenant}, then choose Microsoft sign-in above again." : "";
         if (found.Count == 0)
         {
-            AskForName("Azure shows this account no Service Bus namespaces. If you know the name, type it here.");
+            AskForName(expired.Length > 0 ? expired : "Azure shows this account no Service Bus namespaces. If you know the name, type it here.");
             return;
         }
         _all = found;
         OnPropertyChanged(nameof(CountText));
         ShowMatches();
         HasList = true;
+        Problem = expired;
     }
 
     private void AskForName(string why)
@@ -173,7 +176,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     private async Task Check(CancellationToken cancel)
     {
-        var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : store.FromMicrosoftSignIn(IsNaming ? Host.Trim() : Chosen!.Host);
+        var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : IsNaming ? store.FromMicrosoftSignIn(Host.Trim()) : store.FromMicrosoftSignIn(Chosen!.Host, Chosen.Account);
         Activity = $"Connecting to {candidate.Connection.Host}";
         await using (var bus = store.Open(candidate)) await Task.Run(() => bus.Check(cancel), cancel);
         cancel.ThrowIfCancellationRequested();

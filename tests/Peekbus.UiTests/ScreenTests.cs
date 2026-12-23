@@ -263,6 +263,15 @@ public class ScreenTests
         await stage.Type("zzz");
         Assert.True(form.FoundNothing);
         stage.Shoot($"19-namespaces-none-{theme}");
+        stage.Azure.Unread = [new AzureAccount("s", "shop.example", "sam@shop.example")];
+        (form.HasList, form.Filter) = (false, "");
+        await form.ConnectCommand.ExecuteAsync(null);
+        Assert.True(form.IsChoosing);
+        Assert.Contains("az login --tenant shop.example", form.Problem);
+        await stage.Settle();
+        stage.Shoot($"66-namespaces-missing-{theme}");
+        form.UseSignInCommand.Execute(null);
+        Assert.True(form.IsWelcoming);
     }
 
     [AvaloniaFact]

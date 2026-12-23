@@ -16,6 +16,9 @@
 - Edit a dead letter and resend it, with a before and after view.
 - Write a new message to a queue or topic, or send a copy of an existing one, with typed properties and JSON checking.
 - Send now, at a time you type such as `tomorrow 09:00`, or repeatedly at an interval. Service Bus delivers scheduled messages even when Peekbus is closed, and you can cancel the ones still to go.
+- Microsoft sign-in lists namespaces from every account the Azure CLI is signed in to, not only the default one.
+- Resend works on partitioned queues and subscriptions, and purge works on queues that use sessions.
+- Purge finishes as soon as the queue is empty, about 3 seconds sooner.
 - Forgetting a namespace also removes its queue names from this computer, even while counts are refreshing.
 - Resend, delete and purge behind a read-only lock and a review of what will happen.
 - Reads and changes are paced on Basic and Standard namespaces, so Peekbus doesn’t slow down your apps.

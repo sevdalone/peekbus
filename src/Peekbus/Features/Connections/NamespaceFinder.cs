@@ -3,20 +3,24 @@ using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Azure;
 using Azure.Core;
+using Azure.Identity;
 
 namespace Peekbus.Features.Connections;
 
 public sealed record FoundNamespace(string Name, string Host, string Subscription, string Region, string Tier)
 {
+    public AzureAccount Account { get; init; } = AzureAccount.Default;
     public string Spoken => $"{Name}, {Subscription}, {Region}, {Tier}";
 }
 
+public sealed record Discovery(IReadOnlyList<FoundNamespace> Namespaces, IReadOnlyList<AzureAccount> Unread);
+
 public interface INamespaceFinder
 {
-    Task<IReadOnlyList<FoundNamespace>> Find(CancellationToken cancel);
+    Task<Discovery> Find(CancellationToken cancel);
 }
 
-public sealed class NamespaceFinder(TokenCredential account, Func<HttpMessageHandler> transport) : INamespaceFinder
+public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHandler> transport) : INamespaceFinder
 {
     private const string Scope = "https://management.azure.com/.default";
     private const string Address = "https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01";
@@ -29,9 +33,23 @@ public sealed class NamespaceFinder(TokenCredential account, Func<HttpMessageHan
         | order by name asc
         """;
 
-    public async Task<IReadOnlyList<FoundNamespace>> Find(CancellationToken cancel)
+    public async Task<Discovery> Find(CancellationToken cancel)
     {
-        var token = await account.GetTokenAsync(new TokenRequestContext([Scope]), cancel);
+        var known = await accounts.List(cancel);
+        if (known.Count == 0) return new Discovery(await Read(AzureAccount.Default, cancel), []);
+        var readings = known.Select(account => Read(account, cancel)).ToArray();
+        await Task.WhenAll(readings.Select(r => r.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default)));
+        cancel.ThrowIfCancellationRequested();
+        var read = readings.Where(r => r.IsCompletedSuccessfully).SelectMany(r => r.Result).DistinctBy(n => n.Host, StringComparer.OrdinalIgnoreCase);
+        if (!readings.Any(r => r.IsCompletedSuccessfully)) await readings[0];
+        return new Discovery(
+            [.. read.OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)],
+            [.. known.Where((_, i) => readings[i].Exception?.InnerException is AuthenticationFailedException)]);
+    }
+
+    private async Task<List<FoundNamespace>> Read(AzureAccount account, CancellationToken cancel)
+    {
+        var token = await accounts.For(account).GetTokenAsync(new TokenRequestContext([Scope]), cancel);
         using var client = new HttpClient(transport()) { Timeout = TimeSpan.FromSeconds(30) };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
         var found = new List<FoundNamespace>();
@@ -42,7 +60,7 @@ public sealed class NamespaceFinder(TokenCredential account, Func<HttpMessageHan
             using var response = await client.PostAsync(Address, body, cancel);
             if (!response.IsSuccessStatusCode) throw new RequestFailedException((int)response.StatusCode, "Azure didn’t return a list of namespaces.");
             var page = await response.Content.ReadFromJsonAsync(GraphJson.Default.GraphPage, cancel);
-            found.AddRange((page?.Data ?? []).Select(Read));
+            found.AddRange((page?.Data ?? []).Select(row => Read(row) with { Account = account }));
             next = page?.SkipToken;
         }
         while (!string.IsNullOrEmpty(next));

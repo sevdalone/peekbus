@@ -15,6 +15,7 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
     public long Scheduled { get; init; }
     public bool RequiresSession { get; init; }
     public bool DetectsDuplicates { get; init; }
+    public bool IsPartitioned { get; init; }
     public string ForwardsTo { get; init; } = "";
     public bool CountsByPeeking { get; init; }
 

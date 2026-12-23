@@ -13,27 +13,34 @@ public sealed class Emulator : IAsyncLifetime
     private const int AdministrationPort = 5300;
     private const string DatabaseAlias = "database";
     private const string DatabasePassword = "Peekbus-Test-1!";
-    private readonly INetwork _network = new NetworkBuilder().Build();
-    private readonly MsSqlContainer _database;
-    private readonly ServiceBusContainer _container;
+    internal static readonly string? Real = Environment.GetEnvironmentVariable("PEEKBUS_TEST_NAMESPACE") is { Length: > 0 } real ? real : null;
+    private readonly INetwork? _network;
+    private readonly MsSqlContainer? _database;
+    private readonly ServiceBusContainer? _container;
 
     public Emulator()
     {
+        if (Real is not null) return;
+        _network = new NetworkBuilder().Build();
         _database = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").WithNetwork(_network).WithNetworkAliases(DatabaseAlias).WithPassword(DatabasePassword).Build();
         _container = new ServiceBusBuilder("mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1")
             .WithAcceptLicenseAgreement(true).WithMsSqlContainer(_network, _database, DatabaseAlias, DatabasePassword).WithPortBinding(AdministrationPort, true).Build();
     }
 
-    public string Messaging => _container.GetConnectionString();
-    public string Administration => $"Endpoint=sb://{_container.Hostname}:{_container.GetMappedPublicPort(AdministrationPort)};SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
+    public string Messaging => Real ?? _container!.GetConnectionString();
+    public string Administration => Real ?? $"Endpoint=sb://{_container!.Hostname}:{_container.GetMappedPublicPort(AdministrationPort)};SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
 
-    public async ValueTask InitializeAsync() => await _container.StartAsync();
+    public async ValueTask InitializeAsync()
+    {
+        if (_container is not null) await _container.StartAsync();
+    }
 
     public async ValueTask DisposeAsync()
     {
+        if (_container is null) return;
         await _container.DisposeAsync();
-        await _database.DisposeAsync();
-        await _network.DisposeAsync();
+        await _database!.DisposeAsync();
+        await _network!.DisposeAsync();
     }
 }
 
@@ -185,6 +192,47 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.Equal(150, (await bus.Purge(queue, Shelf.DeadLetters, Quiet, default)).Done);
         Assert.Empty(await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default));
         Assert.Single(await bus.Peek(queue, Shelf.Active, 0, 10, default));
+    }
+
+    [Fact]
+    public async Task Purging_a_queue_with_sessions_empties_every_session()
+    {
+        var name = Name("q");
+        await _admin.CreateQueueAsync(new CreateQueueOptions(name) { RequiresSession = true });
+        await using (var client = new ServiceBusClient(emulator.Messaging))
+            await client.CreateSender(name).SendMessagesAsync(Enumerable.Range(0, 12).Select(i => new ServiceBusMessage("hi") { SessionId = $"s{i % 3}" }));
+        var queue = new BusEntity(EntityKind.Queue, name) { RequiresSession = true };
+        await using var bus = Bus();
+        Assert.Equal(new BatchOutcome(12, 0, 0, ""), await bus.Purge(queue, Shelf.Active, Quiet, default));
+        Assert.Empty(await bus.Peek(queue, Shelf.Active, 0, 10, default));
+    }
+
+    [Fact]
+    public async Task Resending_from_a_partitioned_queue_keeps_each_partition_key()
+    {
+        Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator has no partitioned queues.");
+        var name = Name("q");
+        await _admin.CreateQueueAsync(new CreateQueueOptions(name) { EnablePartitioning = true });
+        await using (var client = new ServiceBusClient(emulator.Messaging))
+        {
+            await using var sender = client.CreateSender(name);
+            for (var i = 0; i < 30; i++) await sender.SendMessageAsync(new ServiceBusMessage($"{i}") { PartitionKey = $"p{i % 10}" });
+            await using var receiver = client.CreateReceiver(name);
+            for (var left = 30; left > 0;)
+                foreach (var message in await receiver.ReceiveMessagesAsync(left, TimeSpan.FromSeconds(10)))
+                {
+                    await receiver.DeadLetterMessageAsync(message);
+                    left--;
+                }
+        }
+        await using var bus = Bus();
+        var queue = (await bus.ListEntities(null, default)).Single(e => e.Name == name);
+        Assert.True(queue.IsPartitioned);
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        Assert.Equal(30, dead.Count);
+        Assert.Equal(new BatchOutcome(30, 0, 0, ""), await bus.ResendDeadLetters(queue, [.. dead.Select(m => m.Sequence)], ResendOptions.Default, Quiet, default));
+        Assert.Equal(30, (await bus.Peek(queue, Shelf.Active, 0, 100, default)).Select(m => m.Text).Distinct().Count());
+        Assert.Equal(new BatchOutcome(30, 0, 0, ""), await bus.Purge(queue, Shelf.Active, Quiet, default));
     }
 
     [Fact]

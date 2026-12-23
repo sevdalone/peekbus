@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Azure.Core;
 using Azure.Messaging.ServiceBus;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Compose;
@@ -15,6 +14,9 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
     public static Connection Sample { get; } = new("sample", "Sample shop", ConnectionKind.Sample, "sample data") { AiMayRead = true };
 
     public bool AiMayRead { get; init; }
+    public string Subscription { get; init; } = "";
+    public string Tenant { get; init; } = "";
+    public AzureAccount Account => new(Subscription, Tenant, "");
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
@@ -38,10 +40,10 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         return new Candidate(new Connection(IdFor(host, ConnectionKind.ConnectionString), host.Split('.')[0], ConnectionKind.ConnectionString, host), connectionString);
     }
 
-    public Candidate FromMicrosoftSignIn(string host)
+    public Candidate FromMicrosoftSignIn(string host, AzureAccount? account = null)
     {
         var full = host.Contains('.') ? host : $"{host}.servicebus.windows.net";
-        return new Candidate(new Connection(IdFor(full, ConnectionKind.MicrosoftSignIn), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full), "");
+        return new Candidate(new Connection(IdFor(full, ConnectionKind.MicrosoftSignIn), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full) { Subscription = account?.Subscription ?? "", Tenant = account?.Tenant ?? "" }, "");
     }
 
     private string IdFor(string host, ConnectionKind kind) =>
@@ -74,11 +76,11 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
 
     public IBus Open(Candidate candidate) => connect(candidate);
 
-    public static Func<Candidate, IBus> Using(TokenCredential account) => candidate => candidate.Connection.Kind switch
+    public static Func<Candidate, IBus> Using(IAzureAccounts accounts) => candidate => candidate.Connection.Kind switch
     {
         ConnectionKind.Sample => new SampleBus(TimeProvider.System),
         ConnectionKind.ConnectionString => AzureBus.FromConnectionString(candidate.Secret),
-        _ => AzureBus.FromCredential(candidate.Connection.Host, account),
+        _ => AzureBus.FromCredential(candidate.Connection.Host, accounts.For(candidate.Connection.Account)),
     };
 
     public List<BusEntity> CachedEntities(Connection connection) => folder.Read(CacheName(connection), StoreJson.Default.ListBusEntity) ?? [];

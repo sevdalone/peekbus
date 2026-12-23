@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Azure;
 using Azure.Core;
+using Azure.Identity;
 using Peekbus.Features.Connections;
 
 namespace Peekbus.UnitTests;
@@ -17,6 +18,19 @@ public class NamespaceFinderTests
             return new AccessToken("pass", DateTimeOffset.MaxValue);
         }
         public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext request, CancellationToken cancel) => new(GetToken(request, cancel));
+    }
+
+    private sealed class Accounts(params (AzureAccount Account, TokenCredential Pass)[] known) : IAzureAccounts
+    {
+        public TokenCredential Usual { get; init; } = new Account();
+        public Task<IReadOnlyList<AzureAccount>> List(CancellationToken cancel) => Task.FromResult<IReadOnlyList<AzureAccount>>([.. known.Select(k => k.Account)]);
+        public TokenCredential For(AzureAccount account) => account == AzureAccount.Default ? Usual : known.Single(k => k.Account == account).Pass;
+    }
+
+    private sealed class Expired : TokenCredential
+    {
+        public override AccessToken GetToken(TokenRequestContext request, CancellationToken cancel) => throw new AuthenticationFailedException("expired");
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext request, CancellationToken cancel) => throw new AuthenticationFailedException("expired");
     }
 
     private sealed class Azure(params (HttpStatusCode Status, string Body)[] answers) : HttpMessageHandler
@@ -39,7 +53,7 @@ public class NamespaceFinderTests
             (HttpStatusCode.OK, """{"count":1,"data":[{"id":"/x","name":"shop-dev","location":"westeurope","tier":"Standard","endpoint":"https://shop-dev.servicebus.windows.net:443/","subscription":"Shop"}],"$skipToken":"more"}"""),
             (HttpStatusCode.OK, """{"count":1,"data":[{"id":"/y","name":"shop-cn","location":"chinaeast","tier":"Premium","endpoint":"https://shop-cn.servicebus.chinacloudapi.cn:443/","subscription":null}]}"""));
         var account = new Account();
-        var found = await new NamespaceFinder(account, () => azure).Find(default);
+        var found = (await new NamespaceFinder(new Accounts { Usual = account }, () => azure).Find(default)).Namespaces;
         Assert.Equal([new("shop-dev", "shop-dev.servicebus.windows.net", "Shop", "westeurope", "Standard"), new("shop-cn", "shop-cn.servicebus.chinacloudapi.cn", "", "chinaeast", "Premium")], found);
         Assert.DoesNotContain("skipToken", azure.Requests[0]);
         Assert.Contains("\"$skipToken\":\"more\"", azure.Requests[1]);
@@ -49,5 +63,28 @@ public class NamespaceFinderTests
 
     [Fact]
     public async Task A_refusal_is_reported() =>
-        Assert.Equal(403, (await Assert.ThrowsAsync<RequestFailedException>(() => new NamespaceFinder(new Account(), () => new Azure((HttpStatusCode.Forbidden, "{}"))).Find(default))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<RequestFailedException>(() => new NamespaceFinder(new Accounts(), () => new Azure((HttpStatusCode.Forbidden, "{}"))).Find(default))).Status);
+
+    [Fact]
+    public async Task Every_signed_in_account_is_read_and_an_expired_one_is_named()
+    {
+        var (work, old, home) = (new AzureAccount("s1", "t1", "work"), new AzureAccount("s2", "t2", "old"), new AzureAccount("s3", "t3", "home"));
+        var accounts = new Accounts((work, new Account()), (old, new Expired()), (home, new Account()));
+        const string row = """{"data":[{"id":"/x","name":"shop-dev","endpoint":"https://shop-dev.servicebus.windows.net:443/"}]}""";
+        var found = await new NamespaceFinder(accounts, () => new Azure((HttpStatusCode.OK, row))).Find(default);
+        Assert.Equal(work, Assert.Single(found.Namespaces).Account);
+        Assert.Equal([old], found.Unread);
+        await Assert.ThrowsAsync<AuthenticationFailedException>(() => new NamespaceFinder(new Accounts((old, new Expired())), () => new Azure()).Find(default));
+    }
+
+    [Fact]
+    public void Each_tenant_and_user_is_read_once_starting_with_the_default()
+    {
+        var accounts = MicrosoftSignIn.Read("""
+            [{"id":"a","tenantId":"t1","isDefault":false,"user":{"name":"home"}},{"id":"b","tenantId":"t2","isDefault":true,"user":{"name":"work"}},
+             {"id":"c","tenantId":"t2","isDefault":false,"user":{"name":"work"}},{"id":"t3","tenantId":"t3","isDefault":false,"user":{"name":"work"}}]
+            """);
+        Assert.Equal([new("b", "t2", "work"), new("a", "t1", "home")], accounts);
+        Assert.Empty(MicrosoftSignIn.Read("not json"));
+    }
 }

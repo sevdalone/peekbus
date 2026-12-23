@@ -28,7 +28,8 @@ internal sealed class NoSecrets : ISecretStore
 internal sealed class FakeAzure : INamespaceFinder
 {
     public Func<CancellationToken, Task<IReadOnlyList<FoundNamespace>>> Answer { get; set; } = _ => Task.FromResult<IReadOnlyList<FoundNamespace>>([]);
-    public Task<IReadOnlyList<FoundNamespace>> Find(CancellationToken cancel) => Answer(cancel);
+    public IReadOnlyList<AzureAccount> Unread { get; set; } = [];
+    public async Task<Discovery> Find(CancellationToken cancel) => new(await Answer(cancel), Unread);
 }
 
 internal sealed class FakeAi : IAiModels, IChatModel
