@@ -35,14 +35,14 @@ public class PaceTests
     public async Task Counts_give_way_to_messages()
     {
         var pace = new Pace(100, 1_000, TimeProvider.System);
-        await pace.Take(300, default);
+        await pace.Take(600, default);
         var order = new List<string>();
         var counts = Enumerable.Range(0, 5).Select(async _ =>
         {
             await pace.TakeLast(100, default);
             lock (order) order.Add("counts");
         }).ToList();
-        await pace.Take(50, default);
+        await pace.Take(500, default);
         lock (order) order.Add("messages");
         await Task.WhenAll(counts);
         Assert.Equal("messages", order[0]);
