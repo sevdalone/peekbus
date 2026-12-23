@@ -17,6 +17,9 @@ public sealed partial class EntityRow(string id, string name, string context, st
     public string Context { get; } = context;
     public string Icon { get; } = icon;
     public Avalonia.Thickness Indent { get; } = new(8 + depth * 18, 0, 10, 0);
+    public bool HasContext => Context.Length > 0 && IsEntity;
+    public string Count => IsHeading ? Context : "";
+    public double Height => HasContext ? 44 : 28;
     public bool IsHeading => Icon.Length == 0;
     public bool IsEntity => !IsHeading;
     public string DeadText => Dead > 0 ? $"{Dead:N0}{(Entity?.MayHoldMore(Shelf.DeadLetters) == true ? "+" : "")}" : "";
@@ -93,6 +96,7 @@ public sealed partial class EntityTreeViewModel : ObservableObject
         var known = Rows.ToDictionary(r => r.Id);
         var subscriptions = _entities.Where(e => e.Kind == EntityKind.Subscription).ToLookup(e => e.Topic);
         var shared = SharedPrefix(_entities.Select(e => e.Path).Where(p => p.Length > 0).Distinct().ToList());
+        var repeated = _entities.Where(e => e.Kind != EntityKind.Subscription).GroupBy(e => (e.Kind, e.ShortName.ToLowerInvariant())).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         var topics = new List<EntityRow>();
         var topicCount = 0;
         foreach (var topic in _entities.Where(e => e.Kind == EntityKind.Topic).OrderBy(e => e.ShortName, StringComparer.OrdinalIgnoreCase))
@@ -122,7 +126,7 @@ public sealed partial class EntityTreeViewModel : ObservableObject
         IEnumerable<EntityRow> Section(string title, List<EntityRow> content, int count) =>
             content.Count == 0 ? [] : content.Prepend(new EntityRow($"section {title}", title, count > 0 ? count.ToString("N0") : "", "", 0));
 
-        string Context(BusEntity entity) => entity.Path.Length <= shared ? "" : entity.Path[shared..];
+        string Context(BusEntity entity) => entity.Path.Length <= shared || !repeated.Contains((entity.Kind, entity.ShortName.ToLowerInvariant())) ? "" : entity.Path[shared..];
 
         EntityRow Row(string section, BusEntity entity, string context, string icon, int depth, long dead)
         {

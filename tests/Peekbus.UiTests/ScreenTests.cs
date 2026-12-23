@@ -352,7 +352,8 @@ public class ScreenTests
         string[] queues = ["audit-writer", "email-sender", "payment-capture", "price-updater", "search-indexer"];
         var topics = places.SelectMany(p => events.Select(e => $"{p}/{e}")).ToList();
         return [
-            .. topics.Select(t => new BusEntity(EntityKind.Topic, t)),
+            .. topics.Where(t => !t.Contains("auditing") || t.EndsWith("ordercreatedevent")).Select(t => new BusEntity(EntityKind.Topic, t)),
+            new BusEntity(EntityKind.Topic, "shop.storefront.contracts.events/basketabandonedevent"),
             .. topics.Skip(1).Select((t, i) => new BusEntity(EntityKind.Subscription, queues[i % 5], t) { ForwardsTo = queues[i % 5], DeadLetters = i == 9 ? 3 : 0 }),
             .. queues.Select((q, i) => new BusEntity(EntityKind.Queue, q) { DeadLetters = i == 2 ? 128 : i == 0 ? 4 : 0, Active = i }),
             new BusEntity(EntityKind.Queue, "payment-capture_error") { Active = 17 },
@@ -376,6 +377,7 @@ public class ScreenTests
         var tree = stage.Shell.Tree;
         Assert.Equal(["Most dead letters", "payment-capture", "audit-writer", "search-indexer", "Queues"], tree.Rows.Take(5).Select(r => r.Name));
         Assert.Contains(tree.Rows, r => r is { Name: "accessdeniedevent", Context: "contracts.portal.account" });
+        Assert.Contains(tree.Rows, r => r is { Name: "basketabandonedevent", HasContext: false });
         stage.Shoot($"25-long-names-{theme}");
         var second = tree.Rows.Last(r => r.Name == "payment-capture" && r.IsEntity);
         tree.Selected = second;

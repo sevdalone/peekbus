@@ -18,7 +18,7 @@ The menu with the namespace name, at the top left, switches to another namespace
 ## The list on the left
 
 - **Most dead letters** comes first in larger namespaces, with up to eight queues and subscriptions. Queues and topics follow, in alphabetical order.
-- Long names such as `shop.contracts.events/ordercreated` show the last part first and the rest in grey. Hover to see the full name. The filter searches the full name.
+- Long names such as `shop.contracts.events/ordercreated` show only the last part. When two share it, the rest is on a second line. Hover to see the full name. The filter searches the full name.
 - Click a topic to see its subscriptions. If one forwards its messages, **Forwards to** opens the queue they go to.
 
 ## Read-only by default
