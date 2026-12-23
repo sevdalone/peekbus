@@ -1,3 +1,4 @@
+using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Peekbus.Features.Bus;
@@ -27,18 +28,25 @@ public sealed partial class MessageRow(BusMessage message) : ObservableObject
 public sealed partial class ErrorChip(string error, int count, bool isExact) : ObservableObject
 {
     [ObservableProperty]
+    private int _count = count;
+
+    [ObservableProperty]
     private bool _isOn;
 
     public string Error { get; } = error;
-    public int Count { get; } = count;
     public bool IsExact { get; } = isExact;
     public string Label => IsExact ? Error : $"has “{Error}”";
 }
 
 public sealed partial class MessagesViewModel : ObservableObject
 {
-    private const int PageSize = 500;
-    private const int AutomaticLimit = 5_000;
+    private const int FirstPage = 50;
+    private const int WholeAtOnce = 500;
+    private const int SmallestPage = 250;
+    private const int LargestPage = 1_000;
+    private const int RowsPerRun = 50_000;
+    private const int EmulatorRowsPerRun = 500;
+    private const long BytesPerRun = 256L * 1024 * 1024;
     private const int ChipLimit = 6;
     private static readonly TimeSpan SlowAfter = TimeSpan.FromMilliseconds(200);
 
@@ -47,6 +55,10 @@ public sealed partial class MessagesViewModel : ObservableObject
     private IBus? _bus;
     private bool _showsAllChips;
     private CancellationTokenSource _loading = new();
+    private AvaloniaList<MessageRow> _rowList = [];
+    private HashSet<long> _wasChecked = [];
+    private bool _readsBack;
+    private long _next;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange))]
     private BusEntity? _entity;
@@ -69,6 +81,12 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty]
     private bool _isLoading;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMore))]
+    private bool _isLoadingRest;
+
+    [ObservableProperty]
+    private string _restText = "";
+
     [ObservableProperty]
     private bool _isSlow;
 
@@ -81,7 +99,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty]
     private bool _isEmpty;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(SortText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SortText), nameof(CanLoadMore))]
     private bool _hasMore;
 
     [ObservableProperty]
@@ -119,7 +137,9 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string EmptyText => Search.Length > 0 || ActiveError.Length > 0 ? "Clear the search or the error filter to see the rest."
         : IsDeadShelf ? "Messages that fail too often end up here." : "Messages show up here while they wait to be processed.";
     public string ActiveError => Chips.FirstOrDefault(c => c.IsOn)?.Error ?? "";
-    public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (HasMore ? ". Newer messages aren’t loaded yet" : "");
+    public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet");
+    public bool CanLoadMore => HasMore && !IsLoadingRest;
+    public Task<bool> Whole { get; private set; } = Task.FromResult(true);
     public bool CanPurge => Entity is { HoldsMessages: true } entity && Rows.Count > 0 && !(IsActiveShelf && entity.RequiresSession);
     public int HiddenCount => _all.Count - Rows.Count;
     public int EditCount => _edits.Count;
@@ -163,9 +183,10 @@ public sealed partial class MessagesViewModel : ObservableObject
         _loading.Cancel();
         var loading = _loading = new CancellationTokenSource();
         Problem = "";
+        IsLoadingRest = false;
+        Whole = Task.FromResult(false);
         var kept = Selected?.Message.Sequence ?? -1;
-        var wasChecked = _all.Where(r => r.IsChecked).Select(r => r.Message.Sequence).ToHashSet();
-        if (Entity is not { HoldsMessages: true } entity || _bus is null)
+        if (Entity is not { HoldsMessages: true } entity || _bus is not { } bus)
         {
             Replace([]);
             IsLoading = false;
@@ -173,18 +194,30 @@ public sealed partial class MessagesViewModel : ObservableObject
             IsEmpty = false;
             return Entity is not null;
         }
+        _wasChecked = [.. _all.Where(r => r.IsChecked).Select(r => r.Message.Sequence)];
         IsLoading = true;
         IsEmpty = false;
         _ = ShowSlow(loading.Token);
+        var isRead = await Attempt(loading, async () =>
+        {
+            Replace(await ReadFirst(bus, entity, loading.Token), filter);
+            Selected = Rows.FirstOrDefault(r => r.Message.Sequence == kept) ?? Rows.FirstOrDefault();
+        });
+        if (isRead && HasMore)
+        {
+            Whole = LoadRest(bus, entity, loading, forgetEmptyFilter);
+            return true;
+        }
+        if (loading == _loading) Finish(isRead && forgetEmptyFilter);
+        Whole = Task.FromResult(isRead);
+        return isRead;
+    }
+
+    private async Task<bool> Attempt(CancellationTokenSource loading, Func<Task> read)
+    {
         try
         {
-            var rows = await Page(_bus, entity, 0, loading.Token);
-            foreach (var row in rows) row.IsChecked = wasChecked.Contains(row.Message.Sequence);
-            Replace(rows, filter);
-            if (Rows.Count == 0 && !filter.IsEmpty && forgetEmptyFilter) Replace(rows);
-            Selected = Rows.FirstOrDefault(r => r.Message.Sequence == kept) ?? Rows.FirstOrDefault();
-            IsSlow = false;
-            while (HasMore && !entity.CountsByPeeking && _all.Count < AutomaticLimit) await Append(_bus, entity, loading.Token);
+            await read();
             return true;
         }
         catch (OperationCanceledException)
@@ -194,49 +227,145 @@ public sealed partial class MessagesViewModel : ObservableObject
         {
             if (loading == _loading) Problem = Friendly.Explain(failure);
         }
-        finally
-        {
-            if (loading == _loading)
-            {
-                IsLoading = false;
-                IsSlow = false;
-                IsEmpty = Rows.Count == 0 && Problem.Length == 0 && entity.HoldsMessages;
-            }
-        }
         return false;
+    }
+
+    private async Task<bool> LoadRest(IBus bus, BusEntity entity, CancellationTokenSource loading, bool forgetEmptyFilter)
+    {
+        var limit = _all.Count + (entity.CountsByPeeking ? EmulatorRowsPerRun - _all.Count % EmulatorRowsPerRun : RowsPerRun);
+        var bytes = 0L;
+        IsLoading = true;
+        IsLoadingRest = true;
+        ShowProgress();
+        var isRead = await Attempt(loading, async () =>
+        {
+            while (HasMore && _all.Count < limit && bytes < BytesPerRun)
+            {
+                var size = Math.Min(Math.Clamp(_all.Count, SmallestPage, LargestPage), limit - _all.Count);
+                var rows = await ReadNext(bus, entity, size, loading.Token);
+                bytes += rows.Sum(r => (long)r.Message.Body.Length);
+                Add(rows);
+                ShowProgress();
+            }
+        });
+        if (loading == _loading) Finish(isRead && !HasMore && forgetEmptyFilter);
+        return isRead;
+    }
+
+    private void Finish(bool forgetEmptyFilter)
+    {
+        IsLoading = false;
+        IsLoadingRest = false;
+        if (forgetEmptyFilter && Rows.Count == 0 && !CurrentFilter.IsEmpty) Replace(_all);
+        IsSlow = false;
+        IsEmpty = Rows.Count == 0 && Problem.Length == 0 && Entity is { HoldsMessages: true };
+    }
+
+    private void ShowProgress()
+    {
+        IsSlow = Rows.Count == 0;
+        var total = Entity is { CountsByPeeking: false } entity ? entity.Count(Shelf) : 0;
+        RestText = total > _all.Count ? $"Loading the rest, {100 * _all.Count / total}%" : "Loading the rest";
     }
 
     [RelayCommand]
     private async Task LoadMore()
     {
-        if (_bus is null || Entity is null) return;
-        try
-        {
-            await Append(_bus, Entity, _loading.Token);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception failure) when (Friendly.Expected(failure))
-        {
-            Problem = Friendly.Explain(failure);
-        }
+        if (_bus is not { } bus || Entity is not { } entity || !CanLoadMore) return;
+        Problem = "";
+        _loading.Cancel();
+        await (Whole = LoadRest(bus, entity, _loading = new CancellationTokenSource(), false));
     }
 
-    private async Task Append(IBus bus, BusEntity entity, CancellationToken cancel)
+    [RelayCommand]
+    private void StopLoading()
     {
-        var rows = await Page(bus, entity, _all[^1].Message.Sequence + 1, cancel);
-        _all.AddRange(rows);
-        BuildChips(CurrentFilter);
-        ApplyFilter();
+        if (!IsLoadingRest) return;
+        _loading.Cancel();
+        _loading = new CancellationTokenSource();
+        Finish(false);
     }
 
-    private async Task<List<MessageRow>> Page(IBus bus, BusEntity entity, long from, CancellationToken cancel)
+    private async Task<List<MessageRow>> ReadFirst(IBus bus, BusEntity entity, CancellationToken cancel)
     {
-        var messages = await bus.Peek(entity, Shelf, from, PageSize, cancel);
+        _readsBack = false;
+        _next = 0;
+        if (!IsNewestFirst) return await ReadNext(bus, entity, FirstPage, cancel);
+        if (entity.Count(Shelf) <= WholeAtOnce && !entity.MayHoldMore(Shelf))
+        {
+            var whole = await ReadNext(bus, entity, WholeAtOnce, cancel);
+            if (!HasMore) return whole;
+        }
+        _readsBack = true;
+        _next = long.MaxValue;
+        if (await ReadBack(bus, entity, FirstPage, cancel) is { } newest) return newest;
+        _readsBack = false;
+        _next = 0;
+        return await ReadNext(bus, entity, WholeAtOnce, cancel);
+    }
+
+    private async Task<List<MessageRow>> ReadNext(IBus bus, BusEntity entity, int size, CancellationToken cancel)
+    {
+        if (_readsBack) return await ReadBack(bus, entity, size, cancel) ?? [];
+        var (shelf, from) = (Shelf, _next);
+        var rows = await Task.Run(async () => Rowed(await bus.Peek(entity, shelf, from, size, cancel)), cancel);
+        return Took(rows, rows.Count >= size, r => r[^1].Message.Sequence + 1, cancel);
+    }
+
+    private async Task<List<MessageRow>?> ReadBack(IBus bus, BusEntity entity, int size, CancellationToken cancel)
+    {
+        var (shelf, before) = (Shelf, _next);
+        var rows = await Task.Run(async () => await bus.PeekBack(entity, shelf, before, size, cancel) is { } read ? Rowed(read) : null, cancel);
+        return rows is null ? null : Took(rows, rows.Count >= size, r => r[0].Message.Sequence, cancel);
+    }
+
+    private static List<MessageRow> Rowed(IReadOnlyList<BusMessage> messages)
+    {
+        var rows = new List<MessageRow>(messages.Count);
+        foreach (var message in messages)
+        {
+            _ = message.Error;
+            rows.Add(new MessageRow(message));
+        }
+        return rows;
+    }
+
+    private List<MessageRow> Took(List<MessageRow> rows, bool hasMore, Func<List<MessageRow>, long> next, CancellationToken cancel)
+    {
         cancel.ThrowIfCancellationRequested();
-        HasMore = messages.Count == PageSize;
-        return [.. messages.Select(m => new MessageRow(m) { IsEdited = _edits.ContainsKey((entity.Key, m.Sequence)) })];
+        HasMore = hasMore;
+        if (rows.Count > 0) _next = next(rows);
+        foreach (var row in rows)
+        {
+            row.IsEdited = Entity is { } entity && _edits.ContainsKey((entity.Key, row.Message.Sequence));
+            row.IsChecked = _wasChecked.Contains(row.Message.Sequence);
+        }
+        return rows;
+    }
+
+    private void Add(List<MessageRow> rows)
+    {
+        if (_readsBack) _all.InsertRange(0, rows);
+        else _all.AddRange(rows);
+        BuildChips(CurrentFilter);
+        if (_readsBack != IsNewestFirst)
+        {
+            ApplyFilter();
+            return;
+        }
+        var filter = CurrentFilter with { Text = Search.Trim() };
+        var matches = filter.IsEmpty ? [.. rows] : rows.Where(FilterRows(filter)).ToList();
+        if (IsNewestFirst) matches.Reverse();
+        if (!filter.IsEmpty)
+        {
+            var visible = matches.ToHashSet();
+            foreach (var row in rows) row.IsChecked &= visible.Contains(row);
+        }
+        foreach (var row in matches) row.PropertyChanged += OnRowChanged;
+        _rowList.AddRange(matches);
+        Selected ??= Rows.FirstOrDefault();
+        Describe();
+        CountChecked();
     }
 
     private void Replace(List<MessageRow> rows, MessageFilter? filter = null)
@@ -258,8 +387,8 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     private void BuildChips(MessageFilter filter)
     {
-        var all = _all.Where(r => r.Error.Length > 0).GroupBy(r => r.Error)
-            .Select(g => new ErrorChip(g.Key, g.Count(), true)).OrderByDescending(c => c.Count).ToList();
+        var known = Chips.Where(c => c.IsExact).ToDictionary(c => c.Error);
+        var all = _all.Where(r => r.Error.Length > 0).CountBy(r => r.Error).Select(Chip).OrderByDescending(c => c.Count).ToList();
         var chips = _showsAllChips ? [.. all] : all.Take(ChipLimit).ToList();
         if (filter.Error.Length > 0)
         {
@@ -269,7 +398,14 @@ public sealed partial class MessagesViewModel : ObservableObject
             match.IsOn = true;
         }
         HiddenChips = all.Except(chips).Count();
-        Chips = chips;
+        if (!chips.SequenceEqual(Chips)) Chips = chips;
+
+        ErrorChip Chip(KeyValuePair<string, int> error)
+        {
+            var chip = known.GetValueOrDefault(error.Key) ?? new ErrorChip(error.Key, error.Value, true);
+            (chip.Count, chip.IsOn) = (error.Value, false);
+            return chip;
+        }
     }
 
     partial void OnSearchChanged(string value) => ApplyFilter();
@@ -296,12 +432,18 @@ public sealed partial class MessagesViewModel : ObservableObject
         }
         if (IsNewestFirst) matches.Reverse();
         var selected = Selected;
-        Rows = matches;
+        Rows = _rowList = new AvaloniaList<MessageRow>(matches);
         foreach (var row in matches) row.PropertyChanged += OnRowChanged;
         Selected = selected is not null && matches.Contains(selected) ? selected : matches.FirstOrDefault();
         IsEmpty = !IsLoading && matches.Count == 0 && Problem.Length == 0 && Entity is { HoldsMessages: true };
+        if (IsLoadingRest) IsSlow = matches.Count == 0;
+        Describe();
+    }
+
+    private void Describe()
+    {
         OnPropertyChanged(nameof(CanPurge));
-        ShownText = matches.Count == _all.Count ? ActionCount(_all.Count) : $"{matches.Count:N0} of {ActionCount(_all.Count)}";
+        ShownText = Rows.Count == _all.Count ? ActionCount(_all.Count) : $"{Rows.Count:N0} of {ActionCount(_all.Count)}";
         OnPropertyChanged(nameof(EmptyTitle));
         OnPropertyChanged(nameof(EmptyText));
         CountChecked();
@@ -327,9 +469,15 @@ public sealed partial class MessagesViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ToggleSort()
+    private async Task ToggleSort()
     {
         IsNewestFirst = !IsNewestFirst;
+        if (HasMore)
+        {
+            Selected = null;
+            await Reload();
+            return;
+        }
         ApplyFilter();
         Selected = Rows.FirstOrDefault();
     }
@@ -372,7 +520,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         var filter = CurrentFilter;
         var left = _all.Where(r => !gone.Contains(r.Message.Sequence)).ToList();
         Replace(left, filter);
-        if (Rows.Count == 0 && left.Count > 0) Replace(left);
+        if (Rows.Count == 0 && left.Count > 0 && !IsLoadingRest) Replace(left);
     }
 
     public void ForgetMissingEdits()

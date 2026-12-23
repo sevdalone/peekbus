@@ -116,6 +116,19 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task Reading_back_starts_at_the_newest_message()
+    {
+        var queue = await DeadQueue(90);
+        await using var bus = Bus();
+        var all = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        var newest = await bus.PeekBack(queue, Shelf.DeadLetters, long.MaxValue, 50, default);
+        Assert.Equal(all.TakeLast(newest!.Count).Select(m => m.Sequence), newest.Select(m => m.Sequence));
+        Assert.True(newest.Count >= 50);
+        var older = await bus.PeekBack(queue, Shelf.DeadLetters, newest[0].Sequence, 250, default);
+        Assert.Equal(all.Select(m => m.Sequence), older!.Concat(newest).Select(m => m.Sequence));
+    }
+
+    [Fact]
     public async Task Resending_moves_only_the_chosen_messages_in_order()
     {
         var queue = await DeadQueue(8);

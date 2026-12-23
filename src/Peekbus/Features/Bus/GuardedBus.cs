@@ -11,6 +11,9 @@ public sealed class GuardedBus(IBus inner, WriteLock writeLock) : IBus
     public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) =>
         inner.Peek(entity, shelf, fromSequence, count, cancel);
 
+    public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) =>
+        inner.PeekBack(entity, shelf, beforeSequence, count, cancel);
+
     public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
     {
         writeLock.Demand();

@@ -36,6 +36,8 @@ internal sealed class SlowBus : IBus
     public TaskCompletionSource Listed { get; } = new();
     public IProgress<Listing>? Progress { get; private set; }
     public IReadOnlyList<BusEntity>? Entities { get; init; }
+    public TaskCompletionSource? Rest { get; init; }
+    public int Dead { get; init; }
 
     public Task Check(CancellationToken cancel) => Checked.Task.WaitAsync(cancel);
     public async Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel)
@@ -45,6 +47,16 @@ internal sealed class SlowBus : IBus
         return Entities ?? await _inner.ListEntities(null, cancel);
     }
     public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => _inner.Recount(entity, cancel);
+    public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) => new BackwardReader(async (from, most, token) =>
+    {
+        if (count > 50 && Rest is not null) await Rest.Task.WaitAsync(token);
+        return [.. Enumerable.Range(0, most).Select(i => Math.Max(from, 1) + i).Where(s => s <= Dead).Select(Dummy)];
+    }).Read(beforeSequence, count, cancel);
+    private static BusMessage Dummy(long sequence) => new()
+    {
+        Sequence = sequence, Enqueued = DateTimeOffset.Now.AddSeconds(sequence - 9_000), Body = "{}"u8.ToArray(), Subject = "OrderPlaced", MessageId = $"order-{sequence}", DeliveryCount = 10,
+        DeadLetterReason = sequence % 7 == 0 ? "InvalidCurrency" : "GatewayTimeout",
+    };
     public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) => Entities is null ? _inner.Peek(entity, shelf, fromSequence, count, cancel) : Task.FromResult<IReadOnlyList<BusMessage>>([]);
     public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) => _inner.ResendDeadLetters(entity, sequences, options, progress, cancel);
     public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) => _inner.DeleteDeadLetters(entity, sequences, progress, cancel);
@@ -67,7 +79,8 @@ internal sealed class Stage : IDisposable
     private Stage(ThemeVariant theme, int width, int height)
     {
         Application.Current!.RequestedThemeVariant = theme;
-        Shell = new ShellViewModel(new ConnectionStore(new AppFolder(_home), new NoSecrets(), candidate => Connector(candidate)), Azure, TimeProvider.System);
+        var folder = new AppFolder(_home);
+        Shell = new ShellViewModel(new ConnectionStore(folder, new NoSecrets(), candidate => Connector(candidate)), folder, Azure, TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
     }
@@ -109,11 +122,22 @@ internal sealed class Stage : IDisposable
         await Settle();
     }
 
+    public async Task Click(Control target)
+    {
+        var place = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), Window)!.Value;
+        Window.MouseMove(place);
+        Window.MouseDown(place, MouseButton.Left);
+        Window.MouseUp(place, MouseButton.Left);
+        await Settle();
+    }
+
     public async Task Type(string text)
     {
         Window.KeyTextInput(text);
         await Settle();
     }
+
+    public Peekbus.Features.Entities.EntityTreeViewModel NewTree() => new(new AppFolder(_home));
 
     public T Find<T>(string name) where T : Control => Window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
 

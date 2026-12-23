@@ -426,4 +426,79 @@ public class ScreenTests
         await stage.Until(() => stage.Shell.ConnectionName == "shop-prod");
         Assert.Equal("shop-prod", Assert.Single(stage.Shell.Connections).Name);
     }
+
+    private static async Task<Stage> Connected(SlowBus bus, string theme)
+    {
+        var stage = await Stage.Welcome(Theme(theme));
+        bus.Checked.SetResult();
+        bus.Listed.SetResult();
+        stage.Connector = _ => bus;
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        form.TypeNameCommand.Execute(null);
+        form.Host = "shop-dev";
+        await form.ConnectCommand.ExecuteAsync(null);
+        await stage.Until(() => stage.Shell.Messages.Title.Length > 0);
+        return stage;
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task The_list_can_be_sorted_and_remembers_it(string theme)
+    {
+        using var stage = await Connected(new SlowBus { Entities = LongNames() }, theme);
+        var tree = stage.Shell.Tree;
+        var button = stage.Find<Button>("SortButton");
+        button.Flyout!.ShowAt(button);
+        await stage.Settle();
+        var items = ((MenuFlyout)button.Flyout).Items.OfType<MenuItem>().ToList();
+        Assert.Equal([true, false, false], items.Select(i => i.IsChecked));
+        stage.Shoot($"27-sort-menu-{theme}");
+        await stage.Click(items[1]);
+        Assert.False(button.Flyout.IsOpen);
+        Assert.Equal(["Queues", "payment-capture", "audit-writer", "email-sender"], tree.Rows.Take(4).Select(r => r.Name));
+        button.Flyout.ShowAt(button);
+        await stage.Settle();
+        await stage.Click(items[2]);
+        Assert.Equal(["Queues", "payment-capture_error", "search-indexer"], tree.Rows.Take(3).Select(r => r.Name));
+        Assert.Equal("17", tree.Rows[1].ActiveText);
+        Assert.True(tree.SortsByActive);
+        await stage.Settle();
+        var list = stage.Find<ListBox>("List");
+        Assert.Equal(0, list.Scroll!.Offset.Y);
+        Assert.Equal(0, list.ContainerFromIndex(0)!.Bounds.Y);
+        stage.Shoot($"28-sorted-by-active-{theme}");
+        list.ContainerFromItem(tree.Selected!)!.Focus();
+        for (var i = 0; i < 25; i++) await stage.Press(Key.Down);
+        Assert.True(list.Scroll.Offset.Y > 0);
+        Assert.True(list.ContainerFromItem(tree.Selected!)!.IsKeyboardFocusWithin);
+        var last = tree.Rows[^1];
+        await stage.Shell.OpenEntityCommand.ExecuteAsync(last.Entity);
+        await stage.Settle();
+        Assert.NotNull(list.ContainerFromItem(tree.Selected!));
+        Assert.True(list.Scroll.Offset.Y > 0);
+        Assert.Equal(Peekbus.Features.Entities.EntitySort.Active, stage.NewTree().Sort);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task A_large_queue_is_usable_while_the_rest_loads(string theme)
+    {
+        var rest = new TaskCompletionSource();
+        var bus = new SlowBus { Entities = [new BusEntity(EntityKind.Queue, "payment-capture") { DeadLetters = 8_000 }], Dead = 8_000, Rest = rest };
+        using var stage = await Connected(bus, theme);
+        await stage.Until(() => stage.Shell.Messages.Rows.Count >= 50);
+        Assert.Equal("order-8000", stage.Shell.Messages.Rows[0].Id);
+        Assert.InRange(stage.Shell.Messages.Rows.Count, 50, 100);
+        stage.Shoot($"29-loading-the-rest-{theme}");
+        var table = stage.Find<ListBox>("Table");
+        stage.Shell.Messages.Selected = stage.Shell.Messages.Rows[30];
+        await stage.Settle();
+        var offset = table.Scroll!.Offset;
+        Assert.True(offset.Y > 0);
+        rest.SetResult();
+        await stage.Until(() => !stage.Shell.Messages.IsLoading);
+        Assert.Equal(8_000, stage.Shell.Messages.Rows.Count);
+        Assert.Equal(offset, table.Scroll.Offset);
+        Assert.Equal("order-7970", stage.Shell.Messages.Selected!.Id);
+        stage.Shoot($"30-all-loaded-{theme}");
+    }
 }

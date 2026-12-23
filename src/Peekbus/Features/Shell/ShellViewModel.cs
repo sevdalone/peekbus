@@ -6,6 +6,7 @@ using Peekbus.Features.Connections;
 using Peekbus.Features.Entities;
 using Peekbus.Features.Messages;
 using Peekbus.Features.Plans;
+using Peekbus.Platform;
 
 namespace Peekbus.Features.Shell;
 
@@ -32,7 +33,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private bool _isOpeningByIntent;
     private readonly TimeProvider _clock;
 
-    public ShellViewModel(ConnectionStore store, INamespaceFinder finder, TimeProvider clock)
+    public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, TimeProvider clock)
     {
         _store = store;
         _finder = finder;
@@ -40,7 +41,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _writeLock = new WriteLock(clock);
         Messages = new MessagesViewModel();
         Inspector = new InspectorViewModel(Messages);
-        Tree = new EntityTreeViewModel();
+        Tree = new EntityTreeViewModel(folder);
         Tree.Opened += entity =>
         {
             if (!_isOpeningByIntent && Messages.Entity?.Key != entity.Key)
@@ -265,7 +266,7 @@ public sealed partial class ShellViewModel : ObservableObject
                 Messages.RemoveRows(done.Plan.Action == PlanAction.Purge ? [.. Messages.Rows.Select(r => r.Message.Sequence)] : done.Sequences);
         }
         await Recount(done.Plan.Entity);
-        if (Messages.Entity?.Key == done.Plan.Entity.Key && await Messages.Reload(true)) Messages.ForgetMissingEdits();
+        if (Messages.Entity?.Key == done.Plan.Entity.Key && await Messages.Reload(true) && await Messages.Whole) Messages.ForgetMissingEdits();
     }
 
     public Task RefreshCounts() => _refresh is { IsCompleted: false } running ? running : _refresh = ReadCounts();
@@ -444,7 +445,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     private string NotLoaded() => Messages is { HasMore: true, AllChecked: true }
-        ? $"Only the {Messages.Rows.Count:N0} messages loaded so far are included. Use Load more at the bottom to add the rest." : "";
+        ? $"Only the {Messages.Rows.Count:N0} messages loaded so far are included. {(Messages.IsLoadingRest ? "The rest is still loading." : "Use Load more at the bottom to add the rest.")}" : "";
 
     private void FollowSelection()
     {
@@ -515,12 +516,12 @@ public sealed partial class ShellViewModel : ObservableObject
                 await Open(find.Entity, find.Shelf, new MessageFilter("", find.Text));
                 break;
             case Intent.Resend resend:
-                if (!await Open(resend.Entity, Shelf.DeadLetters, resend.Filter) || Messages.Rows.Count == 0) break;
+                if (!await Open(resend.Entity, Shelf.DeadLetters, resend.Filter) || !await Messages.Whole || Messages.Rows.Count == 0) break;
                 Messages.CheckAll(true);
                 PlanResend();
                 break;
             case Intent.Delete delete:
-                if (!await Open(delete.Entity, Shelf.DeadLetters, delete.Filter) || Messages.Rows.Count == 0) break;
+                if (!await Open(delete.Entity, Shelf.DeadLetters, delete.Filter) || !await Messages.Whole || Messages.Rows.Count == 0) break;
                 Messages.CheckAll(true);
                 PlanDelete();
                 break;

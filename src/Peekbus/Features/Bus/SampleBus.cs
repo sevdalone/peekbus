@@ -123,6 +123,12 @@ public sealed class SampleBus : IBus
             return Task.FromResult<IReadOnlyList<BusMessage>>([.. _messages[(entity.Key, shelf)].Where(m => m.Sequence >= fromSequence).Take(count)]);
     }
 
+    public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<BusMessage>?>([.. _messages[(entity.Key, shelf)].Where(m => m.Sequence < beforeSequence).TakeLast(count)]);
+    }
+
     public async Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
     {
         var taken = Take(entity, sequences);

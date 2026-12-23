@@ -11,6 +11,7 @@ public sealed class AzureBus : IBus
     private const int BatchSize = 100;
     private const int FailuresBeforeStopping = 3;
     private const int PeekSize = 250;
+    private const int QuickRead = 50;
     private const int ReportEvery = 150;
     private const int ManagementCredits = 10;
     private const int CreditBytes = 8 * 1024;
@@ -217,7 +218,8 @@ public sealed class AzureBus : IBus
         while (messages.Count < count)
         {
             var size = Math.Min(count - messages.Count, PeekSize);
-            await _pace.Take(size, cancel);
+            if (count <= QuickRead) _pace.Spend(size);
+            else await _pace.Take(size, cancel);
             var page = await receiver.PeekMessagesAsync(size, fromSequence, cancel);
             _pace.Settle(size, page.Sum(Credits));
             if (page.Count == 0) break;
@@ -226,6 +228,9 @@ public sealed class AzureBus : IBus
         }
         return messages;
     }
+
+    public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) =>
+        new BackwardReader((from, most, token) => Peek(entity, shelf, from, most, token)).Read(beforeSequence, count, cancel);
 
     public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
         Sweep(entity, sequences, progress, async (receiver, matched) =>

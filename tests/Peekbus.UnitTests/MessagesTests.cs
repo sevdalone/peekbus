@@ -17,6 +17,7 @@ public class MessagesTests
         public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => Task.FromResult(entity);
         public Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel) => Task.FromResult<IReadOnlyList<BusEntity>>([Orders, Refunds]);
         public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) => peek(entity, cancel);
+        public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) => throw new NotSupportedException();
         public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
         {
             Resends++;

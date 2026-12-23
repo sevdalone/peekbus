@@ -24,6 +24,7 @@ internal static class IconPaths
         "circle-check" => "M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM9 12l2 2 4-4",
         "arrow-right" => "M5 12h14M12 5l7 7-7 7",
         "arrow-down" => "M12 5L12 19M19 12l-7 7-7-7",
+        "arrow-up-down" => "M21 16l-4 4-4-4M17 20V4M3 8l4-4 4 4M7 4v16",
         "arrow-up" => "M12 19L12 5M5 12l7-7 7 7",
         "check" => "M20 6 9 17l-5-5",
         "plus" => "M5 12h14M12 5v14",

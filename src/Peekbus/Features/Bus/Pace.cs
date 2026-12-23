@@ -37,6 +37,15 @@ public sealed class Pace(double burst, double creditsPerSecond, TimeProvider clo
         }
     }
 
+    public void Spend(int credits)
+    {
+        lock (_gate)
+        {
+            Fill();
+            _spent += credits;
+        }
+    }
+
     public void Settle(int taken, int used)
     {
         lock (_gate) _spent = Math.Max(0, _spent - taken + used);

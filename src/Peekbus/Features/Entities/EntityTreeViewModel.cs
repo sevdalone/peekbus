@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Peekbus.Features.Bus;
+using Peekbus.Platform;
 
 namespace Peekbus.Features.Entities;
 
@@ -7,6 +9,9 @@ public sealed partial class EntityRow(string id, string name, string context, st
 {
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DeadText), nameof(Spoken))]
     private long _dead;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Spoken))]
+    private string _activeText = "";
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DeadText), nameof(Spoken))]
     private BusEntity? _entity;
@@ -23,11 +28,12 @@ public sealed partial class EntityRow(string id, string name, string context, st
     public bool IsHeading => Icon.Length == 0;
     public bool IsEntity => !IsHeading;
     public string DeadText => Dead > 0 ? $"{Dead:N0}{(Entity?.MayHoldMore(Shelf.DeadLetters) == true ? "+" : "")}" : "";
-    public string Spoken => string.Join(", ", new[] { Name, Context, Dead > 0 ? $"{DeadText} dead letters" : "" }.Where(p => p.Length > 0));
+    public string Spoken => string.Join(", ", new[] { Name, Context, Dead > 0 ? $"{DeadText} dead letters" : "", ActiveText.Length > 0 ? $"{ActiveText} active" : "" }.Where(p => p.Length > 0));
 }
 
-public sealed partial class EntityTreeViewModel : ObservableObject
+public sealed partial class EntityTreeViewModel(AppFolder folder) : ObservableObject
 {
+    private const string ViewFile = "view.json";
     private const int LargeNamespace = 25;
     private const int AttentionLimit = 8;
 
@@ -46,7 +52,32 @@ public sealed partial class EntityTreeViewModel : ObservableObject
     [ObservableProperty]
     private bool _foundNothing;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SortsByName), nameof(SortsByDeadLetters), nameof(SortsByActive), nameof(SortText))]
+    private EntitySort _sort = folder.Read(ViewFile, EntityViewJson.Default.EntityView)?.Sort ?? EntitySort.Name;
+
+    public bool SortsByName => Sort == EntitySort.Name;
+    public bool SortsByDeadLetters => Sort == EntitySort.DeadLetters;
+    public bool SortsByActive => Sort == EntitySort.Active;
+    public string SortText => Sort switch
+    {
+        EntitySort.DeadLetters => "Sorted by most dead letters",
+        EntitySort.Active => "Sorted by most active messages",
+        _ => "Sorted by name",
+    };
+
+    [RelayCommand]
+    private void SortBy(EntitySort sort)
+    {
+        if (Sort == sort) return;
+        Sort = sort;
+        folder.Write(ViewFile, new EntityView(sort), EntityViewJson.Default.EntityView);
+        Rebuild();
+        Sorted?.Invoke();
+    }
+
     public event Action<BusEntity>? Opened;
+    public event Action? Sorted;
+    public event Action<EntityRow>? Revealed;
 
     partial void OnFilterChanged(string value) => Rebuild();
 
@@ -77,6 +108,7 @@ public sealed partial class EntityTreeViewModel : ObservableObject
         if (Filter.Length > 0 && Rows.All(r => r.Key != entity.Key)) Filter = "";
         if (Selected is { Entity: { } current } && current.Key == entity.Key && current.Kind == entity.Kind) return;
         Selected = Rows.FirstOrDefault(r => r.Key == entity.Key && r.IsEntity);
+        if (Selected is not null) Revealed?.Invoke(Selected);
     }
 
     public void Toggle(EntityRow row)
@@ -99,21 +131,21 @@ public sealed partial class EntityTreeViewModel : ObservableObject
         var repeated = _entities.Where(e => e.Kind != EntityKind.Subscription).GroupBy(e => (e.Kind, e.ShortName.ToLowerInvariant())).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         var topics = new List<EntityRow>();
         var topicCount = 0;
-        foreach (var topic in _entities.Where(e => e.Kind == EntityKind.Topic).OrderBy(e => e.ShortName, StringComparer.OrdinalIgnoreCase))
+        foreach (var topic in _entities.Where(e => e.Kind == EntityKind.Topic).OrderByDescending(t => subscriptions[t.Name].Sum(Weight)).ThenBy(e => e.ShortName, StringComparer.OrdinalIgnoreCase))
         {
-            var children = subscriptions[topic.Name].ToList();
+            var children = subscriptions[topic.Name].OrderByDescending(Weight).ToList();
             var matches = Matches(topic) ? children : children.Where(Matches).ToList();
             if (Filter.Length > 0 && matches.Count == 0 && !Matches(topic)) continue;
             topicCount++;
             var open = Filter.Length > 0 || _opened.Contains(topic.Name);
-            topics.Add(Row("topic", topic, Context(topic), open ? "chevron-down" : "chevron-right", 0, open ? 0 : children.Sum(c => c.DeadLetters)));
-            if (open) topics.AddRange(matches.Select(s => Row("topic", s, "", "git-branch", 1, s.DeadLetters)));
+            topics.Add(Row("topic", topic, Context(topic), open ? "chevron-down" : "chevron-right", 0, open ? 0 : children.Sum(c => c.DeadLetters), open ? 0 : children.Sum(c => c.Active)));
+            if (open) topics.AddRange(matches.Select(s => Row("topic", s, "", "git-branch", 1, s.DeadLetters, s.Active)));
         }
-        var queues = _entities.Where(e => e.Kind == EntityKind.Queue && Matches(e)).OrderBy(e => e.ShortName, StringComparer.OrdinalIgnoreCase)
-            .Select(q => Row("queue", q, Context(q), "inbox", 0, q.DeadLetters)).ToList();
-        var attention = _entities.Count <= LargeNamespace || Filter.Length > 0 ? [] : _entities.Where(e => e is { HoldsMessages: true, DeadLetters: > 0 })
+        var queues = _entities.Where(e => e.Kind == EntityKind.Queue && Matches(e)).OrderByDescending(Weight).ThenBy(e => e.ShortName, StringComparer.OrdinalIgnoreCase)
+            .Select(q => Row("queue", q, Context(q), "inbox", 0, q.DeadLetters, q.Active)).ToList();
+        var attention = _entities.Count <= LargeNamespace || Filter.Length > 0 || !SortsByName ? [] : _entities.Where(e => e is { HoldsMessages: true, DeadLetters: > 0 })
             .OrderByDescending(e => e.DeadLetters).ThenBy(e => e.Key, StringComparer.Ordinal).Take(AttentionLimit)
-            .Select(e => Row("attention", e, e.Kind == EntityKind.Subscription ? e.ShortTopic : Context(e), e.Kind == EntityKind.Subscription ? "git-branch" : "inbox", 0, e.DeadLetters)).ToList();
+            .Select(e => Row("attention", e, e.Kind == EntityKind.Subscription ? e.ShortTopic : Context(e), e.Kind == EntityKind.Subscription ? "git-branch" : "inbox", 0, e.DeadLetters, e.Active)).ToList();
         List<EntityRow> rows = [.. Section("Most dead letters", attention, 0), .. Section("Queues", queues, queues.Count), .. Section("Topics", topics, topicCount)];
         FoundNothing = rows.Count == 0 && Filter.Length > 0;
         if (rows.Select(Shape).SequenceEqual(Rows.Select(Shape))) return;
@@ -128,12 +160,13 @@ public sealed partial class EntityTreeViewModel : ObservableObject
 
         string Context(BusEntity entity) => entity.Path.Length <= shared || !repeated.Contains((entity.Kind, entity.ShortName.ToLowerInvariant())) ? "" : entity.Path[shared..];
 
-        EntityRow Row(string section, BusEntity entity, string context, string icon, int depth, long dead)
+        EntityRow Row(string section, BusEntity entity, string context, string icon, int depth, long dead, long active)
         {
             var id = $"{section} {entity.Kind} {entity.Key}";
             var row = known.TryGetValue(id, out var old) && old.Icon == icon && old.Context == context ? old : new EntityRow(id, entity.ShortName, context, icon, depth);
             row.Entity = entity;
             row.Dead = dead;
+            row.ActiveText = SortsByActive && active > 0 ? active.ToString("N0") : "";
             return row;
         }
     }
@@ -147,6 +180,13 @@ public sealed partial class EntityTreeViewModel : ObservableObject
         while (paths.TrueForAll(p => p.Length > length && p[length] == paths[0][length])) length++;
         return paths[0].LastIndexOf('.', Math.Max(0, length - 1)) + 1;
     }
+
+    private long Weight(BusEntity entity) => Sort switch
+    {
+        EntitySort.DeadLetters => entity.DeadLetters,
+        EntitySort.Active => entity.Active,
+        _ => 0,
+    };
 
     private bool Matches(BusEntity entity) => Filter.Length == 0 || entity.Name.Contains(Filter.Trim(), StringComparison.OrdinalIgnoreCase);
 }

@@ -5,6 +5,8 @@
 - Connect with a connection string or Microsoft sign-in. The connection is tested before it is saved.
 - Microsoft sign-in lists your Service Bus namespaces, so you can pick one instead of typing its name.
 - Large namespaces open at once and fill in while you work.
+- Large queues show their newest messages at once and load the rest in the background.
+- Sort queues and topics by name, dead letters or active messages.
 - Long names show their last part first, and the queues with the most dead letters come first.
 - Topics list their subscriptions and where those forward to.
 - Browse queues, topics and subscriptions with live counts.

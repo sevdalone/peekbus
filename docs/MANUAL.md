@@ -19,7 +19,16 @@ The menu with the namespace name, at the top left, switches to another namespace
 
 - **Most dead letters** comes first in larger namespaces, with up to eight queues and subscriptions. Queues and topics follow, in alphabetical order.
 - Long names such as `shop.contracts.events/ordercreated` show only the last part. When two share it, the rest is on a second line. Hover to see the full name. The filter searches the full name.
+- The button next to the filter sorts by name, most dead letters or most active messages. A topic counts all its subscriptions. Peekbus remembers your choice.
 - Click a topic to see its subscriptions. If one forwards its messages, **Forwards to** opens the queue they go to.
+
+## Large queues
+
+The newest messages show first and you can work with them straight away. The rest loads in the background, with progress at the bottom. **Stop** keeps what is loaded, and **Load more** carries on. Click **Enqueued** to start from the oldest message instead.
+
+Searches and error filters also apply to messages that arrive later. **Select all** covers only the messages loaded so far, and the review says so. If you ask the command bar to resend or delete, Peekbus loads the rest first.
+
+Partitioned queues start with the oldest messages, because Service Bus numbers each partition separately.
 
 ## Read-only by default
 
@@ -71,7 +80,7 @@ Purge deletes everything in the tab, including messages hidden by a filter and m
 
 ## Limits
 
-- Peekbus loads the oldest 5,000 messages of a queue by itself. Use **Load more** for the rest. A review says when messages are missing from it.
+- Peekbus loads up to 50,000 messages of a queue by itself, or 256 MB of message bodies. Use **Load more** for the rest. A review says when messages are missing from it.
 - Searching everywhere reads up to 20,000 messages per tab and says so when it stops early.
 - Active messages can be read and purged, not edited or deleted one by one.
 
@@ -83,7 +92,7 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 
 - Paste the emulator's connection string, with `UseDevelopmentEmulator=true`. Peekbus expects its management port at 5300.
 - The emulator reports every count as 0, so Peekbus counts by peeking and stops at 100. `100+` means there may be more.
-- The emulator allows about 1,000 messages every 10 seconds, then blocks all reads and writes for 10 seconds. Peekbus loads only the first 500 messages by itself, but you can still hit this pause.
+- The emulator allows about 1,000 messages every 10 seconds, then blocks all reads and writes for 10 seconds. Peekbus loads only 500 messages by itself, but you can still hit this pause.
 
 ## Where data is kept
 
