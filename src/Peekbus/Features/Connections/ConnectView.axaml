@@ -16,14 +16,15 @@
         <TextBlock Text="{Binding CommandLineText}" IsVisible="{Binding OffersCommandLine}" Classes="muted wrap" />
       </StackPanel>
       <StackPanel Spacing="8" IsVisible="{Binding IsChoosing}">
-        <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Choose a namespace" Classes="strong" /><TextBlock Grid.Column="1" Text="{Binding CountText}" Classes="muted" /></Grid>
-        <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="No namespaces to show yet" Classes="strong" IsVisible="{Binding IsEmpty}" />
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasNamespaces}"><TextBlock Text="Choose a namespace" Classes="strong" /><TextBlock Grid.Column="1" Text="{Binding CountText}" Classes="muted" /></Grid>
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasNamespaces}">
           <TextBox x:Name="NamespaceFilter" Text="{Binding Filter}" PlaceholderText="Filter by name" AutomationProperties.Name="Filter by name"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
           <ComboBox Grid.Column="1" x:Name="SubscriptionBox" Width="200" Height="30" Margin="8,0,0,0" ItemsSource="{Binding Subscriptions}" SelectedItem="{Binding Subscription}" IsVisible="{Binding HasSubscriptions}" AutomationProperties.Name="Subscription">
             <ComboBox.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
         </Grid>
-        <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" ClipToBounds="True"><Panel>
+        <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" ClipToBounds="True" IsVisible="{Binding HasNamespaces}"><Panel>
           <ListBox x:Name="Found" Classes="table tall" MaxHeight="324" ItemsSource="{Binding Namespaces}" SelectedItem="{Binding Chosen}" DoubleTapped="OnNamespaceOpened" IsVisible="{Binding !FoundNothing}" AutomationProperties.Name="Namespaces">
             <ListBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></ListBox.KeyBindings>
             <ListBox.ItemTemplate><DataTemplate x:DataType="vm:FoundNamespace"><Grid ColumnDefinitions="*,Auto" Margin="12,0" Background="Transparent" AutomationProperties.Name="{Binding Spoken}">
@@ -40,8 +41,8 @@
       <Border Classes="note" IsVisible="{Binding ShowsMissing}"><Grid ColumnDefinitions="Auto,*"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,2,10,0" VerticalAlignment="Top" />
         <StackPanel Grid.Column="1" Spacing="8"><TextBlock Text="{Binding MissingText}" Classes="wrap" /><Button x:Name="RenewButton" Classes="small" HorizontalAlignment="Left" Command="{Binding RenewCommand}" Content="{Binding RenewLabel}" /></StackPanel></Grid></Border>
       <Border Classes="note bad" IsVisible="{Binding Problem.Length}"><TextBlock Text="{Binding Problem}" Classes="wrap" /></Border>
-      <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="ConnectButton" Classes="primary" Command="{Binding ConnectCommand}" Content="{Binding ConnectLabel}" /><Button x:Name="CommandLineButton" Command="{Binding UseCommandLineCommand}" Content="Use Azure CLI" IsVisible="{Binding OffersCommandLine}" /><Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsChecking}" /><Button Command="{Binding CancelCommand}" Content="Cancel" IsVisible="{Binding MayCancel}" />
-        <Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsWelcoming}" /><Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsChoosing}" /><Button Classes="link" Command="{Binding ShowListCommand}" Content="Choose from a list instead" IsVisible="{Binding IsNaming}" /></StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="ConnectButton" Classes="primary" Command="{Binding ConnectCommand}" Content="{Binding ConnectLabel}" IsVisible="{Binding MayConnect}" /><Button x:Name="CommandLineButton" Command="{Binding UseCommandLineCommand}" Content="Use Azure CLI" IsVisible="{Binding OffersCommandLine}" /><Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsChecking}" /><Button Command="{Binding CancelCommand}" Content="Cancel" IsVisible="{Binding MayCancel}" />
+        <Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsWelcoming}" /><Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsListing}" /><Button Classes="link" Margin="-4,0,0,0" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsEmpty}" /><Button Classes="link" Command="{Binding ShowListCommand}" Content="Choose from a list instead" IsVisible="{Binding IsNaming}" /></StackPanel>
       <StackPanel Spacing="8" IsVisible="{Binding IsChecking}"><ProgressBar IsIndeterminate="{Binding IsChecking}" MinHeight="3" Height="3" /><TextBlock Text="{Binding Activity}" Classes="muted wrap" AutomationProperties.LiveSetting="Polite" /></StackPanel>
       <StackPanel Spacing="4" IsVisible="{Binding ShowsPeople}">
         <TextBlock Text="Signed in" Classes="strong" />

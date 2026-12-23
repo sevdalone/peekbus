@@ -21,13 +21,13 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private bool _isPrepared;
     private CancellationTokenSource _checking = new();
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
     private bool _usesConnectionString = true;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
     private bool _typesName;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
     private bool _hasList;
 
     [ObservableProperty]
@@ -63,7 +63,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty]
     private string _renewLabel = "";
 
-    private AzureAccount? _missing;
+    private Unread? _missing;
 
     [ObservableProperty]
     private bool _foundNothing;
@@ -82,6 +82,10 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     public bool IsNaming => IsSignIn && TypesName;
     public bool IsChoosing => IsSignIn && !TypesName && HasList;
     public bool IsWelcoming => IsSignIn && !TypesName && !HasList;
+    public bool HasNamespaces => _all.Count > 0;
+    public bool IsListing => IsChoosing && HasNamespaces;
+    public bool IsEmpty => IsChoosing && !HasNamespaces;
+    public bool MayConnect => !IsEmpty;
     public bool HasSubscriptions => Subscriptions.Count > 2;
     public bool ShowsPeople => IsSignIn && !IsWelcoming && People.Count > 0;
     public bool ShowsMissing => IsChoosing && MissingText.Length > 0;
@@ -152,7 +156,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private Task AddAccount() => Attempt(cancel => SignIn(null, cancel));
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
-    private Task Renew() => _missing is { UsesBrowser: true } missing ? Attempt(cancel => SignIn(missing, cancel)) : Attempt(Discover);
+    private Task Renew() => _missing is { NeedsSignIn: true, Account: { UsesBrowser: true } account } ? Attempt(cancel => SignIn(account, cancel)) : Attempt(Discover);
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private Task SignOut(SignedIn person) => Attempt(async cancel =>
@@ -160,7 +164,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
         Activity = $"Signing out {person.Account.User}";
         await accounts.SignOut(person.Account);
         People = [.. People.Where(p => p != person)];
-        if (_missing?.Home == person.Account.Home) ShowMissing([]);
+        if (_missing?.Account.Home == person.Account.Home) ShowMissing([]);
         Show([.. _all.Where(n => n.Account.Home != person.Account.Home)]);
         if (People.Count == 0) (HasList, TypesName) = (false, false);
     });
@@ -258,6 +262,10 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private void Show(IReadOnlyList<FoundNamespace> found)
     {
         _all = found;
+        OnPropertyChanged(nameof(HasNamespaces));
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(IsListing));
+        OnPropertyChanged(nameof(MayConnect));
         var kept = Subscription;
         Subscriptions = [EverySubscription, .. found.Select(n => n.Subscription).Where(n => n.Length > 0).Distinct().Order(StringComparer.CurrentCultureIgnoreCase)];
         Subscription = null;
@@ -265,7 +273,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
         ShowMatches();
     }
 
-    private void ShowMissing(IReadOnlyList<AzureAccount> unread)
+    private void ShowMissing(IReadOnlyList<Unread> unread)
     {
         _missing = unread.FirstOrDefault();
         if (_missing is null)
@@ -273,10 +281,13 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
             MissingText = "";
             return;
         }
-        var name = _missing.TenantName.Length > 0 ? _missing.TenantName : _missing.User;
-        var more = unread.Count == 1 ? " needs a new sign-in, so its namespaces are missing." : $" and {unread.Count - 1} more need a new sign-in, so their namespaces are missing.";
-        MissingText = name + more + (_missing.UsesBrowser ? "" : $" Run az login --tenant {_missing.Tenant}, then read the list again.");
-        RenewLabel = _missing.UsesBrowser ? $"Sign in to {name}" : "Read again";
+        var (account, needsSignIn) = _missing;
+        var name = account.TenantName.Length > 0 ? account.TenantName : account.User;
+        var whose = unread.Count == 1 ? "its namespaces are missing" : "their namespaces are missing";
+        var who = unread.Count == 1 ? name : $"{name} and {unread.Count - 1} more";
+        MissingText = !needsSignIn ? $"Azure didn’t answer for {who}, so {whose}."
+            : $"{who} {(unread.Count == 1 ? "needs" : "need")} a new sign-in, so {whose}.{(account.UsesBrowser ? "" : $" Run az login --tenant {account.Tenant}, then read the list again.")}";
+        RenewLabel = !needsSignIn || !account.UsesBrowser ? "Read again" : account.TenantName.Length > 0 ? $"Sign in to {name}" : "Sign in again";
     }
 
     private void AskForName(string why)

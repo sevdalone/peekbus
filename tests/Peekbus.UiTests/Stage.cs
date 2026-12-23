@@ -28,7 +28,7 @@ internal sealed class NoSecrets : ISecretStore
 internal sealed class FakeAzure : INamespaceFinder, IAzureAccounts
 {
     public Func<CancellationToken, Task<IReadOnlyList<FoundNamespace>>> Answer { get; set; } = _ => Task.FromResult<IReadOnlyList<FoundNamespace>>([]);
-    public IReadOnlyList<AzureAccount> Unread { get; set; } = [];
+    public IReadOnlyList<Unread> Unread { get; set; } = [];
     public static readonly AzureAccount Sam = new("", "", "sam@shop.example") { Home = "sam" };
     public List<AzureAccount> Browser { get; } = [];
     public List<AzureAccount> CommandLine { get; } = [];
@@ -38,6 +38,8 @@ internal sealed class FakeAzure : INamespaceFinder, IAzureAccounts
     public Task<IReadOnlyList<AzureAccount>> InCommandLine(CancellationToken cancel) => Task.FromResult<IReadOnlyList<AzureAccount>>([.. CommandLine]);
     public Task<AzureAccount> SignIn(AzureAccount? again, CancellationToken cancel) => Task.FromResult(Page(again));
     public Task SignOut(AzureAccount account) { Browser.RemoveAll(a => a.Home == account.Home); return Task.CompletedTask; }
+    public IReadOnlyList<AzureAccount> KnownTenants(AzureAccount account) => [];
+    public void KeepTenants(AzureAccount account, IReadOnlyList<AzureAccount> tenants) { }
     public Azure.Core.TokenCredential For(AzureAccount account, bool mayAsk) => throw new NotSupportedException();
     public async Task<Discovery> Find(IReadOnlyList<AzureAccount> signedIn, CancellationToken cancel)
     {

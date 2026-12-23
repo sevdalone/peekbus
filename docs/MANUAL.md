@@ -9,7 +9,7 @@ Listing queues and topics needs Manage rights. With Microsoft sign-in, use the *
 
 **Sign in with your browser** opens Microsoft's own page, where you choose the account. Peekbus remembers that account in the system keychain until you choose **Sign out** (on Windows, in a file only your Windows account can read). If the Azure CLI is signed in, **Use Azure CLI** uses its accounts instead. **Add an account** adds another one to the same list.
 
-Peekbus then asks Azure, read-only, for the Service Bus namespaces in every tenant and subscription those accounts can read. Choose a subscription next to the filter to shorten the list. If a tenant needs its own sign-in, Peekbus names it and lists the rest. Some companies block apps they haven't approved. If yours does, use the Azure CLI or a connection string.
+Peekbus then asks Azure, read-only, for the Service Bus namespaces in every tenant and subscription those accounts can read. Choose a subscription next to the filter to shorten the list. If a tenant needs its own sign-in, or Azure doesn’t answer for it, Peekbus names it and lists the rest. Some companies block apps they haven't approved. If yours does, use the Azure CLI or a connection string.
 
 A namespace in the list may still refuse to show its messages if you don't have the role above. If one is missing, choose **Enter a name instead**. Press Esc or **Stop** to give up on a sign-in.
 
@@ -184,5 +184,6 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 - Connection strings and your Anthropic API key: macOS Keychain, Windows Credential Manager, or the Linux Secret Service (needs `secret-tool`).
 - Names and counts of queues and topics: a cache file in your user folder, so the tree shows at once.
 - Which model you chose, and which namespaces may use a cloud model: a settings file in the same folder.
+- The names of the tenants your browser accounts can read, never their tokens: a file in the same folder. **Sign out** removes them.
 - Message bodies, edits, questions and answers: never written to disk.
 - No telemetry.

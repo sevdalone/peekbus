@@ -24,6 +24,8 @@ public interface IAzureAccounts
     Task<AzureAccount> SignIn(AzureAccount? again, CancellationToken cancel);
     Task SignOut(AzureAccount account);
     TokenCredential For(AzureAccount account, bool mayAsk = true);
+    IReadOnlyList<AzureAccount> KnownTenants(AzureAccount account);
+    void KeepTenants(AzureAccount account, IReadOnlyList<AzureAccount> tenants);
 }
 
 public sealed class MicrosoftSignIn(AppFolder folder) : IAzureAccounts
@@ -34,6 +36,10 @@ public sealed class MicrosoftSignIn(AppFolder folder) : IAzureAccounts
 
     private readonly ConcurrentDictionary<string, TokenCredential> _accounts = new();
     private readonly BrowserSignIn _browser = new(folder);
+    private readonly TenantStore _tenants = new(folder);
+
+    public IReadOnlyList<AzureAccount> KnownTenants(AzureAccount account) => _tenants.Of(account);
+    public void KeepTenants(AzureAccount account, IReadOnlyList<AzureAccount> tenants) => _tenants.Keep(account, tenants);
 
     public TokenCredential For(AzureAccount account, bool mayAsk = true) =>
         _accounts.GetOrAdd($"{account.Subscription} {account.Home} {account.Tenant} {mayAsk}", _ => new RememberedSignIn(Create(account, mayAsk)));
@@ -50,6 +56,7 @@ public sealed class MicrosoftSignIn(AppFolder folder) : IAzureAccounts
     public async Task SignOut(AzureAccount account)
     {
         await Task.Run(() => _browser.SignOut(account));
+        _tenants.Keep(account, []);
         foreach (var key in _accounts.Keys.Where(k => k.Contains(account.Home))) _accounts.TryRemove(key, out _);
     }
 

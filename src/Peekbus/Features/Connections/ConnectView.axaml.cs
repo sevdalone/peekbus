@@ -26,7 +26,7 @@ public sealed partial class ConnectView : UserControl
     private void FocusStep()
     {
         if (DataContext is not ConnectViewModel form) return;
-        Control target = form.UsesConnectionString ? ConnectionBox : form.IsNaming ? HostBox : form.IsChoosing ? NamespaceFilter : ConnectButton;
+        Control target = form.UsesConnectionString ? ConnectionBox : form.IsNaming ? HostBox : form.IsEmpty ? RenewButton : form.IsChoosing ? NamespaceFilter : ConnectButton;
         target.Focus();
     }
 

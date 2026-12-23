@@ -278,7 +278,7 @@ public class ScreenTests
         using var stage = await Stage.Welcome(Theme(theme));
         stage.Azure.Answer = _ => Task.FromResult(Shops);
         stage.Azure.Browser.Add(FakeAzure.Sam);
-        stage.Azure.Unread = [FakeAzure.Sam with { Tenant = "w", TenantName = "Warehouse Ltd" }];
+        stage.Azure.Unread = [new(FakeAzure.Sam with { Tenant = "w", TenantName = "Warehouse Ltd" }, true)];
         var form = stage.Shell.Connect!;
         form.UseSignInCommand.Execute(null);
         await stage.Until(() => form.IsChoosing && !form.IsChecking);
@@ -295,6 +295,29 @@ public class ScreenTests
     }
 
     [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task An_empty_list_says_why_and_offers_the_way_on(string theme)
+    {
+        using var stage = await Stage.Welcome(Theme(theme));
+        stage.Azure.Browser.Add(FakeAzure.Sam);
+        stage.Azure.Unread = [new(FakeAzure.Sam, true)];
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        await stage.Until(() => form.IsEmpty && !form.IsChecking && stage.Find<Button>("RenewButton").IsFocused);
+        Assert.Equal("Sign in again", form.RenewLabel);
+        Assert.False(stage.Find<TextBox>("NamespaceFilter").IsEffectivelyVisible);
+        Assert.False(stage.Find<Button>("ConnectButton").IsEffectivelyVisible);
+        stage.Shoot($"70-empty-list-{theme}");
+        stage.Azure.Unread = [new(FakeAzure.Sam, false)];
+        await stage.Click(stage.Find<Button>("RenewButton"));
+        await stage.Until(() => form.MissingText.StartsWith("Azure didn’t answer") && !form.IsChecking);
+        Assert.Equal("Read again", form.RenewLabel);
+        stage.Azure.Unread = [];
+        stage.Azure.Answer = _ => Task.FromResult(Shops);
+        await stage.Click(stage.Find<Button>("RenewButton"));
+        await stage.Until(() => form.Namespaces.Count == 7 && stage.Find<Button>("ConnectButton").IsEffectivelyVisible);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
     public async Task The_command_line_is_offered_but_the_browser_comes_first(string theme)
     {
         using var stage = await Stage.Welcome(Theme(theme));
@@ -304,7 +327,7 @@ public class ScreenTests
         form.UseSignInCommand.Execute(null);
         await stage.Settle();
         stage.Shoot($"68-sign-in-both-{theme}");
-        stage.Azure.Unread = [new AzureAccount("t", "old.example", "old@shop.example")];
+        stage.Azure.Unread = [new(new AzureAccount("t", "old.example", "old@shop.example"), true)];
         await stage.Click(stage.Find<Button>("CommandLineButton"));
         await stage.Until(() => form.IsChoosing && !form.IsChecking);
         Assert.Equal("s", Assert.Single(stage.Azure.Asked).Subscription);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Azure.Core;
 using Azure.Identity;
 using Microsoft.Identity.Client;
@@ -16,7 +17,10 @@ internal sealed class BrowserSignIn
     private const string Entry = "microsoft-sign-in";
     private static readonly TimeSpan BrowserWait = TimeSpan.FromMinutes(5);
 
+    private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(5);
+
     private readonly Lazy<Task<IPublicClientApplication>> _app;
+    private readonly ConcurrentDictionary<string, AuthenticationResult> _fresh = new();
 
     public BrowserSignIn(AppFolder folder) => _app = new(() => Create(folder.Root));
 
@@ -49,17 +53,22 @@ internal sealed class BrowserSignIn
     public async Task<AzureAccount> SignIn(AzureAccount? again, CancellationToken cancel)
     {
         var result = await Ask([NamespaceFinder.Scope], again, null, cancel);
-        return Describe(result.Account);
+        var account = Describe(result.Account);
+        if (again is not { Tenant.Length: > 0 }) _fresh[account.Home] = result;
+        return account;
     }
 
     public async Task SignOut(AzureAccount account)
     {
+        _fresh.TryRemove(account.Home, out _);
         var app = await _app.Value;
         if (await Known(app, account) is { } known) await app.RemoveAsync(known);
     }
 
     public async Task<AuthenticationResult?> Quietly(TokenRequestContext request, AzureAccount account, CancellationToken cancel)
     {
+        if (account.Tenant.Length == 0 && request.Claims is null && request.Scopes is [NamespaceFinder.Scope]
+            && _fresh.TryGetValue(account.Home, out var fresh) && fresh.ExpiresOn - RenewBefore > DateTimeOffset.UtcNow) return fresh;
         var app = await _app.Value.WaitAsync(cancel);
         if (await Known(app, account) is not { } known) return null;
         var silent = app.AcquireTokenSilent(request.Scopes, known);

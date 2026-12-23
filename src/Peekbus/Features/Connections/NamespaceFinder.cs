@@ -13,7 +13,9 @@ public sealed record FoundNamespace(string Name, string Host, string Subscriptio
     public string Spoken => $"{Name}, {Subscription}, {Region}, {Tier}";
 }
 
-public sealed record Discovery(IReadOnlyList<FoundNamespace> Namespaces, IReadOnlyList<AzureAccount> Unread);
+public sealed record Unread(AzureAccount Account, bool NeedsSignIn);
+
+public sealed record Discovery(IReadOnlyList<FoundNamespace> Namespaces, IReadOnlyList<Unread> Unread);
 
 public interface INamespaceFinder
 {
@@ -37,14 +39,14 @@ public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHan
 
     public async Task<Discovery> Find(IReadOnlyList<AzureAccount> signedIn, CancellationToken cancel)
     {
-        var tenants = await Settle(signedIn, account => account.UsesBrowser ? Tenants(account, cancel) : Task.FromResult<List<AzureAccount>>([account]), cancel);
+        var tenants = await Settle(signedIn, account => account.UsesBrowser ? TenantsOrKnown(account, cancel) : Task.FromResult<List<AzureAccount>>([account]), cancel);
         var places = tenants.SelectMany(t => t.Read ?? []).ToList();
         var readings = await Settle(places, account => Read(account, cancel), cancel);
         if (readings.All(r => r.Read is null) && (readings.Concat<IOutcome>(tenants).FirstOrDefault(r => r.Failure is not null)?.Failure) is { } failure && failure is not AuthenticationFailedException)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         return new Discovery(
             [.. readings.SelectMany(r => r.Read ?? []).DistinctBy(n => n.Host, StringComparer.OrdinalIgnoreCase).OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)],
-            [.. tenants.Concat<IOutcome>(readings).Where(r => r.Failure is AuthenticationFailedException).Select(r => r.Account)]);
+            [.. tenants.Concat<IOutcome>(readings).Where(r => r.Failure is not null).Select(r => new Unread(r.Account, r.Failure is AuthenticationFailedException)).OrderByDescending(u => u.NeedsSignIn)]);
     }
 
     private interface IOutcome
@@ -67,6 +69,21 @@ public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHan
                 return new Outcome<T>(account, null, failure);
             }
         }));
+
+    private async Task<List<AzureAccount>> TenantsOrKnown(AzureAccount account, CancellationToken cancel)
+    {
+        try
+        {
+            var tenants = await Tenants(account, cancel);
+            accounts.KeepTenants(account, tenants);
+            return tenants;
+        }
+        catch (Exception failure) when (!cancel.IsCancellationRequested && failure is AuthenticationFailedException or RequestFailedException or HttpRequestException or OperationCanceledException)
+        {
+            if (accounts.KnownTenants(account) is { Count: > 0 } known) return [.. known];
+            throw;
+        }
+    }
 
     private async Task<List<AzureAccount>> Tenants(AzureAccount account, CancellationToken cancel)
     {

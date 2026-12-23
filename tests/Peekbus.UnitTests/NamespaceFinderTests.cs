@@ -4,6 +4,7 @@ using Azure;
 using Azure.Core;
 using Azure.Identity;
 using Peekbus.Features.Connections;
+using Peekbus.Platform;
 
 namespace Peekbus.UnitTests;
 
@@ -29,6 +30,9 @@ public class NamespaceFinderTests
         public Task<IReadOnlyList<AzureAccount>> InCommandLine(CancellationToken cancel) => throw new NotSupportedException();
         public Task<AzureAccount> SignIn(AzureAccount? again, CancellationToken cancel) => throw new NotSupportedException();
         public Task SignOut(AzureAccount account) => throw new NotSupportedException();
+        public IReadOnlyList<AzureAccount> Tenants { get; set; } = [];
+        public IReadOnlyList<AzureAccount> KnownTenants(AzureAccount account) => Tenants;
+        public void KeepTenants(AzureAccount account, IReadOnlyList<AzureAccount> tenants) => Tenants = tenants;
         public TokenCredential For(AzureAccount account, bool mayAsk)
         {
             Assert.False(mayAsk);
@@ -82,7 +86,7 @@ public class NamespaceFinderTests
         const string row = """{"data":[{"id":"/x","name":"shop-dev","endpoint":"https://shop-dev.servicebus.windows.net:443/"}]}""";
         var found = await new NamespaceFinder(accounts, () => new Azure((HttpStatusCode.OK, row))).Find(accounts.All, default);
         Assert.Equal(work, Assert.Single(found.Namespaces).Account);
-        Assert.Equal([old], found.Unread);
+        Assert.Equal([new Unread(old, true)], found.Unread);
     }
 
     [Fact]
@@ -91,9 +95,43 @@ public class NamespaceFinderTests
         var sam = new AzureAccount("", "", "sam") { Home = "sam" };
         var (shop, warehouse) = (sam with { Tenant = "t1", TenantName = "Shop" }, sam with { Tenant = "t2", TenantName = "Warehouse" });
         var answers = new Queue<string>(["""{"value":[{"tenantId":"t1","displayName":"Shop"},{"tenantId":"t2","displayName":"Warehouse"}],"nextLink":"https://elsewhere.example/tenants"}""", """{"data":[{"id":"/x","name":"shop-dev"}]}"""]);
-        var found = await new NamespaceFinder(new Accounts((sam, new Account()), (shop, new Account()), (warehouse, new Expired())), () => new Azure((HttpStatusCode.OK, answers.Dequeue()))).Find([sam], default);
+        var accounts = new Accounts((sam, new Account()), (shop, new Account()), (warehouse, new Expired()));
+        var found = await new NamespaceFinder(accounts, () => new Azure((HttpStatusCode.OK, answers.Dequeue()))).Find([sam], default);
         Assert.Equal(shop, Assert.Single(found.Namespaces).Account);
-        Assert.Equal([warehouse], found.Unread);
+        Assert.Equal([new Unread(warehouse, true)], found.Unread);
+        Assert.Equal([shop, warehouse], accounts.Tenants);
+    }
+
+    [Fact]
+    public async Task A_personal_account_is_read_in_the_tenants_it_had_at_sign_in()
+    {
+        var sam = new AzureAccount("", "", "sam") { Home = "sam" };
+        var (shop, slow) = (sam with { Tenant = "t1", TenantName = "Shop" }, sam with { Tenant = "t2", TenantName = "Slow" });
+        var answers = new Queue<(HttpStatusCode, string)>([(HttpStatusCode.OK, """{"data":[{"id":"/x","name":"shop-dev"}]}"""), (HttpStatusCode.ServiceUnavailable, "{}")]);
+        var accounts = new Accounts((sam, new Expired()), (shop, new Account()), (slow, new Account())) { Tenants = [shop, slow] };
+        var found = await new NamespaceFinder(accounts, () => new Azure(answers.Dequeue())).Find([sam], default);
+        Assert.Equal(shop, Assert.Single(found.Namespaces).Account);
+        Assert.Equal([new Unread(slow, false)], found.Unread);
+    }
+
+    [Fact]
+    public void Signing_out_forgets_the_tenants_of_that_account_only()
+    {
+        var home = Directory.CreateTempSubdirectory("peekbus-tenants").FullName;
+        try
+        {
+            var store = new TenantStore(new AppFolder(home));
+            var (sam, kim) = (new AzureAccount("", "", "sam") { Home = "sam" }, new AzureAccount("", "", "kim") { Home = "kim" });
+            store.Keep(sam, [sam with { Tenant = "t1", TenantName = "Shop" }]);
+            store.Keep(kim, [kim with { Tenant = "t1", TenantName = "Shop" }]);
+            store.Keep(sam, []);
+            Assert.Empty(store.Of(sam));
+            Assert.Equal("t1", Assert.Single(store.Of(kim)).Tenant);
+        }
+        finally
+        {
+            Directory.Delete(home, true);
+        }
     }
 
     [Fact]
