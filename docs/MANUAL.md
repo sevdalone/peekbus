@@ -2,12 +2,14 @@
 
 ## Connect
 
-1. Paste a connection string from **Shared access policies** in the Azure portal, or choose **Microsoft sign-in** and type the namespace.
+1. Paste a connection string from **Shared access policies** in the Azure portal, or choose **Microsoft sign-in**, sign in, and pick a namespace from the list.
 2. Peekbus checks the connection before it saves anything.
 
 Listing queues and topics needs Manage rights. With Microsoft sign-in, use the **Azure Service Bus Data Owner** role.
 
-**Open sample shop** opens made-up data, so you can try every action without Azure.
+Sign-in uses your Azure CLI session if there is one, otherwise your browser. Peekbus then asks Azure Resource Graph, read-only, for the Service Bus namespaces in the tenant you signed in to. A namespace in the list may still refuse to show its messages if you don't have the role above. If one is missing, choose **Enter a name instead**. Press Esc or **Stop** to give up on a sign-in.
+
+**Open sample shop** opens made-up data, so you can try every action without Azure. **Connect a namespace** at the top takes you back.
 
 ## Read-only by default
 

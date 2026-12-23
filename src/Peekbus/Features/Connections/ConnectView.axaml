@@ -11,13 +11,27 @@
         <CheckBox x:Name="Reveal" Content="Show it" />
         <TextBlock Text="Stored in your system keychain, never in a file. It needs Manage rights to list entities." Classes="muted wrap" />
       </StackPanel>
-      <StackPanel Spacing="6" IsVisible="{Binding IsSignIn}">
+      <TextBlock IsVisible="{Binding IsWelcoming}" Text="Sign in to see your Service Bus namespaces. Peekbus uses your Azure CLI session if there is one. Otherwise your browser opens." Classes="muted wrap" />
+      <StackPanel Spacing="8" IsVisible="{Binding IsChoosing}">
+        <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Choose a namespace" Classes="strong" /><TextBlock Grid.Column="1" Text="{Binding CountText}" Classes="muted" /></Grid>
+        <TextBox x:Name="NamespaceFilter" Text="{Binding Filter}" PlaceholderText="Filter by name or subscription" AutomationProperties.Name="Filter by name or subscription"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
+        <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" ClipToBounds="True"><Panel>
+          <ListBox x:Name="Found" Classes="table tall" MaxHeight="324" ItemsSource="{Binding Namespaces}" SelectedItem="{Binding Chosen}" DoubleTapped="OnNamespaceOpened" IsVisible="{Binding !FoundNothing}" AutomationProperties.Name="Namespaces">
+            <ListBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></ListBox.KeyBindings>
+            <ListBox.ItemTemplate><DataTemplate x:DataType="vm:FoundNamespace"><Grid ColumnDefinitions="*,Auto" Margin="12,0" Background="Transparent" AutomationProperties.Name="{Binding Spoken}">
+              <StackPanel VerticalAlignment="Center" Spacing="1"><TextBlock Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Subscription}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" /></StackPanel>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1" Margin="16,0,0,0"><TextBlock Text="{Binding Tier}" HorizontalAlignment="Right" /><TextBlock Text="{Binding Region}" Classes="muted" FontSize="12" HorizontalAlignment="Right" /></StackPanel></Grid></DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Text="No namespace matches. Try part of its name or its subscription." Classes="muted wrap" Margin="12,14" IsVisible="{Binding FoundNothing}" /></Panel></Border>
+      </StackPanel>
+      <StackPanel Spacing="6" IsVisible="{Binding IsNaming}">
         <TextBlock Text="Namespace name" Classes="strong" />
-        <TextBox Text="{Binding Host}" PlaceholderText="my-namespace" AutomationProperties.Name="Namespace name"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
-        <TextBlock Text="Uses your Azure CLI session if there is one, otherwise your browser opens. You need the Azure Service Bus Data Owner role." Classes="muted wrap" />
+        <TextBox x:Name="HostBox" Text="{Binding Host}" PlaceholderText="For example, my-namespace" AutomationProperties.Name="Namespace name"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
+        <TextBlock Text="You need the Azure Service Bus Data Owner role on it." Classes="muted wrap" />
       </StackPanel>
       <Border Classes="note bad" IsVisible="{Binding Problem.Length}"><TextBlock Text="{Binding Problem}" Classes="wrap" /></Border>
-      <StackPanel Orientation="Horizontal" Spacing="8"><Button Classes="primary" Command="{Binding ConnectCommand}" Content="{Binding ConnectLabel}" /><Button Command="{Binding CancelCommand}" Content="Cancel" IsVisible="{Binding CanCancel}" /></StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="ConnectButton" Classes="primary" Command="{Binding ConnectCommand}" Content="{Binding ConnectLabel}" /><Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsChecking}" /><Button Command="{Binding CancelCommand}" Content="Cancel" IsVisible="{Binding MayCancel}" />
+        <Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsWelcoming}" /><Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsChoosing}" /><Button Classes="link" Command="{Binding ShowListCommand}" Content="Choose from a list instead" IsVisible="{Binding IsNaming}" /></StackPanel>
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,16,0,0">
         <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Just looking?" Classes="strong" /><TextBlock Text="Try everything on a made-up shop. No Azure needed." Classes="muted" /></StackPanel><Button Grid.Column="1" Command="{Binding OpenSampleCommand}" Content="Open sample shop" /></Grid></Border>
     </StackPanel>

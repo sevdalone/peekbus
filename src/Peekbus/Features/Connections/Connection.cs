@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Azure.Identity;
+using Azure.Core;
 using Azure.Messaging.ServiceBus;
 using Peekbus.Features.Bus;
 using Peekbus.Platform;
@@ -21,7 +21,7 @@ internal sealed partial class StoreJson : JsonSerializerContext;
 
 public sealed record Candidate(Connection Connection, string Secret);
 
-public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets)
+public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, TokenCredential account)
 {
     private const string FileName = "connections.json";
 
@@ -62,7 +62,7 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets)
     {
         ConnectionKind.Sample => new SampleBus(TimeProvider.System),
         ConnectionKind.ConnectionString => AzureBus.FromConnectionString(candidate.Secret),
-        _ => AzureBus.FromCredential(candidate.Connection.Host, new ChainedTokenCredential(new AzureCliCredential(), new InteractiveBrowserCredential())),
+        _ => AzureBus.FromCredential(candidate.Connection.Host, account),
     };
 
     public List<BusEntity> CachedEntities(Connection connection) => folder.Read(CacheName(connection), StoreJson.Default.ListBusEntity) ?? [];

@@ -22,12 +22,19 @@ internal sealed class NoSecrets : ISecretStore
     public void Delete(string id) { }
 }
 
+internal sealed class FakeAzure : INamespaceFinder
+{
+    public Func<CancellationToken, Task<IReadOnlyList<FoundNamespace>>> Answer { get; set; } = _ => Task.FromResult<IReadOnlyList<FoundNamespace>>([]);
+    public Task<IReadOnlyList<FoundNamespace>> Find(CancellationToken cancel) => Answer(cancel);
+}
+
 internal sealed class Stage : IDisposable
 {
     private readonly string _home = Directory.CreateTempSubdirectory("peekbus-ui").FullName;
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseFonts();
 
+    public FakeAzure Azure { get; } = new();
     public ShellViewModel Shell { get; }
     public MainWindow Window { get; }
     public static KeyModifiers Command => Shortcuts.Command;
@@ -35,7 +42,7 @@ internal sealed class Stage : IDisposable
     private Stage(ThemeVariant theme, int width, int height)
     {
         Application.Current!.RequestedThemeVariant = theme;
-        Shell = new ShellViewModel(new ConnectionStore(new AppFolder(_home), new NoSecrets()), TimeProvider.System);
+        Shell = new ShellViewModel(new ConnectionStore(new AppFolder(_home), new NoSecrets(), new MicrosoftSignIn()), Azure, TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
     }

@@ -17,6 +17,7 @@ public sealed record Question(string Text, string Yes, Action Accept)
 public sealed partial class ShellViewModel : ObservableObject
 {
     private readonly ConnectionStore _store;
+    private readonly INamespaceFinder _finder;
     private readonly WriteLock _writeLock;
     private IReadOnlyList<BusEntity> _entities = [];
     private IBus? _bus;
@@ -26,9 +27,10 @@ public sealed partial class ShellViewModel : ObservableObject
     private bool _isOpeningByIntent;
     private readonly TimeProvider _clock;
 
-    public ShellViewModel(ConnectionStore store, TimeProvider clock)
+    public ShellViewModel(ConnectionStore store, INamespaceFinder finder, TimeProvider clock)
     {
         _store = store;
+        _finder = finder;
         _clock = clock;
         _writeLock = new WriteLock(clock);
         Messages = new MessagesViewModel();
@@ -56,10 +58,10 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private IReadOnlyList<Connection> _connections = [];
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectionName), nameof(IsConnected), nameof(CanRemove))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectionName), nameof(IsConnected), nameof(CanRemove), nameof(IsSample))]
     private Connection? _connection;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsSample))]
     private ConnectViewModel? _connect;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlanning), nameof(IsInspecting))]
@@ -83,6 +85,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public string ConnectionName => Connection?.Name ?? "No namespace";
     public bool IsConnected => Connection is not null;
     public bool CanRemove => Connection is { Kind: not ConnectionKind.Sample };
+    public bool IsSample => Connection is { Kind: ConnectionKind.Sample } && IsWorking;
     public bool IsConnecting => Connect is not null;
     public bool IsWorking => Connect is null;
     public bool IsPlanning => Plan is not null;
@@ -109,7 +112,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ShowConnect() => Connect = new ConnectViewModel(_store, connection =>
+    private void ShowConnect() => Connect = new ConnectViewModel(_store, _finder, connection =>
     {
         Connect = null;
         Connections = _store.Load();

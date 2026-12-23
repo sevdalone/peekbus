@@ -101,6 +101,9 @@ public sealed partial class MainWindow : Window
             case Key.Escape when shell.IsAsking:
                 shell.DismissQuestionCommand.Execute(null);
                 break;
+            case Key.Escape when shell.Connect is { IsChecking: true } busy:
+                busy.StopCommand.Execute(null);
+                break;
             case Key.Escape when shell is { IsConnected: true, Connect: { IsChecking: false } form }:
                 form.CancelCommand.Execute(null);
                 break;

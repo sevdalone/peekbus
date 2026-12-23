@@ -3,6 +3,7 @@
 ## Unreleased (0.1)
 
 - Connect with a connection string or Microsoft sign-in. The connection is tested before it is saved.
+- Microsoft sign-in lists your Service Bus namespaces, so you can pick one instead of typing its name.
 - Browse queues, topics and subscriptions with live counts.
 - Peek active and dead-lettered messages, filter by error, and search bodies, IDs and properties.
 - Search one ID across the whole namespace.

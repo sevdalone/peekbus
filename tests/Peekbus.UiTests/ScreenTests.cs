@@ -3,6 +3,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
 using Peekbus.Features.Bus;
+using Peekbus.Features.Connections;
 
 namespace Peekbus.UiTests;
 
@@ -229,5 +230,84 @@ public class ScreenTests
         stage.Shell.Messages.Rows[0].IsChecked = false;
         Assert.Null(stage.Shell.Plan);
         await stage.Settle();
+    }
+
+    private static readonly IReadOnlyList<FoundNamespace> Shops = [.. new[] { ("shop-dev", "Shop development"), ("shop-prod", "Shop production"), ("shop-test", "Shop development"), ("warehouse-dev", "Warehouse"), ("warehouse-events-west-europe", "Warehouse"), ("warehouse-prod", "Warehouse"), ("web-analytics", "Marketing") }
+        .Select(n => new FoundNamespace(n.Item1, $"{n.Item1}.servicebus.windows.net", n.Item2, "westeurope", n.Item1.EndsWith("prod") ? "Premium" : "Standard"))];
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task Signing_in_lists_namespaces_to_choose_from(string theme)
+    {
+        using var stage = await Stage.Welcome(Theme(theme));
+        stage.Azure.Answer = _ => Task.FromResult(Shops);
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        await stage.Settle();
+        stage.Shoot($"17-sign-in-{theme}");
+        Assert.True(stage.Find<Button>("ConnectButton") is { IsEffectivelyEnabled: true, IsFocused: true });
+        await stage.Press(Key.Enter);
+        await stage.Until(() => form.IsChoosing && stage.Find<TextBox>("NamespaceFilter").IsFocused);
+        Assert.Equal("shop-dev", form.Chosen!.Name);
+        stage.Shoot($"18-namespaces-{theme}");
+        await stage.Type("ware");
+        await stage.Press(Key.Down);
+        Assert.Equal(3, form.Namespaces.Count);
+        Assert.Equal("warehouse-events-west-europe", form.Chosen!.Name);
+        await stage.Type("zzz");
+        Assert.True(form.FoundNothing);
+        stage.Shoot($"19-namespaces-none-{theme}");
+    }
+
+    [AvaloniaFact]
+    public async Task An_account_without_namespaces_can_type_a_name()
+    {
+        using var stage = await Stage.Welcome();
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        await form.ConnectCommand.ExecuteAsync(null);
+        await stage.Settle();
+        Assert.True(form.IsNaming && stage.Find<TextBox>("HostBox").IsFocused);
+        Assert.Contains("no Service Bus namespaces", form.Problem);
+        stage.Shoot("20-type-a-name");
+        await form.ConnectCommand.ExecuteAsync(null);
+        Assert.Equal("Type the namespace name first.", form.Problem);
+        stage.Azure.Answer = _ => throw new Azure.RequestFailedException(403, "no");
+        form.ShowListCommand.Execute(null);
+        await form.ConnectCommand.ExecuteAsync(null);
+        Assert.True(form.IsNaming);
+        Assert.Contains("doesn’t let this account list", form.Problem);
+    }
+
+    [AvaloniaFact]
+    public async Task A_sign_in_that_never_finishes_can_be_stopped()
+    {
+        using var stage = await Stage.Welcome();
+        stage.Azure.Answer = async cancel => { await Task.Delay(Timeout.Infinite, cancel); return Shops; };
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        form.ConnectCommand.Execute(null);
+        await stage.Settle();
+        Assert.True(form.IsChecking);
+        stage.Shoot("21-signing-in");
+        await stage.Press(Key.Escape);
+        await stage.Settle();
+        Assert.False(form.IsChecking);
+        Assert.Equal("", form.Problem);
+        stage.Azure.Answer = _ => Task.FromResult(Shops);
+        await form.ConnectCommand.ExecuteAsync(null);
+        Assert.True(form.IsChoosing);
+    }
+
+    [AvaloniaFact]
+    public async Task The_sample_shows_the_way_out_and_back()
+    {
+        using var stage = await Stage.Sample();
+        Assert.True(stage.Find<Button>("LeaveSample").IsEffectivelyVisible);
+        stage.Find<Button>("LeaveSample").Command!.Execute(null);
+        await stage.Settle();
+        Assert.True(stage.Shell.IsConnecting);
+        Assert.False(stage.Shell.IsSample);
+        await stage.Press(Key.Escape);
+        Assert.True(stage.Shell.IsSample);
     }
 }

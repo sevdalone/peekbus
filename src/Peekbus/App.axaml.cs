@@ -15,7 +15,9 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var shell = new ShellViewModel(new ConnectionStore(AppFolder.Default(), SecretStore.ForThisSystem()), TimeProvider.System);
+            var account = new MicrosoftSignIn();
+            var store = new ConnectionStore(AppFolder.Default(), SecretStore.ForThisSystem(), account);
+            var shell = new ShellViewModel(store, new NamespaceFinder(account, () => new SocketsHttpHandler()), TimeProvider.System);
             var window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
             if (desktop.Args?.Contains(Program.MeasureStartup) == true) ExitAfterFirstFrame(window, desktop);

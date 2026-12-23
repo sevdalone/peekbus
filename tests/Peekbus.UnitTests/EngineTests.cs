@@ -104,7 +104,7 @@ public class EngineTests
         try
         {
             var secrets = new MemorySecrets();
-            var store = new ConnectionStore(new AppFolder(root), secrets);
+            var store = new ConnectionStore(new AppFolder(root), secrets, new MicrosoftSignIn());
             var candidate = store.FromConnectionString("Endpoint=sb://shop.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=c2VjcmV0LWtleQ==");
             Assert.Empty(secrets.Values);
             var connection = candidate.Connection;

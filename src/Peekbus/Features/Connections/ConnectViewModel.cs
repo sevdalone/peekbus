@@ -1,3 +1,4 @@
+using Azure;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Peekbus.Features.Bus;
@@ -5,70 +6,178 @@ using Peekbus.Features.Shell;
 
 namespace Peekbus.Features.Connections;
 
-public sealed partial class ConnectViewModel(ConnectionStore store, Action<Connection> connected, Action cancelled, bool canCancel) : ObservableObject
+public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFinder finder, Action<Connection> connected, Action cancelled, bool canCancel) : ObservableObject
 {
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand)), NotifyPropertyChangedFor(nameof(IsSignIn), nameof(ConnectLabel))]
+    private IReadOnlyList<FoundNamespace> _all = [];
+    private CancellationTokenSource _checking = new();
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel))]
     private bool _usesConnectionString = true;
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel))]
+    private bool _typesName;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(ConnectLabel))]
+    private bool _hasList;
+
+    [ObservableProperty]
     private string _connectionString = "";
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
+    [ObservableProperty]
     private string _host = "";
 
-    private readonly CancellationTokenSource _checking = new();
+    [ObservableProperty]
+    private string _filter = "";
+
+    [ObservableProperty]
+    private IReadOnlyList<FoundNamespace> _namespaces = [];
+
+    [ObservableProperty]
+    private FoundNamespace? _chosen;
+
+    [ObservableProperty]
+    private bool _foundNothing;
 
     [ObservableProperty]
     private string _problem = "";
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel))]
     private bool _isChecking;
 
-    public bool CanCancel => canCancel;
+    public bool MayCancel => canCancel && !IsChecking;
     public bool IsSignIn => !UsesConnectionString;
-    public string ConnectLabel => IsChecking ? "Checking the connection" : UsesConnectionString ? "Connect" : "Sign in and connect";
+    public bool IsNaming => IsSignIn && TypesName;
+    public bool IsChoosing => IsSignIn && !TypesName && HasList;
+    public bool IsWelcoming => IsSignIn && !TypesName && !HasList;
+    public string CountText => _all.Count == 1 ? "1 namespace" : $"{_all.Count:N0} namespaces";
+    public string ConnectLabel => IsChecking ? IsWelcoming ? "Signing in" : "Checking the connection"
+        : IsWelcoming ? "Sign in"
+        : IsNaming ? "Sign in and connect"
+        : "Connect";
 
     partial void OnConnectionStringChanged(string value) => Problem = "";
     partial void OnHostChanged(string value) => Problem = "";
+    partial void OnChosenChanged(FoundNamespace? value) => Problem = "";
+    partial void OnFilterChanged(string value) => ShowMatches();
 
-    private bool CanConnect => !IsChecking && (UsesConnectionString ? ConnectionString : Host).Trim().Length > 0;
+    private bool CanConnect => !IsChecking;
 
     [RelayCommand]
-    private void UseConnectionString() => UsesConnectionString = true;
+    private void UseConnectionString() => Turn(() => UsesConnectionString = true);
 
     [RelayCommand]
-    private void UseSignIn() => UsesConnectionString = false;
+    private void UseSignIn() => Turn(() => UsesConnectionString = false);
+
+    [RelayCommand]
+    private void TypeName() => Turn(() => TypesName = true);
+
+    [RelayCommand]
+    private void ShowList() => Turn(() => TypesName = false);
+
+    private void Turn(Action change)
+    {
+        Stop();
+        Problem = "";
+        change();
+    }
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
-    private async Task Connect()
+    private Task Connect() => IsWelcoming ? Attempt(Discover) : Missing() is { Length: > 0 } missing ? Refuse(missing) : Attempt(Check);
+
+    private string Missing() =>
+        UsesConnectionString ? ConnectionString.Trim().Length == 0 ? "Paste a connection string first." : ""
+        : IsNaming ? Host.Trim().Length == 0 ? "Type the namespace name first." : ""
+        : Chosen is null ? "Choose a namespace first." : "";
+
+    private Task Refuse(string problem)
     {
+        Problem = problem;
+        return Task.CompletedTask;
+    }
+
+    private async Task Attempt(Func<CancellationToken, Task> step)
+    {
+        var attempt = _checking = new CancellationTokenSource();
         Problem = "";
         IsChecking = true;
         try
         {
-            var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : store.FromMicrosoftSignIn(Host.Trim());
-            IReadOnlyList<BusEntity> entities;
-            await using (var bus = store.Open(candidate)) entities = await Task.Run(() => bus.ListEntities(_checking.Token), _checking.Token);
-            store.Keep(candidate);
-            store.Cache(candidate.Connection, entities);
-            ConnectionString = "";
-            connected(candidate.Connection);
+            await step(attempt.Token);
         }
-        catch (OperationCanceledException)
+        catch (Exception) when (attempt.IsCancellationRequested)
         {
         }
-        catch (Exception invalid) when (invalid is FormatException or ArgumentException)
+        catch (Exception invalid) when (UsesConnectionString && invalid is FormatException or ArgumentException)
         {
             Problem = "This isn’t a Service Bus connection string. It starts with Endpoint=sb:// and is under Shared access policies in the Azure portal.";
         }
-        catch (Exception failure) when (Friendly.Expected(failure))
+        catch (Exception failure) when (Friendly.Expected(failure) || failure is HttpRequestException or OperationCanceledException)
         {
-            Problem = Friendly.Explain(failure);
+            Problem = failure is HttpRequestException or OperationCanceledException ? "Can’t reach Azure. Check your network and VPN." : Friendly.Explain(failure);
         }
         finally
         {
-            IsChecking = false;
+            if (attempt == _checking) IsChecking = false;
         }
+    }
+
+    private async Task Discover(CancellationToken cancel)
+    {
+        IReadOnlyList<FoundNamespace> found;
+        try
+        {
+            found = await Task.Run(() => finder.Find(cancel), cancel);
+        }
+        catch (RequestFailedException refused) when (refused.Status is 401 or 403)
+        {
+            AskForName("Azure doesn’t let this account list namespaces. If you know the name, type it here.");
+            return;
+        }
+        cancel.ThrowIfCancellationRequested();
+        if (found.Count == 0)
+        {
+            AskForName("Azure shows this account no Service Bus namespaces. If you know the name, type it here.");
+            return;
+        }
+        _all = found;
+        OnPropertyChanged(nameof(CountText));
+        ShowMatches();
+        HasList = true;
+    }
+
+    private void AskForName(string why)
+    {
+        TypesName = true;
+        Problem = why;
+    }
+
+    private void ShowMatches()
+    {
+        var text = Filter.Trim();
+        var chosen = Chosen;
+        Namespaces = text.Length == 0 ? _all : [.. _all.Where(n =>
+            n.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || n.Subscription.Contains(text, StringComparison.OrdinalIgnoreCase))];
+        Chosen = chosen is not null && Namespaces.Contains(chosen) ? chosen : Namespaces.FirstOrDefault();
+        FoundNothing = Namespaces.Count == 0;
+    }
+
+    public void Move(int step)
+    {
+        if (Namespaces.Count == 0) return;
+        var at = Chosen is null ? -1 : Namespaces.ToList().IndexOf(Chosen);
+        Chosen = Namespaces[Math.Clamp(at + step, 0, Namespaces.Count - 1)];
+    }
+
+    private async Task Check(CancellationToken cancel)
+    {
+        var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : store.FromMicrosoftSignIn(IsNaming ? Host.Trim() : Chosen!.Host);
+        IReadOnlyList<BusEntity> entities;
+        await using (var bus = store.Open(candidate)) entities = await Task.Run(() => bus.ListEntities(cancel), cancel);
+        cancel.ThrowIfCancellationRequested();
+        store.Keep(candidate);
+        store.Cache(candidate.Connection, entities);
+        ConnectionString = "";
+        connected(candidate.Connection);
     }
 
     [RelayCommand]
@@ -83,6 +192,13 @@ public sealed partial class ConnectViewModel(ConnectionStore store, Action<Conne
     {
         Abandon();
         cancelled();
+    }
+
+    [RelayCommand]
+    private void Stop()
+    {
+        Abandon();
+        IsChecking = false;
     }
 
     public void Abandon() => _checking.Cancel();
