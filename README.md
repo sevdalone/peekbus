@@ -4,7 +4,7 @@
 
 A fast, native Azure Service Bus desktop app for Windows, macOS and Linux.
 
-Status: working towards 0.1. No downloads yet, but you can build it.
+Status: 0.1, the first release. Downloads for Windows, Linux and Macs with Apple silicon are on the [releases page](https://github.com/sevdalone/peekbus/releases). They aren’t signed yet, so your computer warns you the first time.
 
 ![Peekbus showing dead letters](docs/workbench.png)
 

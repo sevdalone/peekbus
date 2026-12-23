@@ -1,6 +1,8 @@
 # Release notes
 
-## Unreleased (0.1)
+## 0.1.0 (2026-12-24)
+
+The first release. The downloads aren’t signed yet, so your computer warns you the first time. On a Mac, open Peekbus once, then choose **Open Anyway** in System Settings, Privacy & Security. On Windows, choose **More info**, then **Run anyway**.
 
 - Connect with a connection string or Microsoft sign-in. The connection is tested before it is saved.
 - Microsoft sign-in lists your Service Bus namespaces, so you can pick one instead of typing its name.
