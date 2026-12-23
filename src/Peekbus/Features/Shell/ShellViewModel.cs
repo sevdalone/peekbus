@@ -23,6 +23,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private readonly ConnectionStore _store;
     private readonly INamespaceFinder _finder;
+    private readonly IAiModels _aiModels;
+    private readonly AiSettings _aiSettings;
+    private AskViewModel? _conversation;
     private readonly WriteLock _writeLock;
     private IReadOnlyList<BusEntity> _entities = [];
     private IBus? _bus;
@@ -34,10 +37,12 @@ public sealed partial class ShellViewModel : ObservableObject
     private bool _isOpeningByIntent;
     private readonly TimeProvider _clock;
 
-    public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, TimeProvider clock)
+    public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, IAiModels aiModels, TimeProvider clock)
     {
         _store = store;
         _finder = finder;
+        _aiModels = aiModels;
+        _aiSettings = new AiSettings(folder);
         _clock = clock;
         _writeLock = new WriteLock(clock);
         Messages = new MessagesViewModel();
@@ -82,6 +87,9 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSearchingEverywhere), nameof(CanFix), nameof(IsReadingEntity))]
     private EverywhereViewModel? _everywhere;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAskingAi), nameof(CanFix), nameof(IsReadingEntity))]
+    private AskViewModel? _ask;
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAsking))]
     private Question? _question;
 
@@ -120,8 +128,9 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsPlanning => Plan is not null;
     public bool IsInspecting => Plan is null;
     public bool IsSearchingEverywhere => Everywhere is not null;
-    public bool IsReadingEntity => Everywhere is null;
-    public bool CanFix => Messages.CanChange && Everywhere is null;
+    public bool IsAskingAi => Ask is not null;
+    public bool IsReadingEntity => Everywhere is null && Ask is null;
+    public bool CanFix => Messages.CanChange && IsReadingEntity;
     public bool IsAsking => Question is not null;
     public bool IsUnlocked => _writeLock.IsOpen;
     public bool IsReadOnly => !IsUnlocked;
@@ -205,6 +214,8 @@ public sealed partial class ShellViewModel : ObservableObject
         var entry = ++_entries;
         LeaveForm();
         Everywhere?.Close();
+        _conversation?.Stop();
+        _conversation = Ask = null;
         Question = null;
         _reading.Cancel();
         _reading = new CancellationTokenSource();
@@ -430,6 +441,7 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         Plan = null;
         Everywhere?.Close();
+        Ask = null;
         LeaveForm();
         _isOpeningByIntent = true;
         Tree.Select(entity);
@@ -521,6 +533,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (_bus is null || Plan is { IsRunning: true }) return;
         Plan = null;
         LeaveForm();
+        Ask = null;
         Everywhere?.Close();
         var search = new EverywhereViewModel(text, _bus,
             hit => _ = Open(hit.Entity, hit.Shelf, new MessageFilter("", text)), () => Everywhere = null);
@@ -531,6 +544,23 @@ public sealed partial class ShellViewModel : ObservableObject
         Everywhere = search;
         await RefreshCounts();
         await search.Search(_entities);
+    }
+
+    [RelayCommand]
+    private Task ShowAsk() => AskAi("");
+
+    private async Task AskAi(string question)
+    {
+        if (_bus is not { } bus || Connection is not { } connection) return;
+        LeaveForm();
+        Everywhere?.Close();
+        _conversation ??= new AskViewModel(connection, bus, _entities, _aiModels, _aiSettings, _clock, () => Messages.Entity, name =>
+        {
+            if (_entities.FirstOrDefault(e => e.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } entity) _ = OpenEntity(entity);
+        }, ShowAiApps, () => Ask = null);
+        var asked = Ask = _conversation;
+        if (question.Length > 0) await asked.AskNow(question);
+        else await asked.Look();
     }
 
     private async Task Run(Intent intent)
@@ -571,6 +601,9 @@ public sealed partial class ShellViewModel : ObservableObject
                 break;
             case Intent.Connect:
                 ShowConnect();
+                break;
+            case Intent.Ask ask:
+                await AskAi(ask.Question);
                 break;
             case Intent.AiApps:
                 ShowAiApps();

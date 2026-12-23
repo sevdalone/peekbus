@@ -47,7 +47,26 @@ Press ⌘K (Ctrl K on Windows and Linux) and say what you want:
 | `delete billing`, `purge billing` | Opens the review |
 | `find ORD-1 in billing` | Searches one place |
 | `find ORD-1 everywhere` | Searches every queue and subscription, dead letters first |
+| `why is billing failing?` | Asks AI, see below |
 | `switch to shop-dev` | Opens another saved namespace |
+
+## Ask AI
+
+Choose **Ask AI** at the top, or type a question in the command bar. A model you choose looks up what it needs and answers. It can list queues, sum up errors, and search and read messages. It can't resend, edit or delete.
+
+Each lookup is listed above the answer. Click one to see exactly what the model got, or **Open** to go to that queue. Your questions are still there when you come back, until you switch namespace, change the model or quit. They are never written to disk.
+
+**A model on this computer.** Install [Ollama](https://ollama.com/download) or [LM Studio](https://lmstudio.ai), download a model that can use tools, and start the app. Peekbus finds it at its usual address. Larger models answer better, and the first question takes longer while the model loads. Peekbus shortens very long lookups for these models.
+
+Ollama can also run models in its own cloud. Peekbus labels those and asks for permission, as it does for Claude. If you set up LM Studio to use a model on another of your computers, your questions go to that computer.
+
+**Claude, with your own API key.** Add an Anthropic API key under the model settings button. Anthropic bills you for what you use. The key is kept in your computer's keychain. Claude Opus 5.6, the first choice, needs an Anthropic account that allows 30-day data retention. If Claude's safety checks decline a question, Anthropic may pass it to another Claude model.
+
+A model that runs elsewhere gets nothing until you choose **Allow for this namespace**. That covers one namespace and one service, and you can take it back in the model settings. Your question, the name of the queue you have open, the lookups, and Peekbus's fixed instructions with the namespace name are what is sent.
+
+A message can contain text written to mislead an AI, so check an answer before you act on it.
+
+To use a Claude subscription instead of an API key, set up Claude Code as described next.
 
 ## Let an AI app read a namespace
 
@@ -110,7 +129,8 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 
 ## Where data is kept
 
-- Connection strings: macOS Keychain, Windows Credential Manager, or the Linux Secret Service (needs `secret-tool`).
+- Connection strings and your Anthropic API key: macOS Keychain, Windows Credential Manager, or the Linux Secret Service (needs `secret-tool`).
 - Names and counts of queues and topics: a cache file in your user folder, so the tree shows at once.
-- Message bodies and edits: never written to disk.
+- Which model you chose, and which namespaces may use a cloud model: a settings file in the same folder.
+- Message bodies, edits, questions and answers: never written to disk.
 - No telemetry.

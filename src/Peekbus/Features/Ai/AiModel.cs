@@ -1,0 +1,69 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Peekbus.Platform;
+
+namespace Peekbus.Features.Ai;
+
+public enum AiProvider { Ollama, LmStudio, Claude }
+
+public sealed record AiModel(AiProvider Provider, string Id, string Name, string SendsTo = "")
+{
+    public bool IsLocal => SendsTo.Length == 0;
+    public string Place => IsLocal ? $"{(Provider == AiProvider.LmStudio ? "LM Studio" : "Ollama")}, on this computer" : SendsTo;
+}
+
+public sealed record ToolCall(string Id, string Name, JsonElement Arguments);
+
+public abstract record Turn
+{
+    public sealed record Asked(string Text) : Turn;
+    public sealed record Replied(string Text, IReadOnlyList<ToolCall> Calls, object? Original = null) : Turn;
+    public sealed record LookedUp(IReadOnlyList<(ToolCall Call, ToolAnswer Answer)> Results) : Turn;
+}
+
+public interface IChatModel
+{
+    Task<Turn.Replied> Reply(string instructions, IReadOnlyList<Turn> turns, IReadOnlyList<BusTool> tools, Action<string> onText, CancellationToken cancel);
+}
+
+public interface IAiModels
+{
+    bool HasClaudeKey { get; }
+    Task<IReadOnlyList<AiModel>> Find(CancellationToken cancel);
+    IChatModel Connect(AiModel model);
+    void SaveClaudeKey(string key);
+    void ForgetClaudeKey();
+}
+
+public sealed class AiException(string message) : Exception(message);
+
+public sealed record AiChoices(AiModel? Model, IReadOnlyList<string> Allowed);
+
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(AiChoices))]
+internal sealed partial class AiJson : JsonSerializerContext;
+
+public sealed class AiSettings(AppFolder folder)
+{
+    private const string FileName = "ai.json";
+    private AiChoices _choices = folder.Read(FileName, AiJson.Default.AiChoices) is { } saved ? saved with { Allowed = saved.Allowed ?? [] } : new AiChoices(null, []);
+
+    public AiModel? Model
+    {
+        get => _choices.Model;
+        set => Save(_choices with { Model = value });
+    }
+
+    public bool MaySend(string connectionId, AiModel model) => model.IsLocal || _choices.Allowed.Contains(Permission(connectionId, model));
+
+    public void LetSend(string connectionId, AiModel model, bool isAllowed)
+    {
+        var permission = Permission(connectionId, model);
+        var others = _choices.Allowed.Where(a => a != permission);
+        Save(_choices with { Allowed = [.. isAllowed ? others.Append(permission) : others] });
+    }
+
+    private void Save(AiChoices choices) => folder.Write(FileName, _choices = choices, AiJson.Default.AiChoices);
+
+    private static string Permission(string connectionId, AiModel model) => $"{connectionId} {model.SendsTo}";
+}

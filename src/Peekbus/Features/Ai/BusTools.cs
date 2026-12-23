@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Peekbus.Features.Bus;
@@ -87,7 +89,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
                 "read_message" => await Read(asked, cancel),
                 _ => throw new ToolProblem($"There is no tool called {tool}."),
             };
-            return new ToolAnswer(answer.ToJsonString());
+            return new ToolAnswer(Write(answer));
         }
         catch (ToolProblem problem)
         {
@@ -97,6 +99,13 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
         {
             return new ToolAnswer(Friendly.Explain(failure), true);
         }
+    }
+
+    private static string Write(JsonNode answer)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping })) answer.WriteTo(writer);
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
     private JsonObject ListNamespaces()

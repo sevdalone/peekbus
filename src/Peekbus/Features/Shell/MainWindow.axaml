@@ -25,9 +25,12 @@
           <TextBox.InnerLeftContent><s:Icon Kind="search" Classes="muted" Margin="10,0,0,0" /></TextBox.InnerLeftContent>
           <TextBox.InnerRightContent><Border Classes="key" Margin="0,0,7,0"><TextBlock x:Name="CommandKey" /></Border></TextBox.InnerRightContent>
         </TextBox>
-        <Button Grid.Column="2" x:Name="LockButton" HorizontalAlignment="Right" Classes.unlocked="{Binding IsUnlocked}" Command="{Binding ToggleLockCommand}" ToolTip.Tip="{Binding LockHint}" IsVisible="{Binding IsConnected}">
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+        <Button x:Name="AskAiButton" Classes="quiet" Command="{Binding ShowAskCommand}" IsVisible="{Binding IsConnected}" ToolTip.Tip="Ask about queues and messages in plain words"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="message-question" Size="15" /><TextBlock Text="Ask AI" /></StackPanel></Button>
+        <Button x:Name="LockButton" Classes.unlocked="{Binding IsUnlocked}" Command="{Binding ToggleLockCommand}" ToolTip.Tip="{Binding LockHint}" IsVisible="{Binding IsConnected}">
           <StackPanel Orientation="Horizontal" Spacing="7"><Panel><s:Icon Kind="lock" Size="14" IsVisible="{Binding IsReadOnly}" /><s:Icon Kind="lock-open" Size="14" IsVisible="{Binding IsUnlocked}" /></Panel><TextBlock Text="{Binding LockText}" /></StackPanel>
         </Button>
+        </StackPanel>
       </Grid>
     </Border>
     <Popup x:Name="CommandPopup" PlacementTarget="CommandBox" Placement="Bottom" VerticalOffset="6" IsOpen="{Binding Commands.IsOpen, Mode=OneWay}">
@@ -59,6 +62,7 @@
       <GridSplitter Grid.Column="1" ResizeDirection="Columns" Focusable="False" />
       <msg:MessagesView Grid.Column="2" x:Name="Messages" IsVisible="{Binding IsReadingEntity}" />
       <ContentControl Grid.Column="2" Content="{Binding Everywhere}" IsVisible="{Binding IsSearchingEverywhere}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><ContentControl.ContentTemplate><DataTemplate x:DataType="msg:EverywhereViewModel"><msg:EverywhereView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>
+      <ContentControl Grid.Column="2" Content="{Binding Ask}" IsVisible="{Binding IsAskingAi}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><ContentControl.ContentTemplate><DataTemplate x:DataType="ai:AskViewModel"><ai:AskView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>
       <GridSplitter Grid.Column="3" ResizeDirection="Columns" Focusable="False" />
       <Border Grid.Column="4" Background="{DynamicResource SurfacePanel}"><Panel><msg:InspectorView x:Name="Inspector" IsVisible="{Binding IsInspecting}" /><plan:PlanView DataContext="{Binding Plan}" IsVisible="{Binding $parent[Window].((shell:ShellViewModel)DataContext).IsPlanning}" /></Panel></Border>
     </Grid>

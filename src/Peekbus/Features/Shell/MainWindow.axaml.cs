@@ -115,6 +115,15 @@ public sealed partial class MainWindow : Window
                 everywhere.Close();
                 Messages.FocusTable();
                 break;
+            case Key.Escape when shell.Ask is { } ask:
+                if (ask.IsWorking) ask.Stop();
+                else if (ask.WantsSetup) ask.WantsSetup = false;
+                else
+                {
+                    ask.Close();
+                    Messages.FocusTable();
+                }
+                break;
             case Key.Escape when shell.Plan is { IsRunning: false } plan:
                 plan.Close();
                 Messages.FocusTable();

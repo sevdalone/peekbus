@@ -1,0 +1,92 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Ai" x:Class="Peekbus.Features.Ai.AskView" x:DataType="vm:AskViewModel">
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Grid ColumnDefinitions="*,Auto,Auto,Auto" Height="32" Margin="18,12,12,10">
+      <TextBlock Text="{Binding Title}" Classes="h1" TextTrimming="CharacterEllipsis" />
+      <ComboBox Grid.Column="1" x:Name="Models" Height="30" MaxWidth="230" Margin="12,0,2,0" ItemsSource="{Binding Found}" SelectedItem="{Binding Chosen}" IsVisible="{Binding HasModels}" ToolTip.Tip="Choose which model answers. Changing it starts over." AutomationProperties.Name="Model">
+        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:AiModel"><StackPanel><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Place}" Classes="muted" FontSize="12" /></StackPanel></DataTemplate></ComboBox.ItemTemplate>
+        <ComboBox.SelectionBoxItemTemplate><DataTemplate x:DataType="vm:AiModel"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.SelectionBoxItemTemplate>
+      </ComboBox>
+      <Button Grid.Column="2" x:Name="SetupButton" Classes="small quiet" Command="{Binding ToggleSetupCommand}" ToolTip.Tip="Model settings" AutomationProperties.Name="Model settings"><s:Icon Kind="settings" /></Button>
+      <Button Grid.Column="3" Classes="small quiet" Command="{Binding CloseCommand}" ToolTip.Tip="Back to messages" AutomationProperties.Name="Back to messages"><s:Icon Kind="x" /></Button>
+    </Grid>
+    <Border Grid.Row="1" Height="1" Background="{DynamicResource Line}" />
+    <ProgressBar Grid.Row="1" IsIndeterminate="True" MinHeight="2" Height="2" IsVisible="{Binding IsLooking}" />
+
+    <ScrollViewer Grid.Row="2" x:Name="Scroller">
+      <StackPanel Margin="18,18,18,24" Spacing="28" MaxWidth="720" HorizontalAlignment="Stretch">
+        <StackPanel x:Name="Setup" Spacing="24" IsVisible="{Binding IsSettingUp}">
+          <TextBlock Text="Ask about your queues in plain words. A model you choose looks up what it needs and answers. It can only read." Classes="wrap" />
+          <StackPanel Spacing="8">
+            <TextBlock Text="A model on this computer" Classes="h2" />
+            <TextBlock Text="Nothing you ask or it reads leaves this computer." Classes="wrap" />
+            <TextBlock Text="{Binding LocalText}" Classes="muted wrap" />
+            <WrapPanel Margin="0,4,0,0">
+              <Button Classes="small" Margin="0,0,6,6" Tag="https://ollama.com/download" Click="OnLink" Content="Get Ollama" />
+              <Button Classes="small" Margin="0,0,6,6" Tag="https://lmstudio.ai" Click="OnLink" Content="Get LM Studio" />
+              <Button x:Name="LookAgain" Classes="small" Margin="0,0,6,6" Command="{Binding LookCommand}" Content="Look again" />
+            </WrapPanel>
+          </StackPanel>
+          <StackPanel Spacing="8">
+            <TextBlock Text="Claude, with your own API key" Classes="h2" />
+            <TextBlock Text="Your questions and what it looks up go to Anthropic, which bills the key. Peekbus asks before a namespace is used this way." Classes="wrap" />
+            <StackPanel Spacing="6" IsVisible="{Binding NeedsKey}">
+              <TextBlock Text="Anthropic API key" Classes="strong" Margin="0,4,0,0" />
+              <Grid ColumnDefinitions="*,Auto,Auto"><TextBox x:Name="KeyBox" PasswordChar="•" Text="{Binding Key}" AutomationProperties.Name="Anthropic API key" /><Button Grid.Column="1" x:Name="SaveKey" Margin="8,0,0,0" Command="{Binding SaveKeyCommand}" Content="Save key" /><Button Grid.Column="2" Classes="link" Margin="6,0,0,0" Tag="https://platform.claude.com/settings/keys" Click="OnLink" Content="Get a key" /></Grid>
+              <TextBlock Text="Saved in this computer’s keychain, never in a file." Classes="muted wrap" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasKey}"><s:Icon Kind="circle-check" Classes="good" /><TextBlock Text="Your key is saved in this computer’s keychain." /><Button Classes="link" Command="{Binding ForgetKeyCommand}" Content="Forget it" /></StackPanel>
+            <TextBlock Text="{Binding KeyProblem}" Classes="danger wrap" IsVisible="{Binding KeyProblem.Length}" />
+          </StackPanel>
+          <StackPanel Spacing="8">
+            <TextBlock Text="A Claude subscription" Classes="h2" />
+            <TextBlock Text="A subscription works through Claude Code instead. It can read this namespace once you allow it." Classes="wrap" />
+            <Button Classes="small" HorizontalAlignment="Left" Command="{Binding ShowAiAppsCommand}" Content="Set up Claude Code" />
+          </StackPanel>
+          <CheckBox x:Name="Permission" IsChecked="{Binding HasPermission, Mode=OneWay}" Command="{Binding ChangePermissionCommand}" IsVisible="{Binding IsCloud}"><TextBlock Text="{Binding PermissionLabel}" TextWrapping="Wrap" /></CheckBox>
+          <Button x:Name="SetupDone" Classes="primary" HorizontalAlignment="Left" Command="{Binding ToggleSetupCommand}" IsVisible="{Binding WantsSetup}" Content="Done" />
+        </StackPanel>
+
+        <Border Classes="note" IsVisible="{Binding NeedsPermission}"><StackPanel Spacing="8">
+          <TextBlock Text="{Binding PermissionTitle}" Classes="h2" TextWrapping="Wrap" /><TextBlock Text="{Binding PermissionText}" Classes="wrap" />
+          <Button x:Name="AllowButton" Classes="primary" HorizontalAlignment="Left" Margin="0,4,0,2" Command="{Binding AllowCommand}" Content="Allow for this namespace" />
+        </StackPanel></Border>
+
+        <StackPanel Spacing="10" IsVisible="{Binding IsEmpty}">
+          <TextBlock Text="What do you want to know?" Classes="h2" />
+          <ItemsControl ItemsSource="{Binding Examples}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String">
+            <Button Classes="link" Padding="0" Height="30" HorizontalAlignment="Left" Command="{Binding $parent[UserControl].((vm:AskViewModel)DataContext).AskExampleCommand}" CommandParameter="{Binding}"><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" /></Button>
+          </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+
+        <ItemsControl ItemsSource="{Binding Exchanges}" IsVisible="{Binding !IsSettingUp}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="32" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:Exchange"><StackPanel Spacing="10">
+            <StackPanel Spacing="2"><SelectableTextBlock Text="{Binding Question}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="{Binding Context}" Classes="muted wrap" IsVisible="{Binding Context.Length}" /></StackPanel>
+            <ItemsControl ItemsSource="{Binding Lookups}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:Lookup"><StackPanel>
+              <Grid ColumnDefinitions="*,Auto,Auto" Height="30">
+                <Button Classes="quiet lookup" Command="{Binding ToggleCommand}" ToolTip.Tip="Show exactly what was sent"><StackPanel Orientation="Horizontal" Spacing="8"><Panel><s:Icon Kind="chevron-right" Size="13" Classes="muted" IsVisible="{Binding !IsOpen}" /><s:Icon Kind="chevron-down" Size="13" Classes="muted" IsVisible="{Binding IsOpen}" /></Panel><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" /></StackPanel></Button>
+                <TextBlock Grid.Column="1" Text="{Binding Size}" Classes="muted" FontSize="12" Margin="10,0,4,0" />
+                <Button Grid.Column="2" Classes="link" Width="46" Command="{Binding $parent[UserControl].((vm:AskViewModel)DataContext).OpenLookupCommand}" CommandParameter="{Binding}" IsVisible="{Binding HasEntity}" Content="Open" ToolTip.Tip="Open this queue. Your questions stay here." />
+              </Grid>
+              <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" Background="{DynamicResource SurfacePanel}" Margin="21,2,0,10" IsVisible="{Binding IsOpen}"><StackPanel>
+                <TextBlock Text="{Binding SentTo}" Classes="muted" FontSize="12" Margin="12,8,12,0" />
+                <ScrollViewer MaxHeight="280"><SelectableTextBlock Text="{Binding Answer.Text, FallbackValue=''}" Classes="mono" TextWrapping="Wrap" Margin="12,6,12,10" /></ScrollViewer>
+              </StackPanel></Border>
+            </StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            <StackPanel Spacing="8" IsVisible="{Binding IsWorking}"><TextBlock Text="{Binding Status}" Classes="muted wrap" AutomationProperties.LiveSetting="Polite" /><ProgressBar IsIndeterminate="True" MinHeight="2" Height="2" Width="120" HorizontalAlignment="Left" IsVisible="{Binding !HasAnswer}" /></StackPanel>
+            <vm:AnswerText Answer="{Binding Answer}" FontSize="14" LineHeight="22" TextWrapping="Wrap" IsVisible="{Binding HasAnswer}" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Text="{Binding Problem}" Classes="danger wrap" IsVisible="{Binding Problem.Length}" AutomationProperties.LiveSetting="Assertive" />
+          </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="18,12,18,10" IsVisible="{Binding CanAsk}">
+      <StackPanel Spacing="7" MaxWidth="720">
+        <Grid ColumnDefinitions="*,Auto"><TextBox x:Name="QuestionBox" Height="34" FontSize="14" Text="{Binding Question}" PlaceholderText="Ask about a queue or an error" AutomationProperties.Name="Your question" />
+          <Panel Grid.Column="1" Margin="8,0,0,0"><Button x:Name="AskButton" Classes="primary" Height="34" MinWidth="72" HorizontalContentAlignment="Center" Command="{Binding AskCommand}" Content="Ask" IsVisible="{Binding IsIdle}" /><Button x:Name="StopButton" Height="34" MinWidth="72" HorizontalContentAlignment="Center" Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsWorking}" /></Panel></Grid>
+        <TextBlock Text="{Binding Privacy}" Classes="muted wrap" FontSize="12" LineHeight="17" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

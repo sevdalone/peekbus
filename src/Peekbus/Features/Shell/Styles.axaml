@@ -28,6 +28,7 @@
   <Style Selector="Button.quiet"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
   <Style Selector="Button.link"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="4,0" /><Setter Property="Height" Value="26" /><Setter Property="Foreground" Value="{DynamicResource Accent}" /></Style>
   <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="Button.lookup"><Setter Property="Height" Value="30" /><Setter Property="Padding" Value="0,0,8,0" /><Setter Property="FontWeight" Value="Normal" /><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Left" /></Style>
   <Style Selector="Button.unlocked"><Setter Property="Background" Value="{DynamicResource CautionSoft}" /><Setter Property="BorderBrush" Value="{DynamicResource Caution}" /><Setter Property="Foreground" Value="{DynamicResource Caution}" /></Style>
   <Style Selector="Button.unlocked:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource CautionSoft}" /><Setter Property="Foreground" Value="{DynamicResource Caution}" /></Style>
 
@@ -48,6 +49,13 @@
   <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource EdgeStrong}" /></Style>
   <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /><Setter Property="BorderThickness" Value="1" /></Style>
   <Style Selector="TextBox.command"><Setter Property="FontSize" Value="14" /><Setter Property="Height" Value="32" /><Setter Property="CornerRadius" Value="7" /></Style>
+
+  <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="7" /><Setter Property="Padding" Value="10,0,0,0" /><Setter Property="MinHeight" Value="0" /><Setter Property="FontSize" Value="13" /><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="ComboBox:pointerover /template/ Border#Background"><Setter Property="Background" Value="{DynamicResource Hover}" /><Setter Property="BorderBrush" Value="{DynamicResource EdgeStrong}" /></Style>
+  <Style Selector="ComboBox /template/ Border#PopupBorder"><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /><Setter Property="CornerRadius" Value="9" /></Style>
+  <Style Selector="ComboBoxItem"><Setter Property="Padding" Value="12,7" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>
+  <Style Selector="ComboBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ComboBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, ComboBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Chosen}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
 
   <Style Selector="ListBox"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /></Style>
   <Style Selector="ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="FontWeight" Value="Normal" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>

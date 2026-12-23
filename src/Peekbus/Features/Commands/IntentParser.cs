@@ -27,6 +27,9 @@ public static class IntentParser
     private static readonly HashSet<string> Noise = new(StringComparer.OrdinalIgnoreCase)
         { "to", "in", "from", "on", "the", "all", "dead", "letter", "letters", "dlq", "messages", "message", "active", "queue", "topic", "subscription", "of" };
 
+    private static readonly HashSet<string> Questions = new(StringComparer.OrdinalIgnoreCase)
+        { "ask", "why", "what", "whats", "what’s", "what's", "which", "how", "when", "who", "where", "is", "are", "did", "does", "do", "can", "has", "have", "explain", "summarize", "summarise", "compare" };
+
     private static readonly string[] FilterLeads = ["error is ", "reason is ", "error ", "reason ", "with ", "is "];
 
     public static IReadOnlyList<Suggestion> Suggest(string text, CommandContext context)
@@ -45,8 +48,15 @@ public static class IntentParser
             Verb.Purge => Purges(rest, context),
             _ => Opens(input, context).Concat(FindHere(input, context)),
         };
+        if (IsQuestion(input, first, rest)) return [Ask(input, first, rest), .. suggestions.Take(Limit - 1)];
         return [.. Actions(input, context).Concat(suggestions).Take(Limit)];
     }
+
+    private static bool IsQuestion(string input, string first, string rest) => rest.Length > 0 && !Verbs.ContainsKey(first) && (input.EndsWith('?') || Questions.Contains(first));
+
+    private static Suggestion Ask(string input, string first, string rest) =>
+        new($"Ask AI “{(first.Equals("ask", StringComparison.OrdinalIgnoreCase) ? rest : input)}”", "Looks it up in this namespace and answers", "message-question",
+            new Intent.Ask(first.Equals("ask", StringComparison.OrdinalIgnoreCase) ? rest : input));
 
     private static IReadOnlyList<Suggestion> Starters(CommandContext context)
     {
@@ -62,6 +72,7 @@ public static class IntentParser
         context.IsUnlocked
             ? new("Make read-only", "Block changes to this namespace", "lock", new Intent.MakeReadOnly())
             : new("Unlock for 10 minutes", "Allow resend, delete and purge", "lock-open", new Intent.Unlock()),
+        new("Ask AI", "Ask about queues, errors and messages in plain words", "message-question", new Intent.Ask("")),
         new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
         new("Add a namespace", "Connect with a connection string or Microsoft sign-in", "plus", new Intent.Connect()),
         new("AI apps", "Let Claude Code and other AI apps read this namespace", "plug", new Intent.AiApps()),

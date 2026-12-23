@@ -6,6 +6,8 @@ using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using System.Text.Json;
+using Peekbus.Features.Ai;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Connections;
 using Peekbus.Features.Shell;
@@ -27,6 +29,40 @@ internal sealed class FakeAzure : INamespaceFinder
 {
     public Func<CancellationToken, Task<IReadOnlyList<FoundNamespace>>> Answer { get; set; } = _ => Task.FromResult<IReadOnlyList<FoundNamespace>>([]);
     public Task<IReadOnlyList<FoundNamespace>> Find(CancellationToken cancel) => Answer(cancel);
+}
+
+internal sealed class FakeAi : IAiModels, IChatModel
+{
+    public static readonly AiModel Local = new(AiProvider.Ollama, "qwen3:4b", "qwen3:4b");
+    public static readonly AiModel Claude = new(AiProvider.Claude, "claude-opus-5-6", "Claude Opus 5.6", "Anthropic");
+    public List<AiModel> Models { get; } = [];
+    public bool HasClaudeKey { get; private set; }
+    public TaskCompletionSource? Hold { get; set; }
+    public List<IReadOnlyList<Turn>> Sent { get; } = [];
+    public Task<IReadOnlyList<AiModel>> Find(CancellationToken cancel) => Task.FromResult<IReadOnlyList<AiModel>>([.. Models, .. HasClaudeKey ? new[] { Claude } : []]);
+    public IChatModel Connect(AiModel model) => this;
+    public void SaveClaudeKey(string key) => HasClaudeKey = true;
+    public void ForgetClaudeKey() => HasClaudeKey = false;
+
+    public async Task<Turn.Replied> Reply(string instructions, IReadOnlyList<Turn> turns, IReadOnlyList<BusTool> tools, Action<string> onText, CancellationToken cancel)
+    {
+        lock (Sent) Sent.Add(turns);
+        if (Hold is { } hold) await hold.Task.WaitAsync(cancel);
+        if (turns[^1] is Turn.LookedUp)
+            return new Turn.Replied("""
+                **Most of `orders/billing` is failing on payment timeouts.** The payment gateway isn’t answering in time, so each message is tried 10 times and then given up.
+
+                - `PaymentGatewayTimeout` is the most common error, and it is still happening
+                - A smaller group fails on a currency the billing service doesn’t accept. Resending those won’t help until the message is corrected
+
+                Check that the gateway is healthy, then resend the timeouts first.
+                """, []);
+        static JsonElement Arguments(string json) => JsonDocument.Parse(json).RootElement.Clone();
+        return new Turn.Replied("", [
+            new ToolCall("1", "list_entities", Arguments("""{"only_with_dead_letters":true}""")),
+            new ToolCall("2", "summarize_dead_letters", Arguments("""{"entity":"orders/billing"}""")),
+        ]);
+    }
 }
 
 internal sealed class SlowBus : IBus
@@ -72,6 +108,7 @@ internal sealed class Stage : IDisposable
 
     public Func<Candidate, IBus> Connector { get; set; } = _ => new SampleBus(TimeProvider.System);
     public FakeAzure Azure { get; } = new();
+    public FakeAi Ai { get; } = new();
     public ShellViewModel Shell { get; }
     public MainWindow Window { get; }
     public static KeyModifiers Command => Shortcuts.Command;
@@ -80,7 +117,7 @@ internal sealed class Stage : IDisposable
     {
         Application.Current!.RequestedThemeVariant = theme;
         var folder = new AppFolder(_home);
-        Shell = new ShellViewModel(new ConnectionStore(folder, new NoSecrets(), candidate => Connector(candidate)), folder, Azure, TimeProvider.System);
+        Shell = new ShellViewModel(new ConnectionStore(folder, new NoSecrets(), candidate => Connector(candidate)), folder, Azure, Ai, TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
     }

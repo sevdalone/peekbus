@@ -1,3 +1,4 @@
+using Peekbus.Features.Ai;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
@@ -537,5 +538,102 @@ public class ScreenTests
         await stage.Press(Key.Escape);
         Assert.True(stage.Shell.IsWorking);
         Assert.NotEmpty(stage.Shell.Messages.Rows);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task Ask_explains_how_to_get_a_model(string theme)
+    {
+        using var stage = await Stage.Sample(Theme(theme));
+        await stage.Click(stage.Find<Button>("AskAiButton"));
+        await stage.Until(() => stage.Shell.Ask is { IsLooking: false });
+        Assert.True(stage.Shell.Ask!.IsSettingUp);
+        stage.Shoot($"33-ask-setup-{theme}");
+        stage.Shell.Ask.Key = "sk-test";
+        await stage.Click(stage.Find<Button>("SaveKey"));
+        await stage.Until(() => stage.Shell.Ask.NeedsPermission);
+        Assert.Empty(stage.Shell.Ask.Key);
+        stage.Shoot($"34-ask-permission-{theme}");
+        Assert.Empty(stage.Ai.Sent);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task A_question_in_the_command_bar_is_answered_with_its_lookups(string theme)
+    {
+        using var stage = await Stage.Sample(Theme(theme));
+        stage.Ai.Models.Add(FakeAi.Local);
+        stage.Ai.Models.Add(FakeAi.Claude);
+        await stage.Press(Key.K, Stage.Command);
+        await stage.Type("why is billing failing?");
+        stage.Shoot($"35-ask-suggested-{theme}");
+        await stage.Press(Key.Enter);
+        await stage.Until(() => stage.Shell.Ask is { Exchanges.Count: 1, IsWorking: false });
+        var exchange = Assert.Single(stage.Shell.Ask!.Exchanges);
+        Assert.Equal("why is billing failing?", exchange.Question);
+        Assert.Equal(2, exchange.Lookups.Count);
+        Assert.All(exchange.Lookups, l => Assert.False(l.HasFailed));
+        Assert.True(stage.Find<TextBox>("QuestionBox").IsFocused);
+        stage.Shoot($"36-ask-answer-{theme}");
+        var models = stage.Find<ComboBox>("Models");
+        models.IsDropDownOpen = true;
+        await stage.Settle();
+        stage.Shoot($"41-ask-models-{theme}");
+        models.IsDropDownOpen = false;
+        await stage.Settle();
+        exchange.Lookups[1].ToggleCommand.Execute(null);
+        await stage.Settle();
+        stage.Shoot($"37-ask-sent-{theme}");
+        var results = Assert.IsType<Turn.LookedUp>(stage.Ai.Sent[^1][^1]).Results;
+        Assert.Equal(results[1].Answer.Text, exchange.Lookups[1].Answer!.Text);
+        stage.Shell.Ask.OpenLookupCommand.Execute(exchange.Lookups[1]);
+        await stage.Until(() => stage.Shell.IsReadingEntity && stage.Shell.Messages.Entity?.Key == "orders/billing");
+        await stage.Click(stage.Find<Button>("AskAiButton"));
+        await stage.Settle();
+        Assert.Same(exchange, Assert.Single(stage.Shell.Ask!.Exchanges));
+    }
+
+    [AvaloniaFact]
+    public async Task Nothing_goes_to_a_cloud_model_without_permission()
+    {
+        using var stage = await Stage.Sample();
+        stage.Ai.Models.Add(FakeAi.Claude);
+        await stage.Press(Key.K, Stage.Command);
+        await stage.Type("why is billing failing?");
+        await stage.Press(Key.Enter);
+        await stage.Until(() => stage.Shell.Ask is { NeedsPermission: true });
+        Assert.Empty(stage.Ai.Sent);
+        await stage.Click(stage.Find<Button>("AllowButton"));
+        await stage.Until(() => stage.Find<TextBox>("QuestionBox").IsFocused);
+        Assert.Empty(stage.Ai.Sent);
+        await stage.Press(Key.Enter);
+        await stage.Until(() => stage.Shell.Ask is { Exchanges.Count: 1, IsWorking: false });
+        Assert.NotEmpty(stage.Ai.Sent);
+        stage.Shell.Ask!.WantsSetup = true;
+        await stage.Settle();
+        stage.Shoot("38-ask-settings");
+        await stage.Click(stage.Find<CheckBox>("Permission"));
+        Assert.False(stage.Shell.Ask.HasPermission);
+    }
+
+    [AvaloniaFact]
+    public async Task Escape_stops_the_answer_then_leaves()
+    {
+        using var stage = await Stage.Sample(width: 980);
+        stage.Ai.Models.Add(FakeAi.Local);
+        stage.Ai.Hold = new TaskCompletionSource();
+        await stage.Click(stage.Find<Button>("AskAiButton"));
+        await stage.Until(() => stage.Shell.Ask is { IsEmpty: true });
+        stage.Shoot("39-ask-empty-narrow");
+        var asking = stage.Shell.Ask!.AskNow("Which queues need attention first?");
+        await stage.Until(() => stage.Shell.Ask.IsWorking);
+        stage.Shoot("40-ask-working-narrow");
+        await stage.Press(Key.Escape);
+        await stage.Until(() => !stage.Shell.Ask.IsWorking);
+        await asking;
+        Assert.Equal("Stopped.", stage.Shell.Ask.Exchanges[0].Problem);
+        stage.Ai.Hold = null;
+        await stage.Shell.Ask.AskNow("Again?");
+        Assert.Single(stage.Ai.Sent[1].OfType<Turn.Asked>());
+        await stage.Press(Key.Escape);
+        Assert.True(stage.Shell.IsReadingEntity);
     }
 }
