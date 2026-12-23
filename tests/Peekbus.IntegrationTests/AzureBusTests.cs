@@ -42,6 +42,11 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     private static readonly Progress<int> Quiet = new();
     private readonly ServiceBusAdministrationClient _admin = new(emulator.Administration);
 
+    private sealed class Steps(List<Listing> seen) : IProgress<Listing>
+    {
+        public void Report(Listing step) => seen.Add(step);
+    }
+
     private static string Name(string prefix) => $"{prefix}-{Guid.NewGuid().ToString("N")[..8]}";
     private AzureBus Bus() => AzureBus.FromConnectionString(emulator.Messaging, emulator.Administration);
 
@@ -76,7 +81,12 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         await _admin.CreateTopicAsync(topic);
         await _admin.CreateSubscriptionAsync(topic, "billing");
         await using var bus = Bus();
-        var entities = await bus.ListEntities(default);
+        var steps = new List<Listing>();
+        await bus.Check(default);
+        var entities = await bus.ListEntities(new Steps(steps), default);
+        Assert.Contains(steps[0].Entities, e => e.Kind == EntityKind.Topic && e.Name == topic);
+        Assert.DoesNotContain(steps[0].Entities, e => e.Kind == EntityKind.Subscription);
+        Assert.Equal(entities.Select(e => e.Key), (await bus.ListEntities(null, default)).Select(e => e.Key));
         Assert.Contains(entities, e => e.Kind == EntityKind.Queue && e.Name == queue);
         Assert.Contains(entities, e => e.Kind == EntityKind.Topic && e.Name == topic);
         Assert.Contains(entities, e => e.Key == $"{topic}/billing");
@@ -87,7 +97,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     {
         var queue = await DeadQueue(7);
         await using var bus = Bus();
-        var listed = (await bus.ListEntities(default)).Single(e => e.Key == queue.Key);
+        var listed = (await bus.ListEntities(null, default)).Single(e => e.Key == queue.Key);
         Assert.Equal((0, 7), (listed.Active, listed.DeadLetters));
     }
 

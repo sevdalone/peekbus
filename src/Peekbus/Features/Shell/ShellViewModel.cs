@@ -16,12 +16,17 @@ public sealed record Question(string Text, string Yes, Action Accept)
 
 public sealed partial class ShellViewModel : ObservableObject
 {
+    private const int LeastCountSeconds = 20;
+    private const int CountRest = 10;
+
     private readonly ConnectionStore _store;
     private readonly INamespaceFinder _finder;
     private readonly WriteLock _writeLock;
     private IReadOnlyList<BusEntity> _entities = [];
     private IBus? _bus;
     private DateTimeOffset _countsRead;
+    private Task? _refresh;
+    private CancellationTokenSource _reading = new();
     private int _entries;
     private bool _tickedByReview;
     private bool _isOpeningByIntent;
@@ -42,11 +47,12 @@ public sealed partial class ShellViewModel : ObservableObject
                 _ = Open(entity, entity.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active, MessageFilter.None);
         };
         Commands = new CommandBarViewModel(() => new CommandContext(_entities, Messages.Entity?.Key ?? "", _writeLock.IsOpen)
-            { OtherConnections = [.. Connections.Where(c => c.Id != Connection?.Id)] }, intent => _ = Run(intent));
+            { OtherConnections = OtherConnections }, intent => _ = Run(intent));
         Messages.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(MessagesViewModel.CheckedCount)) FollowSelection();
             if (change.PropertyName == nameof(MessagesViewModel.CanChange)) OnPropertyChanged(nameof(CanFix));
+            if (change.PropertyName == nameof(MessagesViewModel.Entity)) ShowSubscriptions();
         };
     }
 
@@ -55,10 +61,10 @@ public sealed partial class ShellViewModel : ObservableObject
     public EntityTreeViewModel Tree { get; }
     public CommandBarViewModel Commands { get; }
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(OtherConnections))]
     private IReadOnlyList<Connection> _connections = [];
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectionName), nameof(IsConnected), nameof(CanRemove), nameof(IsSample))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectionName), nameof(IsConnected), nameof(CanRemove), nameof(IsSample), nameof(OtherConnections))]
     private Connection? _connection;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsSample))]
@@ -82,7 +88,23 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private bool _isRefreshing;
 
+    [ObservableProperty]
+    private IReadOnlyList<BusEntity> _subscriptions = [];
+
+    [ObservableProperty]
+    private string _noSubscriptions = "";
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsLoading), nameof(IsWaiting), nameof(HasProgress), nameof(HasNoProgress))]
+    private Listing? _loading;
+
+    public TimeSpan CountsEvery { get; private set; } = TimeSpan.FromSeconds(LeastCountSeconds);
+    public bool IsLoading => Loading is not null;
+    public bool IsWaiting => Loading is null;
+    public bool HasProgress => Loading is { Topics: > 0 };
+    public bool HasNoProgress => Loading is { Topics: 0 };
+
     public string ConnectionName => Connection?.Name ?? "No namespace";
+    public IReadOnlyList<Connection> OtherConnections => [.. Connections.Where(c => c.Id != Connection?.Id)];
     public bool IsConnected => Connection is not null;
     public bool CanRemove => Connection is { Kind: not ConnectionKind.Sample };
     public bool IsSample => Connection is { Kind: ConnectionKind.Sample } && IsWorking;
@@ -160,6 +182,12 @@ public sealed partial class ShellViewModel : ObservableObject
         LeaveForm();
         Everywhere?.Close();
         Question = null;
+        _reading.Cancel();
+        _reading = new CancellationTokenSource();
+        _refresh = null;
+        _countsRead = default;
+        IsRefreshing = false;
+        Loading = null;
         if (_bus is { } previous) _ = previous.DisposeAsync().AsTask();
         _bus = null;
         _writeLock.Close();
@@ -225,8 +253,7 @@ public sealed partial class ShellViewModel : ObservableObject
             await Enter(connection);
             return;
         }
-        await RefreshCounts();
-        await Messages.Reload();
+        await Task.WhenAll(RefreshCounts(), Messages.Reload());
     }
 
     private async Task RefreshAfterChange(PlanViewModel done)
@@ -237,23 +264,41 @@ public sealed partial class ShellViewModel : ObservableObject
             if (Messages.Entity?.Key == done.Plan.Entity.Key && Messages.Shelf == done.Plan.Shelf)
                 Messages.RemoveRows(done.Plan.Action == PlanAction.Purge ? [.. Messages.Rows.Select(r => r.Message.Sequence)] : done.Sequences);
         }
-        await RefreshCounts();
+        await Recount(done.Plan.Entity);
         if (Messages.Entity?.Key == done.Plan.Entity.Key && await Messages.Reload(true)) Messages.ForgetMissingEdits();
     }
 
-    public async Task RefreshCounts()
+    public Task RefreshCounts() => _refresh is { IsCompleted: false } running ? running : _refresh = ReadCounts();
+
+    private async Task ReadCounts()
     {
-        if (_bus is not { } bus || Connection is not { } connection || IsRefreshing) return;
+        if (_bus is not { } bus || Connection is not { } connection) return;
+        var isFirst = _entities.Count == 0;
+        var isReading = true;
+        var started = _clock.GetTimestamp();
         IsRefreshing = true;
-        Status = _entities.Count == 0 ? "Reading entities" : "Updating counts";
+        Loading = isFirst ? new Listing([], 0, 0) : null;
+        Status = isFirst ? "Reading queues and topics" : "Updating counts";
+        var progress = new Progress<Listing>(listing =>
+        {
+            if (!isReading || bus != _bus) return;
+            Status = isFirst ? listing.Text : $"Updating counts, {listing.Percent:F0}%";
+            if (!isFirst) return;
+            Loading = listing;
+            ShowEntities(listing.Entities);
+        });
         try
         {
-            var entities = await bus.ListEntities(CancellationToken.None);
+            var entities = await bus.ListEntities(progress, _reading.Token);
             if (bus != _bus) return;
             Problem = "";
             _countsRead = _clock.GetUtcNow();
+            CountsEvery = TimeSpan.FromSeconds(Math.Max(LeastCountSeconds, CountRest * _clock.GetElapsedTime(started).TotalSeconds));
             ShowEntities(entities);
             _store.Cache(connection, entities);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception failure) when (Friendly.Expected(failure))
         {
@@ -261,17 +306,55 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         finally
         {
-            IsRefreshing = false;
-            Tick();
+            isReading = false;
+            if (bus == _bus)
+            {
+                Loading = null;
+                IsRefreshing = false;
+                Tick();
+            }
         }
-        if (bus != _bus) await RefreshCounts();
     }
+
+    private async Task Recount(BusEntity entity)
+    {
+        if (_bus is not { } bus) return;
+        try
+        {
+            var counted = await bus.Recount(entity, _reading.Token);
+            if (bus == _bus) ShowEntities([.. _entities.Select(e => e.Key == counted.Key && e.Kind == counted.Kind ? counted : e)]);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception failure) when (Friendly.Expected(failure))
+        {
+            if (bus == _bus) Problem = Friendly.Explain(failure);
+        }
+    }
+
+    private void ShowSubscriptions()
+    {
+        IReadOnlyList<BusEntity> found = Messages.Entity is { Kind: EntityKind.Topic } topic
+            ? [.. _entities.Where(e => e.Kind == EntityKind.Subscription && e.Topic == topic.Name)] : [];
+        if (!found.SequenceEqual(Subscriptions)) Subscriptions = found;
+        NoSubscriptions = found.Count > 0 || Messages.Entity is not { Kind: EntityKind.Topic } ? ""
+            : IsLoading ? "Peekbus hasn’t read this topic’s subscriptions yet." : "Nothing subscribes to this topic, so messages sent to it are dropped.";
+    }
+
+    [RelayCommand]
+    private Task OpenEntity(BusEntity entity) => Open(entity, entity.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active, MessageFilter.None);
+
+    [RelayCommand]
+    private Task OpenTarget(BusEntity entity) =>
+        _entities.FirstOrDefault(e => e.Kind != EntityKind.Subscription && e.Name.Equals(entity.ForwardsTo, StringComparison.OrdinalIgnoreCase)) is { } target ? OpenEntity(target) : Task.CompletedTask;
 
     private void ShowEntities(IReadOnlyList<BusEntity> entities)
     {
         _entities = entities;
         Tree.Show(entities);
         if (Messages.Entity is { } open && entities.FirstOrDefault(e => e.Key == open.Key && e.Kind == open.Kind) is { } updated) Messages.Entity = updated;
+        ShowSubscriptions();
     }
 
     public void Tick()

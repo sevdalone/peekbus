@@ -13,7 +13,9 @@ public class MessagesTests
     private sealed class ScriptedBus(Func<BusEntity, CancellationToken, Task<IReadOnlyList<BusMessage>>> peek) : IBus
     {
         public int Resends { get; private set; }
-        public Task<IReadOnlyList<BusEntity>> ListEntities(CancellationToken cancel) => Task.FromResult<IReadOnlyList<BusEntity>>([Orders, Refunds]);
+        public Task Check(CancellationToken cancel) => Task.CompletedTask;
+        public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => Task.FromResult(entity);
+        public Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel) => Task.FromResult<IReadOnlyList<BusEntity>>([Orders, Refunds]);
         public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) => peek(entity, cancel);
         public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
         {

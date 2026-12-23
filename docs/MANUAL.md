@@ -11,6 +11,16 @@ Sign-in uses your Azure CLI session if there is one, otherwise your browser. Pee
 
 **Open sample shop** opens made-up data, so you can try every action without Azure. **Connect a namespace** at the top takes you back.
 
+Peekbus opens the namespace after one quick check. Large namespaces fill in while you work: the screen shows how many topics have been read, and you can open anything already on the left. Counts refresh every 20 seconds, or less often on namespaces that take long to read.
+
+The menu with the namespace name, at the top left, switches to another namespace, adds one or forgets the current one.
+
+## The list on the left
+
+- **Most dead letters** comes first in larger namespaces, with up to eight queues and subscriptions. Queues and topics follow, in alphabetical order.
+- Long names such as `shop.contracts.events/ordercreated` show the last part first and the rest in grey. Hover to see the full name. The filter searches the full name.
+- Click a topic to see its subscriptions. If one forwards its messages, **Forwards to** opens the queue they go to.
+
 ## Read-only by default
 
 Every namespace opens read-only. Resend, delete and purge need an unlock, which lasts 10 minutes and ends when you switch namespace. The button at the top right shows the state and locks it again.

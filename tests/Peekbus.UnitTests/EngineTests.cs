@@ -31,11 +31,11 @@ public class EngineTests
     {
         var sample = new SampleBus(TimeProvider.System);
         var bus = new GuardedBus(sample, new WriteLock(TimeProvider.System));
-        var billing = (await bus.ListEntities(default)).Single(e => e.Name == "billing");
+        var billing = (await bus.ListEntities(null, default)).Single(e => e.Name == "billing");
         await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => bus.ResendDeadLetters(billing, [88_000], ResendOptions.Default, Quiet, default));
         await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => bus.DeleteDeadLetters(billing, [88_000], Quiet, default));
         await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => bus.Purge(billing, Shelf.DeadLetters, Quiet, default));
-        Assert.Equal(214, (await bus.ListEntities(default)).Single(e => e.Name == "billing").DeadLetters);
+        Assert.Equal(214, (await bus.ListEntities(null, default)).Single(e => e.Name == "billing").DeadLetters);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public class EngineTests
         try
         {
             var secrets = new MemorySecrets();
-            var store = new ConnectionStore(new AppFolder(root), secrets, new MicrosoftSignIn());
+            var store = new ConnectionStore(new AppFolder(root), secrets, ConnectionStore.Using(new MicrosoftSignIn()));
             var candidate = store.FromConnectionString("Endpoint=sb://shop.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=c2VjcmV0LWtleQ==");
             Assert.Empty(secrets.Values);
             var connection = candidate.Connection;
@@ -141,4 +141,11 @@ public class EngineTests
         Assert.Equal(("Purge 100+ messages", "100+ to 0"), (purge.Title, purge.Steps[0].Change));
         Assert.Contains("There may be more", purge.Caution);
     }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("billing", "billing")]
+    [InlineData("https://shop.servicebus.windows.net/billing", "billing")]
+    [InlineData("sb://shop.servicebus.windows.net/shop.events/ordercreated", "shop.events/ordercreated")]
+    public void Forwarding_targets_are_plain_names(string? target, string name) => Assert.Equal(name, AzureBus.EntityName(target));
 }

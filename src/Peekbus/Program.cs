@@ -10,7 +10,19 @@ internal static class Program
     public const string MeasureStartup = "--measure-startup";
 
     [STAThread]
-    public static int Main(string[] args) => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    public static int Main(string[] args)
+    {
+        FindCommandLineTools();
+        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    private static void FindCommandLineTools()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
+        var missing = new[] { "/opt/homebrew/bin", "/usr/local/bin" }.Except(path.Split(':'));
+        Environment.SetEnvironmentVariable("PATH", string.Join(':', missing.Prepend(path)));
+    }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().UseFonts();
 

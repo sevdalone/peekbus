@@ -10,7 +10,6 @@ namespace Peekbus.Features.Shell;
 
 public sealed partial class MainWindow : Window
 {
-    private static readonly TimeSpan CountInterval = TimeSpan.FromSeconds(20);
 
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
     private TimeSpan _sinceCounts;
@@ -75,7 +74,7 @@ public sealed partial class MainWindow : Window
         if (Shell is not { } shell) return;
         shell.Tick();
         _sinceCounts += _clock.Interval;
-        if (!IsActive || _sinceCounts < CountInterval || shell.Plan is { IsRunning: true }) return;
+        if (!IsActive || _sinceCounts < shell.CountsEvery || shell.IsRefreshing || shell.Plan is { IsRunning: true }) return;
         _sinceCounts = TimeSpan.Zero;
         _ = shell.RefreshCounts();
     }
@@ -159,5 +158,13 @@ public sealed partial class MainWindow : Window
         ConnectionButton.Flyout?.Hide();
     }
 
-    private void OnFlyoutAction(object? sender, RoutedEventArgs click) => ConnectionButton.Flyout?.Hide();
+    private void OnAddNamespace(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ShowConnectCommand.Execute(null));
+
+    private void OnForgetNamespace(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.RemoveConnectionCommand.Execute(null));
+
+    private void RunFromMenu(Action<ShellViewModel> action)
+    {
+        ConnectionButton.Flyout?.Hide();
+        if (Shell is { } shell) action(shell);
+    }
 }

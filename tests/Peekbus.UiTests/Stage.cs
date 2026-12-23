@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Peekbus.Features.Bus;
 using Peekbus.Features.Connections;
 using Peekbus.Features.Shell;
 using Peekbus.Platform;
@@ -28,12 +29,36 @@ internal sealed class FakeAzure : INamespaceFinder
     public Task<IReadOnlyList<FoundNamespace>> Find(CancellationToken cancel) => Answer(cancel);
 }
 
+internal sealed class SlowBus : IBus
+{
+    private readonly SampleBus _inner = new(TimeProvider.System);
+    public TaskCompletionSource Checked { get; } = new();
+    public TaskCompletionSource Listed { get; } = new();
+    public IProgress<Listing>? Progress { get; private set; }
+    public IReadOnlyList<BusEntity>? Entities { get; init; }
+
+    public Task Check(CancellationToken cancel) => Checked.Task.WaitAsync(cancel);
+    public async Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel)
+    {
+        Progress = progress;
+        await Listed.Task.WaitAsync(cancel);
+        return Entities ?? await _inner.ListEntities(null, cancel);
+    }
+    public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => _inner.Recount(entity, cancel);
+    public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) => Entities is null ? _inner.Peek(entity, shelf, fromSequence, count, cancel) : Task.FromResult<IReadOnlyList<BusMessage>>([]);
+    public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) => _inner.ResendDeadLetters(entity, sequences, options, progress, cancel);
+    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) => _inner.DeleteDeadLetters(entity, sequences, progress, cancel);
+    public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel) => _inner.Purge(entity, shelf, progress, cancel);
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
 internal sealed class Stage : IDisposable
 {
     private readonly string _home = Directory.CreateTempSubdirectory("peekbus-ui").FullName;
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseFonts();
 
+    public Func<Candidate, IBus> Connector { get; set; } = _ => new SampleBus(TimeProvider.System);
     public FakeAzure Azure { get; } = new();
     public ShellViewModel Shell { get; }
     public MainWindow Window { get; }
@@ -42,7 +67,7 @@ internal sealed class Stage : IDisposable
     private Stage(ThemeVariant theme, int width, int height)
     {
         Application.Current!.RequestedThemeVariant = theme;
-        Shell = new ShellViewModel(new ConnectionStore(new AppFolder(_home), new NoSecrets(), new MicrosoftSignIn()), Azure, TimeProvider.System);
+        Shell = new ShellViewModel(new ConnectionStore(new AppFolder(_home), new NoSecrets(), candidate => Connector(candidate)), Azure, TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
     }

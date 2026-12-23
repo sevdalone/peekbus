@@ -3,7 +3,7 @@ using Peekbus.Features.Bus;
 
 namespace Peekbus.Features.Entities;
 
-public sealed partial class EntityRow(string key, string name, string icon, int depth) : ObservableObject
+public sealed partial class EntityRow(string id, string name, string context, string icon, int depth) : ObservableObject
 {
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DeadText), nameof(Spoken))]
     private long _dead;
@@ -11,18 +11,23 @@ public sealed partial class EntityRow(string key, string name, string icon, int 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DeadText), nameof(Spoken))]
     private BusEntity? _entity;
 
-    public string Key { get; } = key;
+    public string Id { get; } = id;
+    public string Key => Entity?.Key ?? "";
     public string Name { get; } = name;
+    public string Context { get; } = context;
     public string Icon { get; } = icon;
     public Avalonia.Thickness Indent { get; } = new(8 + depth * 18, 0, 10, 0);
     public bool IsHeading => Icon.Length == 0;
     public bool IsEntity => !IsHeading;
     public string DeadText => Dead > 0 ? $"{Dead:N0}{(Entity?.MayHoldMore(Shelf.DeadLetters) == true ? "+" : "")}" : "";
-    public string Spoken => Dead > 0 ? $"{Name}, {DeadText} dead letters" : Name;
+    public string Spoken => string.Join(", ", new[] { Name, Context, Dead > 0 ? $"{DeadText} dead letters" : "" }.Where(p => p.Length > 0));
 }
 
 public sealed partial class EntityTreeViewModel : ObservableObject
 {
+    private const int LargeNamespace = 25;
+    private const int AttentionLimit = 8;
+
     private readonly HashSet<string> _opened = [];
     private IReadOnlyList<BusEntity> _entities = [];
 
@@ -67,6 +72,7 @@ public sealed partial class EntityTreeViewModel : ObservableObject
     {
         if (entity.Kind == EntityKind.Subscription && _opened.Add(entity.Topic)) Rebuild();
         if (Filter.Length > 0 && Rows.All(r => r.Key != entity.Key)) Filter = "";
+        if (Selected is { Entity: { } current } && current.Key == entity.Key && current.Kind == entity.Kind) return;
         Selected = Rows.FirstOrDefault(r => r.Key == entity.Key && r.IsEntity);
     }
 
@@ -84,35 +90,58 @@ public sealed partial class EntityTreeViewModel : ObservableObject
 
     private void Rebuild()
     {
-        var known = Rows.Where(r => r.IsEntity).ToDictionary(r => (r.Key, r.Icon));
-        var rows = new List<EntityRow>(_entities.Count + 2);
+        var known = Rows.ToDictionary(r => r.Id);
         var subscriptions = _entities.Where(e => e.Kind == EntityKind.Subscription).ToLookup(e => e.Topic);
+        var shared = SharedPrefix(_entities.Select(e => e.Path).Where(p => p.Length > 0).Distinct().ToList());
         var topics = new List<EntityRow>();
-        foreach (var topic in _entities.Where(e => e.Kind == EntityKind.Topic))
+        var topicCount = 0;
+        foreach (var topic in _entities.Where(e => e.Kind == EntityKind.Topic).OrderBy(e => e.ShortName, StringComparer.OrdinalIgnoreCase))
         {
             var children = subscriptions[topic.Name].ToList();
             var matches = Matches(topic) ? children : children.Where(Matches).ToList();
             if (Filter.Length > 0 && matches.Count == 0 && !Matches(topic)) continue;
+            topicCount++;
             var open = Filter.Length > 0 || _opened.Contains(topic.Name);
-            topics.Add(Row(topic, open ? "chevron-down" : "chevron-right", 0, open ? 0 : children.Sum(c => c.DeadLetters)));
-            if (open) topics.AddRange(matches.Select(s => Row(s, "git-branch", 1, s.DeadLetters)));
+            topics.Add(Row("topic", topic, Context(topic), open ? "chevron-down" : "chevron-right", 0, open ? 0 : children.Sum(c => c.DeadLetters)));
+            if (open) topics.AddRange(matches.Select(s => Row("topic", s, "", "git-branch", 1, s.DeadLetters)));
         }
-        var queues = _entities.Where(e => e.Kind == EntityKind.Queue && Matches(e)).Select(q => Row(q, "inbox", 0, q.DeadLetters)).ToList();
-        if (topics.Count > 0) rows.AddRange([new EntityRow("topics", "Topics", "", 0), .. topics]);
-        if (queues.Count > 0) rows.AddRange([new EntityRow("queues", "Queues", "", 0), .. queues]);
+        var queues = _entities.Where(e => e.Kind == EntityKind.Queue && Matches(e)).OrderBy(e => e.ShortName, StringComparer.OrdinalIgnoreCase)
+            .Select(q => Row("queue", q, Context(q), "inbox", 0, q.DeadLetters)).ToList();
+        var attention = _entities.Count <= LargeNamespace || Filter.Length > 0 ? [] : _entities.Where(e => e is { HoldsMessages: true, DeadLetters: > 0 })
+            .OrderByDescending(e => e.DeadLetters).ThenBy(e => e.Key, StringComparer.Ordinal).Take(AttentionLimit)
+            .Select(e => Row("attention", e, e.Kind == EntityKind.Subscription ? e.ShortTopic : Context(e), e.Kind == EntityKind.Subscription ? "git-branch" : "inbox", 0, e.DeadLetters)).ToList();
+        List<EntityRow> rows = [.. Section("Most dead letters", attention, 0), .. Section("Queues", queues, queues.Count), .. Section("Topics", topics, topicCount)];
         FoundNothing = rows.Count == 0 && Filter.Length > 0;
-        if (rows.Select(r => (r.Key, r.Icon)).SequenceEqual(Rows.Select(r => (r.Key, r.Icon)))) return;
-        var selected = Selected?.Key;
+        if (rows.Select(Shape).SequenceEqual(Rows.Select(Shape))) return;
+        var selected = Selected;
+        var entity = selected?.Entity;
         Rows = rows;
-        Selected = rows.FirstOrDefault(r => r.Key == selected && r.IsEntity);
+        Selected = rows.FirstOrDefault(r => r.Id == selected?.Id)
+            ?? rows.FirstOrDefault(r => entity is not null && r.Entity?.Key == entity.Key && r.Entity.Kind == entity.Kind);
 
-        EntityRow Row(BusEntity entity, string icon, int depth, long dead)
+        IEnumerable<EntityRow> Section(string title, List<EntityRow> content, int count) =>
+            content.Count == 0 ? [] : content.Prepend(new EntityRow($"section {title}", title, count > 0 ? count.ToString("N0") : "", "", 0));
+
+        string Context(BusEntity entity) => entity.Path.Length <= shared ? "" : entity.Path[shared..];
+
+        EntityRow Row(string section, BusEntity entity, string context, string icon, int depth, long dead)
         {
-            var row = known.GetValueOrDefault((entity.Key, icon)) ?? new EntityRow(entity.Key, entity.Name, icon, depth);
+            var id = $"{section} {entity.Kind} {entity.Key}";
+            var row = known.TryGetValue(id, out var old) && old.Icon == icon && old.Context == context ? old : new EntityRow(id, entity.ShortName, context, icon, depth);
             row.Entity = entity;
             row.Dead = dead;
             return row;
         }
+    }
+
+    private static (string, string, string) Shape(EntityRow row) => (row.Id, row.Icon, row.Context);
+
+    private static int SharedPrefix(List<string> paths)
+    {
+        if (paths.Count < 2) return 0;
+        var length = 0;
+        while (paths.TrueForAll(p => p.Length > length && p[length] == paths[0][length])) length++;
+        return paths[0].LastIndexOf('.', Math.Max(0, length - 1)) + 1;
     }
 
     private bool Matches(BusEntity entity) => Filter.Length == 0 || entity.Name.Contains(Filter.Trim(), StringComparison.OrdinalIgnoreCase);

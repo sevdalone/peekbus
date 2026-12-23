@@ -1,7 +1,6 @@
 using Azure;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Peekbus.Features.Bus;
 using Peekbus.Features.Shell;
 
 namespace Peekbus.Features.Connections;
@@ -41,6 +40,9 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty]
     private string _problem = "";
 
+    [ObservableProperty]
+    private string _activity = "";
+
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel))]
     private bool _isChecking;
 
@@ -50,7 +52,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     public bool IsChoosing => IsSignIn && !TypesName && HasList;
     public bool IsWelcoming => IsSignIn && !TypesName && !HasList;
     public string CountText => _all.Count == 1 ? "1 namespace" : $"{_all.Count:N0} namespaces";
-    public string ConnectLabel => IsChecking ? IsWelcoming ? "Signing in" : "Checking the connection"
+    public string ConnectLabel => IsChecking ? IsWelcoming ? "Signing in" : "Connecting"
         : IsWelcoming ? "Sign in"
         : IsNaming ? "Sign in and connect"
         : "Connect";
@@ -123,6 +125,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     private async Task Discover(CancellationToken cancel)
     {
+        Activity = "Waiting for Azure CLI or your browser, then reading your namespaces";
         IReadOnlyList<FoundNamespace> found;
         try
         {
@@ -171,11 +174,10 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private async Task Check(CancellationToken cancel)
     {
         var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : store.FromMicrosoftSignIn(IsNaming ? Host.Trim() : Chosen!.Host);
-        IReadOnlyList<BusEntity> entities;
-        await using (var bus = store.Open(candidate)) entities = await Task.Run(() => bus.ListEntities(cancel), cancel);
+        Activity = $"Connecting to {candidate.Connection.Host}";
+        await using (var bus = store.Open(candidate)) await Task.Run(() => bus.Check(cancel), cancel);
         cancel.ThrowIfCancellationRequested();
         store.Keep(candidate);
-        store.Cache(candidate.Connection, entities);
         ConnectionString = "";
         connected(candidate.Connection);
     }

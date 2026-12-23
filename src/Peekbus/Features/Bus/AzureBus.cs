@@ -11,6 +11,7 @@ public sealed class AzureBus : IBus
     private const int BatchSize = 100;
     private const int FailuresBeforeStopping = 3;
     private const int PeekSize = 250;
+    private const int ReportEvery = 150;
     private const int ManagementCredits = 10;
     private const int CreditBytes = 8 * 1024;
     private const string EmulatorFlag = "UseDevelopmentEmulator=true";
@@ -19,6 +20,7 @@ public sealed class AzureBus : IBus
     private readonly ServiceBusClient _client;
     private readonly ServiceBusAdministrationClient _admin;
     private readonly ConcurrentDictionary<string, ServiceBusReceiver> _peekers = new();
+    private readonly ConcurrentDictionary<string, List<SubscriptionProperties>> _settings = new();
 
     private readonly Pace _pace = Pace.ForStandardTier();
     private readonly bool _isEmulator;
@@ -59,15 +61,61 @@ public sealed class AzureBus : IBus
         return string.Join(';', parts);
     }
 
-    public async Task<IReadOnlyList<BusEntity>> ListEntities(CancellationToken cancel)
+    public async Task Check(CancellationToken cancel)
     {
-        await FindTier(cancel);
+        await foreach (var _ in _admin.GetQueuesAsync(cancel)) break;
+    }
+
+    public async Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel)
+    {
+        var tier = FindTier(cancel);
         var queues = ListQueues(cancel);
         var topics = ListTopics(cancel);
-        await Task.WhenAll(queues, topics);
-        BusEntity[] entities = [.. (await topics), .. (await queues)];
+        await Task.WhenAll(tier, queues, topics);
+        var entities = await ReadSubscriptions(await topics, await queues, progress, cancel);
         if (_isEmulator) await CountByPeeking(entities, cancel);
         return entities;
+    }
+
+    private async Task<BusEntity[]> ReadSubscriptions(List<TopicProperties> topics, List<BusEntity> queues, IProgress<Listing>? progress, CancellationToken cancel)
+    {
+        var subscriptions = new List<BusEntity>?[topics.Count];
+        var (read, reported) = (0, Environment.TickCount64);
+        var gate = new Lock();
+        progress?.Report(new Listing(Assemble(), 0, topics.Count));
+        await Parallel.ForAsync(0, topics.Count, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancel }, async (i, token) =>
+        {
+            var found = await ListSubscriptions(topics[i], token);
+            lock (gate)
+            {
+                subscriptions[i] = found;
+                read++;
+                if (progress is null || Environment.TickCount64 - reported < ReportEvery) return;
+                reported = Environment.TickCount64;
+                progress.Report(new Listing(Assemble(), read, topics.Count));
+            }
+        });
+        return Assemble();
+
+        BusEntity[] Assemble() =>
+        [
+            .. topics.SelectMany((topic, i) => (subscriptions[i] ?? []).Prepend(new BusEntity(EntityKind.Topic, topic.Name) { DetectsDuplicates = topic.RequiresDuplicateDetection })),
+            .. queues,
+        ];
+    }
+
+    public async Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel)
+    {
+        if (!entity.HoldsMessages) return entity;
+        if (_isEmulator) return await CountByPeeking(entity, cancel);
+        await _pace.Take(ManagementCredits, cancel);
+        if (entity.Kind == EntityKind.Queue)
+        {
+            var queue = (await _admin.GetQueueRuntimePropertiesAsync(entity.Name, cancel)).Value;
+            return entity with { Active = queue.ActiveMessageCount, DeadLetters = queue.DeadLetterMessageCount, Scheduled = queue.ScheduledMessageCount };
+        }
+        var subscription = (await _admin.GetSubscriptionRuntimePropertiesAsync(entity.Topic, entity.Name, cancel)).Value;
+        return entity with { Active = subscription.ActiveMessageCount, DeadLetters = subscription.DeadLetterMessageCount };
     }
 
     private async Task FindTier(CancellationToken cancel)
@@ -86,11 +134,15 @@ public sealed class AzureBus : IBus
     private Task CountByPeeking(BusEntity[] entities, CancellationToken cancel) =>
         Parallel.ForAsync(0, entities.Length, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancel }, async (i, token) =>
         {
-            if (!entities[i].HoldsMessages) return;
-            var active = await Peek(entities[i], Shelf.Active, 0, BusEntity.PeekedCountLimit, token);
-            var dead = await Peek(entities[i], Shelf.DeadLetters, 0, BusEntity.PeekedCountLimit, token);
-            entities[i] = entities[i] with { Active = active.Count, DeadLetters = dead.Count, CountsByPeeking = true };
+            if (entities[i].HoldsMessages) entities[i] = await CountByPeeking(entities[i], token);
         });
+
+    private async Task<BusEntity> CountByPeeking(BusEntity entity, CancellationToken cancel)
+    {
+        var active = await Peek(entity, Shelf.Active, 0, BusEntity.PeekedCountLimit, cancel);
+        var dead = await Peek(entity, Shelf.DeadLetters, 0, BusEntity.PeekedCountLimit, cancel);
+        return entity with { Active = active.Count, DeadLetters = dead.Count, CountsByPeeking = true };
+    }
 
     private async Task<List<BusEntity>> ListQueues(CancellationToken cancel)
     {
@@ -109,47 +161,47 @@ public sealed class AzureBus : IBus
                 Scheduled = count?.ScheduledMessageCount ?? 0,
                 RequiresSession = q.RequiresSession,
                 DetectsDuplicates = q.RequiresDuplicateDetection,
-                ForwardsTo = q.ForwardTo ?? "",
+                ForwardsTo = EntityName(q.ForwardTo),
             };
         })];
     }
 
-    private async Task<List<BusEntity>> ListTopics(CancellationToken cancel)
+    private async Task<List<TopicProperties>> ListTopics(CancellationToken cancel)
     {
         await _pace.Take(ManagementCredits, cancel);
-        var topics = await Collect(_admin.GetTopicsAsync(cancel), cancel);
-        var subscriptions = new List<BusEntity>[topics.Count];
-        await Parallel.ForAsync(0, topics.Count, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancel },
-            async (i, token) => subscriptions[i] = await ListSubscriptions(topics[i], token));
-        var all = new List<BusEntity>();
-        for (var i = 0; i < topics.Count; i++)
-        {
-            all.Add(new BusEntity(EntityKind.Topic, topics[i].Name) { DetectsDuplicates = topics[i].RequiresDuplicateDetection });
-            all.AddRange(subscriptions[i]);
-        }
-        return all;
+        return await Collect(_admin.GetTopicsAsync(cancel), cancel);
     }
 
     private async Task<List<BusEntity>> ListSubscriptions(TopicProperties topic, CancellationToken cancel)
     {
-        await _pace.Take(2 * ManagementCredits, cancel);
-        var counts = Collect(_admin.GetSubscriptionsRuntimePropertiesAsync(topic.Name, cancel), cancel);
-        var settings = Collect(_admin.GetSubscriptionsAsync(topic.Name, cancel), cancel);
-        await Task.WhenAll(counts, settings);
-        var byName = (await counts).ToDictionary(s => s.SubscriptionName, StringComparer.OrdinalIgnoreCase);
-        return [.. (await settings).Select(s =>
+        var isKnown = _settings.TryGetValue(topic.Name, out var settings);
+        await _pace.Take((isKnown ? 1 : 2) * ManagementCredits, cancel);
+        var reading = isKnown ? null : Collect(_admin.GetSubscriptionsAsync(topic.Name, cancel), cancel);
+        var counts = await Collect(_admin.GetSubscriptionsRuntimePropertiesAsync(topic.Name, cancel), cancel);
+        if (reading is not null) settings = await reading;
+        else if (counts.Any(c => settings!.All(s => s.SubscriptionName != c.SubscriptionName)))
         {
-            byName.TryGetValue(s.SubscriptionName, out var count);
-            return new BusEntity(EntityKind.Subscription, s.SubscriptionName, topic.Name)
+            await _pace.Take(ManagementCredits, cancel);
+            settings = await Collect(_admin.GetSubscriptionsAsync(topic.Name, cancel), cancel);
+        }
+        _settings[topic.Name] = settings!;
+        var bySubscription = settings!.ToDictionary(s => s.SubscriptionName, StringComparer.OrdinalIgnoreCase);
+        return [.. counts.Select(count =>
+        {
+            bySubscription.TryGetValue(count.SubscriptionName, out var setting);
+            return new BusEntity(EntityKind.Subscription, count.SubscriptionName, topic.Name)
             {
-                Active = count?.ActiveMessageCount ?? 0,
-                DeadLetters = count?.DeadLetterMessageCount ?? 0,
-                RequiresSession = s.RequiresSession,
+                Active = count.ActiveMessageCount,
+                DeadLetters = count.DeadLetterMessageCount,
+                RequiresSession = setting?.RequiresSession ?? false,
                 DetectsDuplicates = topic.RequiresDuplicateDetection,
-                ForwardsTo = s.ForwardTo ?? "",
+                ForwardsTo = EntityName(setting?.ForwardTo),
             };
         })];
     }
+
+    internal static string EntityName(string? target) =>
+        target is null ? "" : Uri.TryCreate(target, UriKind.Absolute, out var address) && address.Host.Length > 0 ? Uri.UnescapeDataString(address.AbsolutePath).Trim('/') : target;
 
     private static async Task<List<T>> Collect<T>(IAsyncEnumerable<T> source, CancellationToken cancel)
     {

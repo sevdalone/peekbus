@@ -96,14 +96,15 @@ public sealed partial class MessagesViewModel : ObservableObject
     public bool HasEntity => Entity is not null;
     public bool HoldsMessages => Entity is { HoldsMessages: true };
     public bool IsTopic => Entity is { HoldsMessages: false };
-    public string Title => Entity?.Name ?? "";
+    public string Title => Entity?.ShortName ?? "";
     public string Subtitle => Entity switch
     {
         null => "",
-        { Kind: EntityKind.Subscription, ForwardsTo.Length: > 0 } e => $"subscription of {e.Topic}, forwards to {e.ForwardsTo}",
-        { Kind: EntityKind.Subscription } e => $"subscription of {e.Topic}",
+        { Kind: EntityKind.Subscription, ForwardsTo.Length: > 0 } e => $"subscription of {e.ShortTopic}, forwards to {e.ShortTarget}",
+        { Kind: EntityKind.Subscription } e => $"subscription of {e.ShortTopic}",
+        { Kind: EntityKind.Topic, Path.Length: > 0 } e => $"topic in {e.Path}",
         { Kind: EntityKind.Topic } => "topic",
-        { ForwardsTo.Length: > 0 } e => $"queue, forwards to {e.ForwardsTo}",
+        { ForwardsTo.Length: > 0 } e => $"queue, forwards to {e.ShortTarget}",
         _ => "queue",
     };
     public string ActiveText => Entity?.CountText(Shelf.Active) ?? "0";

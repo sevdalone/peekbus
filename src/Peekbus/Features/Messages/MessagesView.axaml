@@ -1,12 +1,12 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" xmlns:bus="using:Peekbus.Features.Bus" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel">
   <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
   <Panel>
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" IsVisible="{Binding Messages.HasEntity}">
       <Grid ColumnDefinitions="*,Auto" Height="32" Margin="18,12,12,0">
-        <StackPanel Orientation="Horizontal" Spacing="10">
-          <TextBlock Text="{Binding Messages.Title}" Classes="h1" />
-          <TextBlock Text="{Binding Messages.Subtitle}" Classes="muted" Margin="0,3,0,0" />
-        </StackPanel>
+        <DockPanel ToolTip.Tip="{Binding Messages.Entity.Key}">
+          <TextBlock DockPanel.Dock="Left" Text="{Binding Messages.Title}" Classes="h1" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Messages.Subtitle}" Classes="muted" Margin="10,3,0,0" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
         <Button Grid.Column="1" Classes="small quiet" Command="{Binding PlanPurgeCommand}" IsVisible="{Binding Messages.CanPurge}" ToolTip.Tip="Delete every message in this tab. You review it first."><TextBlock Text="Purge all" Classes="muted" /></Button>
       </Grid>
       <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="18,6,18,0" IsVisible="{Binding !Messages.IsTopic}">
@@ -80,15 +80,28 @@
       <StackPanel Grid.Row="5" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="340" IsVisible="{Binding Messages.IsEmpty}">
         <TextBlock Text="{Binding Messages.EmptyTitle}" Classes="h2" HorizontalAlignment="Center" /><TextBlock Text="{Binding Messages.EmptyText}" Classes="muted wrap" TextAlignment="Center" />
       </StackPanel>
-      <StackPanel Grid.Row="5" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="380" IsVisible="{Binding Messages.IsTopic}">
-        <TextBlock Text="A topic doesn’t hold messages" Classes="h2" HorizontalAlignment="Center" /><TextBlock Text="It copies each one to its subscriptions. Pick a subscription on the left to see them." Classes="muted wrap" TextAlignment="Center" />
-      </StackPanel>
+      <ScrollViewer Grid.Row="5" IsVisible="{Binding Messages.IsTopic}"><StackPanel Margin="18,12,18,18" Spacing="10">
+        <TextBlock Text="A topic copies each message to its subscriptions and keeps none itself." Classes="muted wrap" />
+        <TextBlock Text="{Binding NoSubscriptions}" Classes="wrap" IsVisible="{Binding NoSubscriptions.Length}" />
+        <ItemsControl ItemsSource="{Binding Subscriptions}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="bus:BusEntity">
+          <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"><Grid ColumnDefinitions="*,Auto">
+            <Button Classes="quiet" Height="50" Padding="8,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Command="{Binding $parent[UserControl].((shell:ShellViewModel)DataContext).OpenEntityCommand}" CommandParameter="{Binding}">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto"><s:Icon Kind="git-branch" Size="14" Classes="muted" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="2" Text="{Binding DeadLetters, StringFormat='{}{0:N0} dead letters'}" Classes="danger" FontWeight="Medium" Margin="16,0,0,0" IsVisible="{Binding DeadLetters}" /><TextBlock Grid.Column="3" Text="{Binding Active, StringFormat='{}{0:N0} active'}" Classes="muted" FontWeight="Normal" Margin="16,0,0,0" /></Grid></Button>
+            <Button Grid.Column="1" Classes="link" VerticalAlignment="Center" Margin="8,0,0,0" IsVisible="{Binding Forwards}" Command="{Binding $parent[UserControl].((shell:ShellViewModel)DataContext).OpenTargetCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding ForwardsTo, StringFormat='Forwards to {0}'}">
+              <TextBlock Text="{Binding ShortTarget, StringFormat='Forwards to {0}'}" TextTrimming="CharacterEllipsis" MaxWidth="260" /></Button></Grid></Border>
+        </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+      </StackPanel></ScrollViewer>
       <Border Grid.Row="5" Classes="note bad" VerticalAlignment="Top" Margin="18" IsVisible="{Binding Messages.Problem.Length}">
         <Grid ColumnDefinitions="Auto,*,Auto"><s:Icon Kind="triangle-alert" Classes="danger" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Messages.Problem}" Classes="wrap" /><Button Grid.Column="2" Classes="small" Content="Try again" Command="{Binding RefreshCommand}" Margin="12,0,0,0" /></Grid>
       </Border>
     </Grid>
     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="340" IsVisible="{Binding !Messages.HasEntity}">
-      <TextBlock Text="Pick a queue or subscription" Classes="h2" HorizontalAlignment="Center" /><TextBlock Text="Its messages show up here. Red numbers on the left are dead letters." Classes="muted wrap" TextAlignment="Center" />
+      <StackPanel Spacing="6" IsVisible="{Binding IsWaiting}"><TextBlock Text="Pick a queue or subscription" Classes="h2" HorizontalAlignment="Center" /><TextBlock Text="Its messages show up here. Red numbers on the left are dead letters." Classes="muted wrap" TextAlignment="Center" /></StackPanel>
+      <StackPanel Spacing="8" Width="300" IsVisible="{Binding IsLoading}"><TextBlock Text="Reading this namespace" Classes="h2" HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding Status}" Classes="muted" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+        <Panel Margin="0,6"><ProgressBar Value="{Binding Loading.Percent, FallbackValue=0}" IsVisible="{Binding HasProgress}" /><ProgressBar IsIndeterminate="{Binding HasNoProgress}" IsVisible="{Binding HasNoProgress}" /></Panel>
+        <TextBlock Text="You don’t have to wait. Open anything that’s already on the left." Classes="muted wrap" TextAlignment="Center" IsVisible="{Binding HasProgress}" /></StackPanel>
     </StackPanel>
   </Panel>
 </UserControl>

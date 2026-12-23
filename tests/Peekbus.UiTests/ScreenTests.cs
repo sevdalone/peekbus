@@ -1,7 +1,10 @@
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Connections;
 
@@ -309,5 +312,116 @@ public class ScreenTests
         Assert.False(stage.Shell.IsSample);
         await stage.Press(Key.Escape);
         Assert.True(stage.Shell.IsSample);
+    }
+
+    [AvaloniaFact]
+    public async Task A_large_namespace_opens_at_once_and_fills_in()
+    {
+        using var stage = await Stage.Welcome();
+        var bus = new SlowBus();
+        stage.Connector = _ => bus;
+        stage.Azure.Answer = _ => Task.FromResult(Shops);
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        await form.ConnectCommand.ExecuteAsync(null);
+        form.ConnectCommand.Execute(null);
+        await stage.Settle();
+        Assert.Equal("Connecting to shop-dev.servicebus.windows.net", form.Activity);
+        stage.Shoot("22-connecting");
+        bus.Checked.SetResult();
+        await stage.Until(() => stage.Shell.IsLoading && bus.Progress is not null);
+        Assert.False(stage.Shell.IsConnecting);
+        stage.Shoot("23-reading");
+        var all = await new SampleBus(TimeProvider.System).ListEntities(null, default);
+        bus.Progress!.Report(new Listing([.. all.Where(e => e.Kind != EntityKind.Subscription)], 40, 180));
+        await stage.Until(() => stage.Shell.Tree.Rows.Count > 0);
+        Assert.Equal("Reading subscriptions, 40 of 180 topics", stage.Shell.Status);
+        stage.Shoot("24-filling-in");
+        stage.Shell.Tree.Selected = stage.Shell.Tree.Rows.First(r => r.Name == "webhook-out");
+        await stage.Until(() => stage.Shell.Messages.Rows.Count > 0);
+        bus.Listed.SetResult();
+        await stage.Until(() => !stage.Shell.IsRefreshing);
+        Assert.Equal("webhook-out", stage.Shell.Messages.Title);
+        Assert.Contains(stage.Shell.Tree.Rows, r => r.Name == "orders" && r.Dead == 214);
+    }
+
+    private static IReadOnlyList<BusEntity> LongNames()
+    {
+        string[] places = ["shop.storefront.contracts.portal.account", "shop.storefront.contracts.events", "shop.storefront.server.features.checkout.payments", "shop.storefront.server.features.catalogue.pricing", "shop.storefront.server.domain.auditing"];
+        string[] events = ["accessdeniedevent", "expiredpasswordresetlinkusedevent", "ordercreatedevent", "pricechangedevent", "auditrecordcreatedevent", "userloggedinevent", "paymentcapturedevent"];
+        string[] queues = ["audit-writer", "email-sender", "payment-capture", "price-updater", "search-indexer"];
+        var topics = places.SelectMany(p => events.Select(e => $"{p}/{e}")).ToList();
+        return [
+            .. topics.Select(t => new BusEntity(EntityKind.Topic, t)),
+            .. topics.Skip(1).Select((t, i) => new BusEntity(EntityKind.Subscription, queues[i % 5], t) { ForwardsTo = queues[i % 5], DeadLetters = i == 9 ? 3 : 0 }),
+            .. queues.Select((q, i) => new BusEntity(EntityKind.Queue, q) { DeadLetters = i == 2 ? 128 : i == 0 ? 4 : 0, Active = i }),
+            new BusEntity(EntityKind.Queue, "payment-capture_error") { Active = 17 },
+        ];
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task Long_names_stay_readable(string theme)
+    {
+        using var stage = await Stage.Welcome(Theme(theme));
+        var bus = new SlowBus { Entities = LongNames() };
+        bus.Checked.SetResult();
+        bus.Listed.SetResult();
+        stage.Connector = _ => bus;
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        form.TypeNameCommand.Execute(null);
+        form.Host = "shop-dev";
+        await form.ConnectCommand.ExecuteAsync(null);
+        await stage.Until(() => stage.Shell.Messages.Title == "payment-capture");
+        var tree = stage.Shell.Tree;
+        Assert.Equal(["Most dead letters", "payment-capture", "audit-writer", "search-indexer", "Queues"], tree.Rows.Take(5).Select(r => r.Name));
+        Assert.Contains(tree.Rows, r => r is { Name: "accessdeniedevent", Context: "contracts.portal.account" });
+        stage.Shoot($"25-long-names-{theme}");
+        var second = tree.Rows.Last(r => r.Name == "payment-capture" && r.IsEntity);
+        tree.Selected = second;
+        await stage.Settle();
+        Assert.Same(second, tree.Selected);
+        tree.Selected = tree.Rows.Last(r => r.Name == "ordercreatedevent");
+        await stage.Settle();
+        var target = Assert.Single(stage.Shell.Subscriptions);
+        stage.Shoot($"26-topic-{theme}");
+        await stage.Shell.OpenTargetCommand.ExecuteAsync(target);
+        Assert.Equal(target.ForwardsTo, stage.Shell.Messages.Title);
+        Assert.Equal(target.ForwardsTo, tree.Selected!.Name);
+    }
+
+    private static async Task ClickInMenu(Stage stage, string text)
+    {
+        var button = stage.Find<Button>("ConnectionButton");
+        button.Flyout!.ShowAt(button);
+        await stage.Settle();
+        var content = (Control)((Flyout)button.Flyout).Content!;
+        var item = content.GetVisualDescendants().OfType<Button>().Single(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text));
+        ((IInvokeProvider)ControlAutomationPeer.CreatePeerForElement(item)).Invoke();
+        await stage.Settle();
+        Assert.False(button.Flyout.IsOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task Every_item_in_the_namespace_menu_works()
+    {
+        using var stage = await Stage.Welcome();
+        foreach (var name in new[] { "shop-dev", "shop-prod" })
+        {
+            if (!stage.Shell.IsConnecting) await ClickInMenu(stage, "Add a namespace");
+            var form = stage.Shell.Connect!;
+            form.UseSignInCommand.Execute(null);
+            form.TypeNameCommand.Execute(null);
+            form.Host = name;
+            await form.ConnectCommand.ExecuteAsync(null);
+            await stage.Until(() => stage.Shell.ConnectionName == name && stage.Shell.Messages.Rows.Count > 0);
+        }
+        await ClickInMenu(stage, "shop-dev");
+        await stage.Until(() => stage.Shell.ConnectionName == "shop-dev");
+        await ClickInMenu(stage, "Forget this namespace");
+        Assert.True(stage.Shell.IsAsking);
+        stage.Shell.AcceptQuestionCommand.Execute(null);
+        await stage.Until(() => stage.Shell.ConnectionName == "shop-prod");
+        Assert.Equal("shop-prod", Assert.Single(stage.Shell.Connections).Name);
     }
 }

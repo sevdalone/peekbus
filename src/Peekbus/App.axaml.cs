@@ -16,7 +16,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var account = new MicrosoftSignIn();
-            var store = new ConnectionStore(AppFolder.Default(), SecretStore.ForThisSystem(), account);
+            var store = new ConnectionStore(AppFolder.Default(), SecretStore.ForThisSystem(), ConnectionStore.Using(account));
             var shell = new ShellViewModel(store, new NamespaceFinder(account, () => new SocketsHttpHandler()), TimeProvider.System);
             var window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;

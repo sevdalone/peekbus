@@ -88,9 +88,9 @@ public static class IntentParser
 
     private static Suggestion Open(BusEntity entity, Shelf shelf) => new(
         $"Open {Display(entity)}",
-        !entity.HoldsMessages ? "topic"
+        (!entity.HoldsMessages ? "topic"
             : entity.DeadLetters > 0 ? $"{Count(entity.DeadLetters, "dead letter")}, {entity.Active:N0} active"
-            : $"{entity.Active:N0} active",
+            : $"{entity.Active:N0} active") + Place(entity),
         entity.Kind switch { EntityKind.Queue => "inbox", EntityKind.Topic => "waypoints", _ => "git-branch" },
         new Intent.Open(entity, shelf));
 
@@ -182,7 +182,8 @@ public static class IntentParser
         return null;
     }
 
-    private static string Display(BusEntity entity) => entity.Key.Replace("/", " / ");
+    private static string Display(BusEntity entity) => entity.Kind == EntityKind.Subscription ? $"{entity.ShortTopic} / {entity.Name}" : entity.ShortName;
+    private static string Place(BusEntity entity) => entity.Path.Length > 0 ? $", {entity.Path}" : "";
     private static string Unquote(string text) => text.Trim().Trim('"', '“', '”');
     private static string Count(long count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
 }

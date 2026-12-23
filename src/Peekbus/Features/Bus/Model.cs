@@ -19,6 +19,11 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
     public bool CountsByPeeking { get; init; }
 
     public string Key => Kind == EntityKind.Subscription ? $"{Topic}/{Name}" : Name;
+    public string ShortName => Name[(Name.LastIndexOf('/') + 1)..];
+    public string Path => Name.LastIndexOf('/') is > 0 and var end ? Name[..end] : "";
+    public string ShortTopic => Topic[(Topic.LastIndexOf('/') + 1)..];
+    public string ShortTarget => ForwardsTo[(ForwardsTo.LastIndexOf('/') + 1)..];
+    public bool Forwards => ForwardsTo.Length > 0;
     public string SendTarget => Kind == EntityKind.Subscription ? Topic : Name;
     public bool HoldsMessages => Kind != EntityKind.Topic;
     public long Count(Shelf shelf) => shelf == Shelf.Active ? Active : DeadLetters;

@@ -97,7 +97,12 @@ public sealed class SampleBus : IBus
         };
     }
 
-    public Task<IReadOnlyList<BusEntity>> ListEntities(CancellationToken cancel)
+    public Task Check(CancellationToken cancel) => Task.CompletedTask;
+
+    public async Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) =>
+        (await ListEntities(null, cancel)).First(e => e.Key == entity.Key && e.Kind == entity.Kind);
+
+    public Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel)
     {
         lock (_gate)
         {

@@ -21,7 +21,7 @@ internal sealed partial class StoreJson : JsonSerializerContext;
 
 public sealed record Candidate(Connection Connection, string Secret);
 
-public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, TokenCredential account)
+public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func<Candidate, IBus> connect)
 {
     private const string FileName = "connections.json";
 
@@ -58,7 +58,9 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Toke
 
     public IBus Open(Connection connection) => Open(new Candidate(connection, connection.Kind == ConnectionKind.ConnectionString ? secrets.Read(connection.Id) : ""));
 
-    public IBus Open(Candidate candidate) => candidate.Connection.Kind switch
+    public IBus Open(Candidate candidate) => connect(candidate);
+
+    public static Func<Candidate, IBus> Using(TokenCredential account) => candidate => candidate.Connection.Kind switch
     {
         ConnectionKind.Sample => new SampleBus(TimeProvider.System),
         ConnectionKind.ConnectionString => AzureBus.FromConnectionString(candidate.Secret),

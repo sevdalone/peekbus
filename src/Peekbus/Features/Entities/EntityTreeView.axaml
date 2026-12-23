@@ -11,7 +11,8 @@
         <DataTemplate x:DataType="vm:EntityRow">
           <Grid ColumnDefinitions="Auto,*,Auto" Margin="{Binding Indent}" Background="Transparent">
             <s:Icon Kind="{Binding Icon}" Size="14" Classes="muted" Margin="0,0,8,0" IsVisible="{Binding IsEntity}" />
-            <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" Classes.muted="{Binding IsHeading}" Classes.strong="{Binding IsHeading}" ToolTip.Tip="{Binding Key}" />
+            <DockPanel Grid.Column="1" ToolTip.Tip="{Binding Key}" ToolTip.ServiceEnabled="{Binding IsEntity}"><TextBlock DockPanel.Dock="Left" Text="{Binding Name}" TextTrimming="CharacterEllipsis" Classes.muted="{Binding IsHeading}" Classes.strong="{Binding IsHeading}" />
+              <TextBlock Text="{Binding Context}" Classes="muted" FontSize="12" Margin="8,0,0,0" TextTrimming="LeadingCharacterEllipsis" /></DockPanel>
             <TextBlock Grid.Column="2" Text="{Binding DeadText}" Classes="mono danger strong" Margin="8,0,0,0" />
           </Grid>
         </DataTemplate>

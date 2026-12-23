@@ -2,7 +2,11 @@ namespace Peekbus.Features.Bus;
 
 public sealed class GuardedBus(IBus inner, WriteLock writeLock) : IBus
 {
-    public Task<IReadOnlyList<BusEntity>> ListEntities(CancellationToken cancel) => inner.ListEntities(cancel);
+    public Task Check(CancellationToken cancel) => inner.Check(cancel);
+
+    public Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel) => inner.ListEntities(progress, cancel);
+
+    public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => inner.Recount(entity, cancel);
 
     public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) =>
         inner.Peek(entity, shelf, fromSequence, count, cancel);

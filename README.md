@@ -1,3 +1,5 @@
+<img src="src/Peekbus/Assets/Icon/peekbus.png" width="96" alt="">
+
 # Peekbus
 
 A fast, native Azure Service Bus desktop app for Windows, macOS and Linux.
@@ -12,8 +14,11 @@ Needs the .NET SDK version in `global.json`.
 
 ```sh
 dotnet run --project src/Peekbus
-dotnet publish src/Peekbus -c Release -r osx-arm64
+dotnet publish src/Peekbus -c Release -r osx-arm64 -o artifacts/osx-arm64
+scripts/bundle-macos.sh
 ```
+
+The last command makes `artifacts/Peekbus.app` on a Mac.
 
 Tests: `dotnet run --project tests/Peekbus.UnitTests`, the same for `Peekbus.UiTests`, and `Peekbus.IntegrationTests`, which needs Docker. `scripts/screens.sh` renders every screen to `artifacts/screens`.
 
