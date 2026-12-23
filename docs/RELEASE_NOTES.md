@@ -4,7 +4,20 @@
 
 - Connect to RabbitMQ and browse its queues, exchanges and bindings with live counts, in the list and on the flow map.
 - Read and search RabbitMQ messages, with the reason and origin of dead letters. Peekbus asks first, because RabbitMQ marks what it reads as redelivered.
-- Older RabbitMQ servers can drop quorum queue messages that are read too often. Peekbus warns you and needs an unlock before each read there.
+- Older RabbitMQ servers can drop quorum queue messages that are read too often. Peekbus warns you and needs an unlock before each read there, also when it can’t tell whether the server has a limit.
+
+Security
+
+- Peekbus no longer starts a program called `secret-tool` or `az` that happens to be in the folder it was started from. On Linux, a prepared project folder could use this to run code and receive a stored secret when an AI app started Peekbus there. 0.1.0 has this problem.
+- Passwords and keys for a server on this computer never go through a proxy.
+- A connection string that turns encryption off is refused, unless it is for the emulator.
+- Turning off AI access, or a cloud model’s permission, also stops answers already on their way, in every open window.
+- Very large or broken answers from a RabbitMQ server or an AI model are stopped and explained.
+
+Fixes
+
+- Searching a large namespace keeps at most 64 unused readers open, so it no longer runs into the server’s limit.
+- Switching between namespaces and panels no longer leaves memory behind.
 
 ## 0.1.0 (2026-12-24)
 

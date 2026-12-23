@@ -12,6 +12,7 @@ namespace Peekbus.Features.Flow;
 
 public sealed class FlowMapCanvas : Control
 {
+    private static readonly Cursor Hand = new(StandardCursorType.Hand);
     public static readonly StyledProperty<FlowPlan> PlanProperty = AvaloniaProperty.Register<FlowMapCanvas, FlowPlan>(nameof(Plan), FlowPlan.Empty);
     public static readonly StyledProperty<FlowNode?> SelectedProperty = AvaloniaProperty.Register<FlowMapCanvas, FlowNode?>(nameof(Selected), defaultBindingMode: Avalonia.Data.BindingMode.TwoWay);
     public static readonly StyledProperty<IReadOnlyDictionary<string, Shelf>?> TracedProperty = AvaloniaProperty.Register<FlowMapCanvas, IReadOnlyDictionary<string, Shelf>?>(nameof(Traced));
@@ -250,7 +251,7 @@ public sealed class FlowMapCanvas : Control
         var node = At(e.GetPosition(this));
         if (node == _hovered) return;
         _hovered = node;
-        Cursor = node is null ? Cursor.Default : new Cursor(StandardCursorType.Hand);
+        Cursor = node is null ? Cursor.Default : Hand;
         ToolTip.SetTip(this, node is null ? null : node.Entity?.Key ?? node.Label);
         InvalidateVisual();
     }

@@ -58,8 +58,9 @@ internal sealed partial class MacKeychain : ISecretStore
         if (status == NotFound) return;
         Check(status);
         SecKeychainItemFreeContent(0, data);
-        Check(SecKeychainItemDelete(item));
+        var deleted = SecKeychainItemDelete(item);
         CFRelease(item);
+        Check(deleted);
     }
 
     private static void CryptographicZero(byte[] value) => System.Security.Cryptography.CryptographicOperations.ZeroMemory(value);

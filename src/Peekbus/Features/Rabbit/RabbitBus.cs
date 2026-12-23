@@ -19,17 +19,24 @@ public sealed class RabbitBus : IBus
     public const int MostAtOnce = 1_000;
     public const int BodyLimit = 32 * 1024;
     private const int PageSize = 500;
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+    private const int MostPages = 200;
+    private const int MostKept = 16;
+    private const long LargestAnswer = 128L * 1024 * 1024;
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
     private readonly HttpClient _client;
     private readonly string _virtualHost;
-    private readonly ConcurrentDictionary<string, IReadOnlyList<BusMessage>> _read = new();
+    private readonly ConcurrentDictionary<string, (long Turn, IReadOnlyList<BusMessage> Messages)> _read = new();
+    private long _turn;
     private Version? _version;
 
     public RabbitBus(RabbitAddress address, string password, HttpMessageHandler? handler = null)
     {
         _virtualHost = Uri.EscapeDataString(address.VirtualHost);
-        _client = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { BaseAddress = address.Management, Timeout = Patience };
+        _client = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All, UseProxy = !address.Management.IsLoopback, MaxConnectionsPerServer = 8 })
+        {
+            BaseAddress = address.Management, Timeout = Patience, MaxResponseContentBufferSize = LargestAnswer,
+        };
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{address.User}:{password}")));
     }
 
@@ -46,7 +53,9 @@ public sealed class RabbitBus : IBus
         }
     }
 
-    public async Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel)
+    public Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel) => Task.Run(() => List(cancel), cancel);
+
+    private async Task<IReadOnlyList<BusEntity>> List(CancellationToken cancel)
     {
         var version = ReadVersion(cancel);
         var queues = Pages($"api/queues/{_virtualHost}?disable_stats=true&enable_queue_totals=true", RabbitJson.Default.RabbitPageRabbitQueue, cancel);
@@ -69,11 +78,18 @@ public sealed class RabbitBus : IBus
     {
         if (entity.OnlyShelf != shelf) return [];
         if (entity.ReadCost == ReadCost.Unreadable) throw new RabbitException("RabbitMQ doesn’t let Peekbus read streams.");
-        if (fromSequence <= 1) _read[entity.Name] = await Read(entity.Name, cancel);
-        if (!_read.TryGetValue(entity.Name, out var read)) return [];
+        if (fromSequence <= 1) Keep(entity.Name, await Read(entity.Name, cancel));
+        if (!_read.TryGetValue(entity.Name, out var kept)) return [];
+        var read = kept.Messages;
         List<BusMessage> page = [.. read.Where(m => m.Sequence >= fromSequence).Take(count)];
         if (page.Count == 0 || page[^1].Sequence == read.Count) _read.TryRemove(entity.Name, out _);
         return page;
+    }
+
+    private void Keep(string queue, IReadOnlyList<BusMessage> messages)
+    {
+        _read[queue] = (Interlocked.Increment(ref _turn), messages);
+        while (_read.Count > MostKept) _read.TryRemove(_read.MinBy(r => r.Value.Turn).Key, out _);
     }
 
     public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) => Task.FromResult<IReadOnlyList<BusMessage>?>(null);
@@ -110,8 +126,9 @@ public sealed class RabbitBus : IBus
     private async Task<List<T>> Pages<T>(string path, JsonTypeInfo<RabbitPage<T>> type, CancellationToken cancel)
     {
         var first = await Get($"{path}&page=1&page_size={PageSize}", type, cancel);
+        if (first.PageCount > MostPages) throw new RabbitException($"This virtual host has more than {MostPages * PageSize:N0} queues or exchanges, which is more than Peekbus can list.");
         var rest = await Task.WhenAll(Enumerable.Range(2, Math.Max(0, first.PageCount - 1)).Select(page => Get($"{path}&page={page}&page_size={PageSize}", type, cancel)));
-        return [.. first.Items, .. rest.SelectMany(p => p.Items)];
+        return [.. rest.Prepend(first).SelectMany(p => p.Items ?? throw NotRabbit())];
     }
 
     private async Task<T> Get<T>(string path, JsonTypeInfo<T> type, CancellationToken cancel)
@@ -124,15 +141,18 @@ public sealed class RabbitBus : IBus
     {
         try
         {
-            using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
+            using var response = await _client.SendAsync(request, cancel);
             if (!response.IsSuccessStatusCode) throw await Refused(response, cancel);
             return await response.Content.ReadFromJsonAsync(type, cancel) ?? throw NotRabbit();
         }
         catch (HttpRequestException failure)
         {
-            throw new RabbitException(failure.HttpRequestError == HttpRequestError.SecureConnectionError
-                ? "The server’s certificate isn’t trusted on this computer, so Peekbus didn’t connect."
-                : "Can’t reach this RabbitMQ server. Check the address, your network and VPN, and that its management plugin is on.");
+            throw new RabbitException(failure.HttpRequestError switch
+            {
+                HttpRequestError.SecureConnectionError => "The server’s certificate isn’t trusted on this computer, so Peekbus didn’t connect.",
+                HttpRequestError.ConfigurationLimitExceeded => "RabbitMQ’s answer was larger than Peekbus accepts, so it stopped reading.",
+                _ => "Can’t reach this RabbitMQ server. Check the address, your network and VPN, and that its management plugin is on.",
+            });
         }
         catch (JsonException)
         {

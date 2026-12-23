@@ -41,7 +41,7 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
 
     public Candidate FromConnectionString(string connectionString)
     {
-        var parsed = ServiceBusConnectionStringProperties.Parse(connectionString);
+        var parsed = ServiceBusConnectionStringProperties.Parse(AzureBus.RefuseInClear(connectionString));
         var host = parsed.FullyQualifiedNamespace;
         return new Candidate(new Connection(IdFor(host, ConnectionKind.ConnectionString), host.Split('.')[0], ConnectionKind.ConnectionString, host), connectionString);
     }

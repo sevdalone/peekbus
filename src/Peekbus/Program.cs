@@ -13,6 +13,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        Environment.CurrentDirectory = AppContext.BaseDirectory;
         FindCommandLineTools();
         if (args.FirstOrDefault() is McpHost.Word or McpHost.EarlierSwitch)
         {

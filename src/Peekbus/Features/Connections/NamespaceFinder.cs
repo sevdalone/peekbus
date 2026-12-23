@@ -97,7 +97,7 @@ public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHan
             if (!response.IsSuccessStatusCode) throw new RequestFailedException((int)response.StatusCode, "Azure didn’t return a list of tenants.");
             var page = await response.Content.ReadFromJsonAsync(GraphJson.Default.TenantPage, cancel);
             found.AddRange((page?.Value ?? []).Select(t => account with { Tenant = t.TenantId, TenantName = NameOf(t) }));
-            next = page?.NextLink is { Length: > 0 } link && new Uri(link).Host == ManagementHost ? link : null;
+            next = page?.NextLink is { Length: > 0 } link && new Uri(link) is { Scheme: "https", Host: ManagementHost } ? link : null;
         }
         return found;
     }

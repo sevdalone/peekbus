@@ -24,6 +24,7 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
     public bool CountsByPeeking { get; init; }
     public Broker Broker { get; init; }
     public ReadCost ReadCost { get; init; }
+    public const long UnknownDeliveryLimit = -1;
     public long DeliveryLimit { get; init; }
     public string QueueType { get; init; } = "";
     public string Route { get; init; } = "";

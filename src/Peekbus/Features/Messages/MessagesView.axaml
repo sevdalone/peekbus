@@ -69,7 +69,7 @@
               <DockPanel Grid.Column="4" Margin="0,0,10,0">
                 <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource GoodSoft}" IsVisible="{Binding IsEdited}"><TextBlock Text="Edited" Classes="good" FontSize="12" /></Border>
                 <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource Hover}" IsVisible="{Binding IsScheduled}" ToolTip.Tip="Service Bus delivers this at the time shown"><TextBlock Text="Scheduled" FontSize="12" /></Border>
-                <Panel><TextBlock Text="{Binding Error}" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Id}" Classes="mono muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Error.Length}" /></Panel>
+                <Panel><TextBlock Text="{Binding ShownError}" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Id}" Classes="mono muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Error.Length}" /></Panel>
               </DockPanel>
               <TextBlock Grid.Column="5" Text="{Binding Tries}" Classes="mono wide" Width="50" TextAlignment="Right" />
               <TextBlock Grid.Column="6" Text="{Binding Size}" Classes="mono muted wide" Width="56" TextAlignment="Right" Margin="0,0,16,0" />

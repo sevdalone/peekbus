@@ -58,8 +58,14 @@ internal sealed class FakeAi : IAiModels, IChatModel
     public Dictionary<AiProvider, AiService> Services { get; } = [];
     public string Refusal { get; set; } = "";
     public TaskCompletionSource? Hold { get; set; }
+    public TaskCompletionSource? HoldFind { get; set; }
+    public Exception? Breaks { get; set; }
     public List<IReadOnlyList<Turn>> Sent { get; } = [];
-    public Task<IReadOnlyList<AiModel>> Find(CancellationToken cancel) => Task.FromResult<IReadOnlyList<AiModel>>([.. Models, .. Services.Values.Select(Offer)]);
+    public async Task<IReadOnlyList<AiModel>> Find(CancellationToken cancel)
+    {
+        if (HoldFind is { } hold) await hold.Task;
+        return [.. Models, .. Services.Values.Select(Offer)];
+    }
     public IChatModel Connect(AiModel model) => this;
     public AiService? Saved(AiProvider provider) => Services.GetValueOrDefault(provider);
     public void Forget(AiProvider provider) => Services.Remove(provider);
@@ -82,6 +88,7 @@ internal sealed class FakeAi : IAiModels, IChatModel
     public async Task<Turn.Replied> Reply(string instructions, IReadOnlyList<Turn> turns, IReadOnlyList<BusTool> tools, Action<string> onText, CancellationToken cancel)
     {
         lock (Sent) Sent.Add(turns);
+        if (Breaks is { } broken) throw broken;
         if (Hold is { } hold) await hold.Task.WaitAsync(cancel);
         if (turns[^1] is Turn.LookedUp)
             return new Turn.Replied("""

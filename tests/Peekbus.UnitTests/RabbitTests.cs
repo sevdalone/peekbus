@@ -32,7 +32,7 @@ public class RabbitTests
         Assert.Equal("failed", Queue(entities, "billing").DeadLettersTo);
     }
 
-    [Theory, InlineData("4.4.2", ReadCost.MarksRedelivered), InlineData("4.3.0", ReadCost.MarksRedelivered), InlineData("4.2.9", ReadCost.UsesDelivery), InlineData("3.13.7", ReadCost.MarksRedelivered)]
+    [Theory, InlineData("4.4.2", ReadCost.MarksRedelivered), InlineData("4.3.0", ReadCost.MarksRedelivered), InlineData("4.2.9", ReadCost.UsesDelivery), InlineData("3.13.7", ReadCost.UsesDelivery)]
     public async Task Reading_a_quorum_queue_is_guarded_where_it_costs_a_delivery(string version, ReadCost cost)
     {
         var entities = await List(new FakeRabbit(version));

@@ -66,7 +66,7 @@ public sealed class MicrosoftSignIn(AppFolder folder) : IAzureAccounts
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(CommandLineWait);
-        var start = OperatingSystem.IsWindows() ? new ProcessStartInfo("cmd.exe", $"/d /c {CommandLine} {ListAccounts}") : new ProcessStartInfo(CommandLine, ListAccounts);
+        var start = OperatingSystem.IsWindows() ? new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /c {CommandLine} {ListAccounts}") : new ProcessStartInfo(CommandLine, ListAccounts);
         (start.RedirectStandardOutput, start.RedirectStandardError, start.UseShellExecute, start.CreateNoWindow) = (true, true, false, true);
         try
         {

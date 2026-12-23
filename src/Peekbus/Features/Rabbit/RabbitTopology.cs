@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Peekbus.Features.Bus;
@@ -11,19 +12,21 @@ internal static class RabbitTopology
     private const long DefaultDeliveryLimit = 20;
     private static readonly Version DeliveryLimitByDefault = new(4, 0);
     private static readonly Version ReadingIsFree = new(4, 3);
-    private static readonly TimeSpan PatternPatience = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan PatternPatience = TimeSpan.FromMilliseconds(20);
+    private static readonly TimeSpan AllPatternsPatience = TimeSpan.FromMilliseconds(500);
 
     public static IReadOnlyList<BusEntity> Build(IReadOnlyList<RabbitQueue> queues, IReadOnlyList<RabbitExchange> exchanges, IReadOnlyList<RabbitBinding> bindings, IReadOnlyList<RabbitPolicy> policies, Version version)
     {
         var ordered = policies.OrderByDescending(p => p.Priority).Select(p => (Policy: p, Pattern: Compile(p.Pattern))).Where(p => p.Pattern is not null).ToList();
         var named = bindings.Where(b => b.Source.Length > 0).ToList();
-        var types = exchanges.ToDictionary(e => e.Name, e => e.Type);
+        var types = exchanges.DistinctBy(e => e.Name).ToDictionary(e => e.Name, e => e.Type);
+        var started = Stopwatch.GetTimestamp();
         var dead = new HashSet<string>();
         var facts = new List<(RabbitQueue Queue, string Type, string DeadTo, Dictionary<string, JsonElement>? Policy)>();
         foreach (var queue in queues)
         {
             var type = queue.Type ?? Text(queue.Arguments, "x-queue-type") ?? "classic";
-            var policy = ordered.FirstOrDefault(p => Covers(p.Policy.ApplyTo, type) && Matches(p.Pattern!, queue.Name)).Policy?.Definition;
+            var policy = ordered.FirstOrDefault(p => Stopwatch.GetElapsedTime(started) < AllPatternsPatience && Covers(p.Policy.ApplyTo, type) && Matches(p.Pattern!, queue.Name)).Policy?.Definition;
             var exchange = Text(queue.Arguments, "x-dead-letter-exchange") ?? Text(policy, "dead-letter-exchange");
             var key = Text(queue.Arguments, "x-dead-letter-routing-key") ?? Text(policy, "dead-letter-routing-key");
             foreach (var place in exchange switch
@@ -45,8 +48,8 @@ internal static class RabbitTopology
                 QueueType = type,
                 DeadLettersTo = deadTo,
                 IsDeadLetterQueue = dead.Contains(queue.Name) || queue.Name.EndsWith(MassTransitErrors, StringComparison.OrdinalIgnoreCase),
-                DeliveryLimit = type == "quorum" ? limit : 0,
-                ReadCost = type == "stream" ? ReadCost.Unreadable : type == "quorum" && version < ReadingIsFree && limit > 0 ? ReadCost.UsesDelivery : ReadCost.MarksRedelivered,
+                DeliveryLimit = type == "quorum" ? limit ?? 0 : 0,
+                ReadCost = type == "stream" ? ReadCost.Unreadable : type == "quorum" && version < ReadingIsFree && limit is not null ? ReadCost.UsesDelivery : ReadCost.MarksRedelivered,
             }, queue.MessagesReady ?? 0));
         }
         var sources = named.Select(b => b.Source).ToHashSet();
@@ -69,10 +72,15 @@ internal static class RabbitTopology
         _ => binding.RoutingKey.Length > 0 ? binding.RoutingKey : "no routing key",
     };
 
-    private static long Limit(RabbitQueue queue, Dictionary<string, JsonElement>? policy, Version version)
+    private static long? Limit(RabbitQueue queue, Dictionary<string, JsonElement>? policy, Version version)
     {
-        long[] set = [.. new[] { Number(queue.Arguments, "x-delivery-limit"), Number(policy, "delivery-limit") }.OfType<long>()];
-        return set.Length == 0 ? version >= DeliveryLimitByDefault || version.Major == 0 ? DefaultDeliveryLimit : 0 : set.Where(l => l >= 0).DefaultIfEmpty(0).Min();
+        if (queue.DeliveryLimit.ValueKind == JsonValueKind.Number && queue.DeliveryLimit.TryGetInt64(out var reported)) return reported >= 0 ? reported : null;
+        var effective = queue.EffectivePolicyDefinition;
+        var inForce = effective.ValueKind == JsonValueKind.Object && effective.TryGetProperty("delivery-limit", out var number) && number.ValueKind == JsonValueKind.Number && number.TryGetInt64(out var limit) ? limit : (long?)null;
+        long[] set = [.. new[] { Number(queue.Arguments, "x-delivery-limit"), Number(policy, "delivery-limit"), inForce }.OfType<long>()];
+        if (set.Any(l => l >= 0)) return set.Where(l => l >= 0).Min();
+        if (set.Length == 0 && (version >= DeliveryLimitByDefault || version.Major == 0)) return DefaultDeliveryLimit;
+        return effective.ValueKind == JsonValueKind.Object ? null : BusEntity.UnknownDeliveryLimit;
     }
 
     private static bool Covers(string? applyTo, string type) => applyTo is null or "all" or "queues" || applyTo == $"{type}_queues" || applyTo == "streams" && type == "stream";

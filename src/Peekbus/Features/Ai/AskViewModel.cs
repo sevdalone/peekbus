@@ -82,6 +82,7 @@ public sealed partial class AskViewModel : ObservableObject
     private CancellationTokenSource _asking = new();
     private Task? _looking;
     private AiModel? _answering;
+    private bool _isAbandoned;
 
     public AskViewModel(Connection connection, IBus bus, IReadOnlyList<BusEntity> entities, IAiModels models, AiSettings settings, TimeProvider clock,
         Func<BusEntity?> current, Action<string> open, Action showAiApps, Action close)
@@ -185,7 +186,7 @@ public sealed partial class AskViewModel : ObservableObject
     {
         Question = question;
         await (_looking ?? Look());
-        if (AskCommand.CanExecute(null)) await AskCommand.ExecuteAsync(null);
+        if (!_isAbandoned && AskCommand.CanExecute(null)) await AskCommand.ExecuteAsync(null);
     }
 
     private bool MayAsk() => CanAsk && !IsWorking && !string.IsNullOrWhiteSpace(Question);
@@ -215,7 +216,7 @@ public sealed partial class AskViewModel : ObservableObject
         {
             exchange.Problem = failure.Message;
         }
-        catch (Exception failure) when (failure is HttpRequestException or IOException or JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception failure) when (failure is not OutOfMemoryException)
         {
             exchange.Problem = $"{model.Name} stopped answering. Ask again, or choose another model.";
         }
@@ -230,6 +231,7 @@ public sealed partial class AskViewModel : ObservableObject
         var chat = await Task.Run(() => _models.Connect(model), cancel);
         for (var round = 0; round < MostRounds; round++)
         {
+            if (!_settings.MaySend(_connection.Id, model)) throw new AiException($"{model.Name} may no longer read {_connection.Name}.");
             exchange.Status = round > 0 ? "Thinking about what it found" : model.IsLocal ? $"Thinking. {model.Name} may need a moment to load." : "Thinking";
             var isStreaming = true;
             var text = new Progress<string>(piece =>
@@ -276,6 +278,12 @@ public sealed partial class AskViewModel : ObservableObject
 
     [RelayCommand]
     public void Stop() => _asking.Cancel();
+
+    public void Abandon()
+    {
+        _isAbandoned = true;
+        Stop();
+    }
 
     [RelayCommand]
     private Task AskExample(string example) => AskNow(example);

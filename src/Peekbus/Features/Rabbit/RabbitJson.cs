@@ -7,7 +7,7 @@ internal sealed record RabbitOverview(string? RabbitmqVersion);
 
 internal sealed record RabbitPage<T>(List<T> Items, int PageCount);
 
-internal sealed record RabbitQueue(string Name, string? Type, long? MessagesReady, Dictionary<string, JsonElement>? Arguments);
+internal sealed record RabbitQueue(string Name, string? Type, long? MessagesReady, Dictionary<string, JsonElement>? Arguments, JsonElement DeliveryLimit = default, JsonElement EffectivePolicyDefinition = default);
 
 internal sealed record RabbitExchange(string Name, string Type, bool Internal);
 
@@ -19,7 +19,7 @@ internal sealed record RabbitGet(int Count, string Ackmode, string Encoding, int
 
 internal sealed record RabbitMessage(long PayloadBytes, bool Redelivered, string Exchange, string RoutingKey, string Payload, string PayloadEncoding, JsonElement Properties);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, MaxDepth = 512)]
 [JsonSerializable(typeof(RabbitOverview))]
 [JsonSerializable(typeof(RabbitPage<RabbitQueue>))]
 [JsonSerializable(typeof(RabbitPage<RabbitExchange>))]

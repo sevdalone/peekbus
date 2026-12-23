@@ -13,6 +13,10 @@ internal sealed class FakeRabbit(string version = "4.4.2") : HttpMessageHandler
     public string Password { get; set; } = "right";
     public string MovesTo { get; set; } = "";
     public string? Raw { get; set; }
+    public string Policies { get; set; } = "[]";
+    public int PageCount { get; set; } = 1;
+    private int _requests;
+    public int Requests => _requests;
 
     public JsonArray Queues { get; } =
     [
@@ -46,6 +50,7 @@ internal sealed class FakeRabbit(string version = "4.4.2") : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
     {
+        Interlocked.Increment(ref _requests);
         if (MovesTo.Length > 0) return new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new Uri(MovesTo) } };
         if (Raw is not null) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Raw) };
         if (Encoding.UTF8.GetString(Convert.FromBase64String(request.Headers.Authorization!.Parameter!)) != $"shop:{Password}") return Answer("""{"error":"not_authorized","reason":"Not_Authorized"}""", HttpStatusCode.Unauthorized);
@@ -54,7 +59,7 @@ internal sealed class FakeRabbit(string version = "4.4.2") : HttpMessageHandler
         if (path == "/api/exchanges/%2F") return Page(Exchanges);
         if (path == "/api/queues/%2F") return Page(Queues);
         if (path == "/api/bindings/%2F") return Answer(Bindings.ToJsonString());
-        if (path == "/api/policies/%2F") return Answer("[]");
+        if (path == "/api/policies/%2F") return Answer(Policies);
         if (request.Method == HttpMethod.Post && path.EndsWith("/get", StringComparison.Ordinal))
         {
             var name = Uri.UnescapeDataString(path.Split('/')[^2]);
@@ -83,6 +88,6 @@ internal sealed class FakeRabbit(string version = "4.4.2") : HttpMessageHandler
         };
     }
 
-    private static HttpResponseMessage Page(JsonArray items) => Answer($$"""{"items":{{items.ToJsonString()}},"page":1,"page_count":1}""");
+    private HttpResponseMessage Page(JsonArray items) => Answer($$"""{"items":{{items.ToJsonString()}},"page":1,"page_count":{{PageCount}}}""");
     private static HttpResponseMessage Answer(string json, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 }

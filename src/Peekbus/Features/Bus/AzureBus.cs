@@ -20,9 +20,12 @@ public sealed class AzureBus : IBus
     private static readonly TimeSpan ReceiveWait = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SessionWait = TimeSpan.FromSeconds(10);
 
+    private const int MostReaders = 64;
+    private const string EmulatorKey = "SAS_KEY_VALUE";
+
     private readonly ServiceBusClient _client;
     private readonly ServiceBusAdministrationClient _admin;
-    private readonly ConcurrentDictionary<string, ServiceBusReceiver> _peekers = new();
+    private readonly Readers _peekers = new(MostReaders);
     private readonly ConcurrentDictionary<string, BackwardReader> _backwardReaders = new();
     private readonly ConcurrentDictionary<string, List<SubscriptionProperties>> _settings = new();
 
@@ -37,7 +40,15 @@ public sealed class AzureBus : IBus
     }
 
     public static AzureBus FromConnectionString(string connectionString) =>
-        FromConnectionString(connectionString, EmulatorAdministration(connectionString));
+        FromConnectionString(RefuseInClear(connectionString), EmulatorAdministration(connectionString));
+
+    public static string RefuseInClear(string connectionString)
+    {
+        if (!IsEmulator(connectionString)) return connectionString;
+        var parsed = ServiceBusConnectionStringProperties.Parse(connectionString);
+        if (parsed.Endpoint.IsLoopback || parsed.SharedAccessKey == EmulatorKey) return connectionString;
+        throw new FormatException("This connection string turns encryption off, which is only for the emulator on this computer. Remove UseDevelopmentEmulator=true to connect safely.");
+    }
 
     public static AzureBus FromConnectionString(string connectionString, string administrationConnectionString) =>
         new(new ServiceBusClient(connectionString), new ServiceBusAdministrationClient(administrationConnectionString, Administration()), IsEmulator(connectionString));
@@ -219,9 +230,11 @@ public sealed class AzureBus : IBus
         return items;
     }
 
-    public async Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel)
+    public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) =>
+        _peekers.Use($"{shelf}:{entity.Key}", () => Receiver(entity, shelf, ServiceBusReceiveMode.PeekLock), receiver => Peek(receiver, fromSequence, count, cancel));
+
+    private async Task<IReadOnlyList<BusMessage>> Peek(ServiceBusReceiver receiver, long fromSequence, int count, CancellationToken cancel)
     {
-        var receiver = _peekers.GetOrAdd($"{shelf}:{entity.Key}", _ => Receiver(entity, shelf, ServiceBusReceiveMode.PeekLock));
         var messages = new List<BusMessage>(count);
         while (messages.Count < count)
         {
@@ -245,7 +258,7 @@ public sealed class AzureBus : IBus
 
     public async Task Warm(BusEntity entity, Shelf shelf)
     {
-        if (!entity.HoldsMessages || _peekers.ContainsKey($"{shelf}:{entity.Key}")) return;
+        if (!entity.HoldsMessages || _peekers.Has($"{shelf}:{entity.Key}")) return;
         try
         {
             await Peek(entity, shelf, 0, 1, CancellationToken.None);
@@ -635,7 +648,7 @@ public sealed class AzureBus : IBus
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var peeker in _peekers.Values) await peeker.DisposeAsync();
+        await _peekers.DisposeAsync();
         await _client.DisposeAsync();
     }
 }

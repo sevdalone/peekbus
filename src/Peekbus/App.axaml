@@ -7,7 +7,7 @@
           <SolidColorBrush x:Key="Ink" Color="#18222D" /><SolidColorBrush x:Key="InkMuted" Color="#566473" />
           <SolidColorBrush x:Key="Surface" Color="#FFFFFF" /><SolidColorBrush x:Key="SurfaceSide" Color="#F1F4F7" /><SolidColorBrush x:Key="SurfaceBar" Color="#E6EBF0" /><SolidColorBrush x:Key="SurfacePanel" Color="#FAFBFC" />
           <SolidColorBrush x:Key="Line" Color="#D5DDE4" /><SolidColorBrush x:Key="LineSoft" Color="#EDF1F4" /><SolidColorBrush x:Key="Edge" Color="#B7C4D0" /><SolidColorBrush x:Key="EdgeStrong" Color="#7F8E9C" />
-          <SolidColorBrush x:Key="Accent" Color="#0C5A9E" /><SolidColorBrush x:Key="AccentHover" Color="#0A4C86" /><SolidColorBrush x:Key="OnAccent" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Accent" Color="#0C5A9E" /><BoxShadows x:Key="FocusRing">inset 0 0 0 2 #0C5A9E</BoxShadows><SolidColorBrush x:Key="AccentHover" Color="#0A4C86" /><SolidColorBrush x:Key="OnAccent" Color="#FFFFFF" />
           <SolidColorBrush x:Key="Chosen" Color="#DCEBF8" /><SolidColorBrush x:Key="Checked" Color="#EEF5FB" /><SolidColorBrush x:Key="Hover" Color="#E5EBF1" /><SolidColorBrush x:Key="RowHover" Color="#F5F8FA" />
           <SolidColorBrush x:Key="Danger" Color="#B3203F" /><SolidColorBrush x:Key="DangerFill" Color="#B3203F" /><SolidColorBrush x:Key="OnDanger" Color="#FFFFFF" /><SolidColorBrush x:Key="DangerSoft" Color="#FBE9ED" />
           <SolidColorBrush x:Key="Caution" Color="#7A4A00" /><SolidColorBrush x:Key="CautionSoft" Color="#FFF3DC" /><SolidColorBrush x:Key="Good" Color="#1E6B3C" /><SolidColorBrush x:Key="GoodSoft" Color="#DFF3E6" />
@@ -18,7 +18,7 @@
           <SolidColorBrush x:Key="Ink" Color="#E4EAF0" /><SolidColorBrush x:Key="InkMuted" Color="#9BABBA" />
           <SolidColorBrush x:Key="Surface" Color="#17202A" /><SolidColorBrush x:Key="SurfaceSide" Color="#1C2732" /><SolidColorBrush x:Key="SurfaceBar" Color="#22303D" /><SolidColorBrush x:Key="SurfacePanel" Color="#1A2530" />
           <SolidColorBrush x:Key="Line" Color="#30404F" /><SolidColorBrush x:Key="LineSoft" Color="#22303C" /><SolidColorBrush x:Key="Edge" Color="#46596B" /><SolidColorBrush x:Key="EdgeStrong" Color="#7D91A4" />
-          <SolidColorBrush x:Key="Accent" Color="#7DBBF2" /><SolidColorBrush x:Key="AccentHover" Color="#9CCCF7" /><SolidColorBrush x:Key="OnAccent" Color="#0E1A26" />
+          <SolidColorBrush x:Key="Accent" Color="#7DBBF2" /><BoxShadows x:Key="FocusRing">inset 0 0 0 2 #7DBBF2</BoxShadows><SolidColorBrush x:Key="AccentHover" Color="#9CCCF7" /><SolidColorBrush x:Key="OnAccent" Color="#0E1A26" />
           <SolidColorBrush x:Key="Chosen" Color="#274564" /><SolidColorBrush x:Key="Checked" Color="#1E3347" /><SolidColorBrush x:Key="Hover" Color="#293948" /><SolidColorBrush x:Key="RowHover" Color="#1D2935" />
           <SolidColorBrush x:Key="Danger" Color="#FF9AAA" /><SolidColorBrush x:Key="DangerFill" Color="#FF9AAA" /><SolidColorBrush x:Key="OnDanger" Color="#2B0B13" /><SolidColorBrush x:Key="DangerSoft" Color="#462430" />
           <SolidColorBrush x:Key="Caution" Color="#F5CB82" /><SolidColorBrush x:Key="CautionSoft" Color="#3D321E" /><SolidColorBrush x:Key="Good" Color="#8CD9A8" /><SolidColorBrush x:Key="GoodSoft" Color="#1F3F30" />

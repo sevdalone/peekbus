@@ -30,7 +30,7 @@ Queues, exchanges and bindings appear on the left and in the flow map, with live
 
 **Reading is not free in RabbitMQ.** It has no way to only look, so it delivers the messages to Peekbus and Peekbus puts them back in the same place. Your apps then see them marked as redelivered. Peekbus therefore reads nothing until you choose **Read messages**, and asks again before it searches or traces across queues.
 
-- **Quorum queues before RabbitMQ 4.3** count every read as a failed delivery. After too many, 20 by default since version 4.0, RabbitMQ deletes the message or moves it to the dead letters. Reading them needs the unlock and a confirmation every time, and searches skip them.
+- **Quorum queues before RabbitMQ 4.3** count every read as a failed delivery. After too many, 20 by default since version 4.0, RabbitMQ deletes the message or moves it to the dead letters. Reading them needs the unlock and a confirmation every time, and searches skip them. On versions before 4.0 the server doesn’t report its limit, so Peekbus treats those queues the same way.
 - **Streams** can’t be read this way. Peekbus shows them without messages or counts.
 - RabbitMQ hands out only the first 1,000 messages of a queue, oldest first. Bodies over 32 KB are cut, and the message says so.
 - RabbitMQ doesn’t record when a message arrived. The time shown is the one the sender set, or when the message was dead-lettered. It can be empty.

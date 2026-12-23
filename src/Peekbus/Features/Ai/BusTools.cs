@@ -89,6 +89,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
                 "read_message" => await Read(asked, cancel),
                 _ => throw new ToolProblem($"There is no tool called {tool}."),
             };
+            if (tool != "list_namespaces") SessionFor(asked);
             return new ToolAnswer(Write(answer));
         }
         catch (ToolProblem problem)

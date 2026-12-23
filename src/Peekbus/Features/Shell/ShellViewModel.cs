@@ -259,29 +259,8 @@ public sealed partial class ShellViewModel : ObservableObject
     private async Task Enter(Connection connection)
     {
         var entry = ++_entries;
-        LeaveForm();
-        Everywhere?.Close();
-        Flow?.Close();
-        _conversation?.Stop();
-        _conversation = Ask = null;
-        Compose = null;
-        _drafts.Clear();
+        Leave();
         _runs = new ScheduledRuns(_store, connection, _clock);
-        Question = null;
-        _reading.Cancel();
-        _reading = new CancellationTokenSource();
-        _refresh = null;
-        _countsRead = default;
-        IsRefreshing = false;
-        Loading = null;
-        if (_bus is { } previous) _ = previous.DisposeAsync().AsTask();
-        _bus = null;
-        _writeLock.Close();
-        ShowLock();
-        Plan = null;
-        Problem = "";
-        Messages.Attach(null);
-        Tree.Clear();
         Connection = connection;
         ShowEntities(_store.CachedEntities(connection));
         try
@@ -306,6 +285,32 @@ public sealed partial class ShellViewModel : ObservableObject
         await OpenWorst(entry);
     }
 
+    private void Leave()
+    {
+        LeaveForm();
+        Everywhere?.Close();
+        Flow?.Close();
+        _conversation?.Abandon();
+        _conversation = Ask = null;
+        Compose = null;
+        _drafts.Clear();
+        Question = null;
+        _reading.Cancel();
+        _reading = new CancellationTokenSource();
+        _refresh = null;
+        _countsRead = default;
+        IsRefreshing = false;
+        Loading = null;
+        if (_bus is { } previous) _ = previous.DisposeAsync().AsTask();
+        _bus = null;
+        _writeLock.Close();
+        ShowLock();
+        Plan = null;
+        Problem = "";
+        Messages.Attach(null);
+        Tree.Clear();
+    }
+
     private Task OpenWorst(int entry) =>
         entry == _entries && Messages.Entity is null && _entities.Where(e => e.HoldsMessages).MaxBy(e => e.DeadLetters) is { DeadLetters: > 0 } worst
             ? Open(worst, Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
@@ -316,6 +321,11 @@ public sealed partial class ShellViewModel : ObservableObject
     private void RemoveConnection()
     {
         if (Connection is not { } connection || Plan is { IsRunning: true }) return;
+        if (_drafts.Values.Any(d => d.IsRunning))
+        {
+            Question = new Question("Messages are still being sent. Stop it or wait for it to finish first.", "", () => { });
+            return;
+        }
         Question = new Question($"Forget {connection.Name}? This deletes its saved connection from this computer. Nothing changes {(connection.IsRabbit ? "in RabbitMQ" : "in Azure")}.", "Forget it", () => _ = Forget(connection));
     }
 
@@ -329,8 +339,7 @@ public sealed partial class ShellViewModel : ObservableObject
             await Enter(Connections[0]);
             return;
         }
-        Messages.Attach(null);
-        Tree.Clear();
+        Leave();
         ShowEntities([]);
         Connection = null;
         ShowConnect();
@@ -616,15 +625,24 @@ public sealed partial class ShellViewModel : ObservableObject
         Plan = review;
     }
 
-    private Task FindEverywhere(string text)
+    private async Task FindEverywhere(string text)
     {
-        if (_bus is null || Plan is { IsRunning: true }) return Task.CompletedTask;
-        if (Connection is not { IsRabbit: true }) return SearchAll(text);
-        BeforeReadingAll(() => _ = SearchAll(text));
-        return Task.CompletedTask;
+        if (_bus is not { } bus || Plan is { IsRunning: true }) return;
+        if (Connection is not { IsRabbit: true })
+        {
+            await SearchAll(text, null);
+            return;
+        }
+        await RefreshCounts();
+        if (bus != _bus) return;
+        var counted = _entities;
+        BeforeReadingAll(() =>
+        {
+            if (bus == _bus) _ = SearchAll(text, counted);
+        });
     }
 
-    private async Task SearchAll(string text)
+    private async Task SearchAll(string text, IReadOnlyList<BusEntity>? counted)
     {
         if (_bus is null) return;
         Plan = null;
@@ -640,8 +658,8 @@ public sealed partial class ShellViewModel : ObservableObject
             if (change.PropertyName == nameof(EverywhereViewModel.Selected) && search.Selected is { } hit) Inspector.Preview(hit.Row.Message, hit.Entity.Key);
         };
         Everywhere = search;
-        await RefreshCounts();
-        await search.Search(_entities);
+        if (counted is null) await RefreshCounts();
+        await search.Search(counted ?? _entities);
     }
 
     [RelayCommand]

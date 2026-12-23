@@ -51,24 +51,25 @@ internal sealed partial class AiJson : JsonSerializerContext;
 public sealed class AiSettings(AppFolder folder)
 {
     private const string FileName = "ai.json";
-    private AiChoices _choices = folder.Read(FileName, AiJson.Default.AiChoices) is { } saved ? saved with { Allowed = saved.Allowed ?? [] } : new AiChoices(null, []);
+    private AiChoices Choices => folder.Read(FileName, AiJson.Default.AiChoices) is { } saved ? saved with { Allowed = saved.Allowed ?? [] } : new AiChoices(null, []);
 
     public AiModel? Model
     {
-        get => _choices.Model;
-        set => Save(_choices with { Model = value });
+        get => Choices.Model;
+        set => Save(Choices with { Model = value });
     }
 
-    public bool MaySend(string connectionId, AiModel model) => model.IsLocal || _choices.Allowed.Contains(Permission(connectionId, model));
+    public bool MaySend(string connectionId, AiModel model) => model.IsLocal || Choices.Allowed.Contains(Permission(connectionId, model));
 
     public void LetSend(string connectionId, AiModel model, bool isAllowed)
     {
         var permission = Permission(connectionId, model);
-        var others = _choices.Allowed.Where(a => a != permission);
-        Save(_choices with { Allowed = [.. isAllowed ? others.Append(permission) : others] });
+        var choices = Choices;
+        var others = choices.Allowed.Where(a => a != permission);
+        Save(choices with { Allowed = [.. isAllowed ? others.Append(permission) : others] });
     }
 
-    private void Save(AiChoices choices) => folder.Write(FileName, _choices = choices, AiJson.Default.AiChoices);
+    private void Save(AiChoices choices) => folder.Write(FileName, choices, AiJson.Default.AiChoices);
 
     private static string Permission(string connectionId, AiModel model) => $"{connectionId} {model.SendsTo}";
 }

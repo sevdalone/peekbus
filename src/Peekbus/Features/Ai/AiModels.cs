@@ -79,7 +79,7 @@ public sealed partial class AiModels(ISecretStore secrets, AppFolder folder, AiA
 
     private static string SendsTo(AiService service) => service.Address.Length > 0 ? new Uri(service.Address).Authority : CloudService.Of(service.Provider).Company;
 
-    private CloudCall Call(AiService service, string key) => new(_remote, service.Provider, service.Provider switch
+    private CloudCall Call(AiService service, string key) => new(service.Address.Length > 0 && new Uri(service.Address).IsLoopback ? _local : _remote, service.Provider, service.Provider switch
     {
         AiProvider.Claude => addresses.Claude,
         AiProvider.OpenAi => addresses.OpenAi,

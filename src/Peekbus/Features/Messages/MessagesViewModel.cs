@@ -8,6 +8,8 @@ namespace Peekbus.Features.Messages;
 
 public sealed partial class MessageRow(BusMessage message) : ObservableObject
 {
+    private const int LongestShown = 300;
+
     [ObservableProperty]
     private bool _isChecked;
 
@@ -19,12 +21,15 @@ public sealed partial class MessageRow(BusMessage message) : ObservableObject
     public string Enqueued { get; } = message.ScheduledFor is { } time ? time.ToLocalTime().ToString(time.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss" : "MMM d, HH:mm")
         : !message.IsTimed ? "" : message.Enqueued.ToLocalTime().ToString(message.Enqueued.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss.fff" : "MMM d, HH:mm");
     public bool IsScheduled => Message.ScheduledFor is not null;
-    public string Subject => Message.Subject.Length > 0 ? Message.Subject : "(no subject)";
-    public string Id => Message.MessageId;
+    public string Subject => Message.Subject.Length > 0 ? Shorten(Message.Subject) : "(no subject)";
+    public string Id => Shorten(Message.MessageId);
     public string Error => Message.Error;
+    public string ShownError => Shorten(Message.Error);
     public string Tries { get; } = message.DeliveryCount.ToString();
     public string Size { get; } = Math.Max(message.FullSize, message.Body.Length) is var size and < 1024 ? $"{size} B" : $"{Math.Max(message.FullSize, message.Body.Length) / 1024.0:F1} KB";
-    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {Error}";
+    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}";
+
+    public static string Shorten(string text) => text.Length <= LongestShown ? text : $"{text[..LongestShown]}…";
 }
 
 public sealed partial class ErrorChip(string error, int count, bool isExact) : ObservableObject
@@ -37,7 +42,7 @@ public sealed partial class ErrorChip(string error, int count, bool isExact) : O
 
     public string Error { get; } = error;
     public bool IsExact { get; } = isExact;
-    public string Label => IsExact ? Error : $"has “{Error}”";
+    public string Label => IsExact ? MessageRow.Shorten(Error) : $"has “{Error}”";
 }
 
 public sealed partial class MessagesViewModel : ObservableObject
@@ -157,7 +162,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string AskText => Entity?.ReadCost switch
     {
         ReadCost.Unreadable => "Its management plugin has no way to read them. The other queues work.",
-        ReadCost.UsesDelivery => $"RabbitMQ allows {Entity.DeliveryLimit:N0} failed deliveries per message in this queue, and before version 4.3 every look counts as one. A message over the limit is {(Entity.DeadLettersTo.Length > 0 ? $"moved to “{Entity.DeadLettersTo}”" : "deleted")}. Peekbus reads up to the first 1,000 messages.",
+        ReadCost.UsesDelivery => $"RabbitMQ {(Entity.DeliveryLimit == BusEntity.UnknownDeliveryLimit ? "may limit" : $"allows {Entity.DeliveryLimit:N0}")} failed deliveries per message in this queue, and before version 4.3 every look counts as one. A message over the limit is {(Entity.DeadLettersTo.Length > 0 ? $"moved to “{Entity.DeadLettersTo}”" : "deleted")}. Peekbus reads up to the first 1,000 messages.",
         _ => "RabbitMQ has no way to only look. It hands the messages to Peekbus, which puts them straight back in the same place. Your apps then see them marked as redelivered, and can’t get them during that moment.",
     };
     public bool HasChecked => CheckedCount > 0;
@@ -204,14 +209,11 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     public Task<bool> Reload(bool forgetEmptyFilter = false) => Load(CurrentFilter, forgetEmptyFilter);
 
-    private bool MayReadNow(BusEntity entity)
+    private bool MayReadNow(BusEntity entity, bool mayUseDelivery)
     {
         if (entity.ReadCost == ReadCost.None) return true;
         if (entity.Count(Shelf) == 0) return false;
-        if (entity.ReadCost != ReadCost.UsesDelivery) return entity.ReadCost == ReadCost.MarksRedelivered && _mayMarkRedelivered;
-        var may = _mayUseDelivery;
-        _mayUseDelivery = false;
-        return may;
+        return entity.ReadCost == ReadCost.UsesDelivery ? mayUseDelivery : entity.ReadCost == ReadCost.MarksRedelivered && _mayMarkRedelivered;
     }
 
     public void Counted(BusEntity entity)
@@ -237,6 +239,8 @@ public sealed partial class MessagesViewModel : ObservableObject
     {
         _loading.Cancel();
         var loading = _loading = new CancellationTokenSource();
+        var mayUseDelivery = _mayUseDelivery;
+        _mayUseDelivery = false;
         Problem = "";
         IsLoadingRest = false;
         Whole = Task.FromResult(false);
@@ -250,7 +254,7 @@ public sealed partial class MessagesViewModel : ObservableObject
             AsksFirst = false;
             return Entity is not null;
         }
-        if (!MayReadNow(entity))
+        if (!MayReadNow(entity, mayUseDelivery))
         {
             _waitingFilter = filter;
             Replace([]);
@@ -358,6 +362,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     {
         _readsBack = false;
         _next = 0;
+        if (entity.IsRabbit) return await ReadNext(bus, entity, Rabbit.RabbitBus.MostAtOnce, cancel);
         if (!IsNewestFirst) return await ReadNext(bus, entity, FirstPage, cancel);
         if (entity.Count(Shelf) <= WholeAtOnce && !entity.MayHoldMore(Shelf))
         {
