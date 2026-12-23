@@ -16,6 +16,7 @@ public sealed class AzureBus : IBus
     private const int ManagementCredits = 10;
     private const int CreditBytes = 8 * 1024;
     private const string EmulatorFlag = "UseDevelopmentEmulator=true";
+    private const int EmptyReadLimit = 3;
     private static readonly TimeSpan ReceiveWait = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SessionWait = TimeSpan.FromSeconds(10);
 
@@ -504,6 +505,7 @@ public sealed class AzureBus : IBus
             {
                 await using var receiver = Receiver(entity, shelf, ServiceBusReceiveMode.ReceiveAndDelete);
                 await Empty(receiver);
+                if (await HoldsActive(entity, shelf, cancel)) return new BatchOutcome(done, 0, 0, "Some messages are still there. Another app may be working on them, or new ones arrived. Try again to delete the rest.");
             }
             return new BatchOutcome(done, 0, 0, "");
         }
@@ -518,12 +520,18 @@ public sealed class AzureBus : IBus
 
         async Task Empty(ServiceBusReceiver receiver)
         {
+            var emptyReads = 0;
             while (true)
             {
                 await _pace.Take(BatchSize, cancel);
                 var batch = await receiver.ReceiveMessagesAsync(BatchSize, ReceiveWait, cancel);
                 _pace.Settle(BatchSize, batch.Sum(Credits));
-                if (batch.Count == 0) return;
+                if (batch.Count == 0)
+                {
+                    if (receiver is ServiceBusSessionReceiver || ++emptyReads == EmptyReadLimit || !await HoldsActive(entity, shelf, cancel)) return;
+                    continue;
+                }
+                emptyReads = 0;
                 done += batch.Count;
                 progress.Report(done);
                 if (batch.Count < BatchSize && !entity.IsPartitioned && !await HoldsMore(entity, shelf, cancel)) return;
@@ -531,13 +539,21 @@ public sealed class AzureBus : IBus
         }
     }
 
-    private async Task<bool> HoldsMore(BusEntity entity, Shelf shelf, CancellationToken cancel)
+    private async Task<bool> HoldsMore(BusEntity entity, Shelf shelf, CancellationToken cancel) =>
+        await FirstMessages(entity, shelf, cancel) is var page && (page.Count == BatchSize || page.Any(IsActive));
+
+    private async Task<bool> HoldsActive(BusEntity entity, Shelf shelf, CancellationToken cancel) =>
+        (await FirstMessages(entity, shelf, cancel)).Any(IsActive);
+
+    private static bool IsActive(ServiceBusReceivedMessage message) => message.State == ServiceBusMessageState.Active;
+
+    private async Task<IReadOnlyList<ServiceBusReceivedMessage>> FirstMessages(BusEntity entity, Shelf shelf, CancellationToken cancel)
     {
         await using var receiver = Receiver(entity, shelf, ServiceBusReceiveMode.PeekLock);
         await _pace.Take(BatchSize, cancel);
         var page = await receiver.PeekMessagesAsync(BatchSize, 0, cancel);
         _pace.Settle(BatchSize, page.Sum(Credits));
-        return page.Count == BatchSize || page.Any(m => m.State == ServiceBusMessageState.Active);
+        return page;
     }
 
     private async Task<ServiceBusReceiver?> NextSession(BusEntity entity, CancellationToken cancel)

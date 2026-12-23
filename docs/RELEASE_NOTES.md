@@ -21,7 +21,7 @@ The first release. The downloads aren’t signed yet, so your computer warns you
 - Microsoft sign-in opens your browser or uses the Azure CLI, whichever you choose. Browser sign-ins are remembered until you sign out.
 - Namespaces from every account, tenant and subscription appear in one list, with a subscription picker.
 - Resend works on partitioned queues and subscriptions, and purge works on queues that use sessions.
-- Purge finishes as soon as the queue is empty, about 3 seconds sooner.
+- Purge finishes as soon as the queue is empty, and tells you when messages are left because another app is working on them.
 - Forgetting a namespace also removes its queue names from this computer, even while counts are refreshing.
 - Resend, delete and purge behind a read-only lock and a review of what will happen.
 - Reads and changes are paced on Basic and Standard namespaces, so Peekbus doesn’t slow down your apps.

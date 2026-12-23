@@ -195,6 +195,21 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task Purging_says_when_messages_are_left()
+    {
+        var queue = await DeadQueue(5);
+        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var other = client.CreateReceiver(queue.Name, new ServiceBusReceiverOptions { SubQueue = SubQueue.DeadLetter });
+        var held = await other.ReceiveMessageAsync(TimeSpan.FromSeconds(10));
+        await using var bus = Bus();
+        var outcome = await bus.Purge(queue, Shelf.DeadLetters, Quiet, default);
+        Assert.Equal((4, false), (outcome.Done, outcome.IsClean));
+        await other.AbandonMessageAsync(held);
+        outcome = await bus.Purge(queue, Shelf.DeadLetters, Quiet, default);
+        Assert.Equal((1, true), (outcome.Done, outcome.IsClean));
+    }
+
+    [Fact]
     public async Task Purging_a_queue_with_sessions_empties_every_session()
     {
         var name = Name("q");
