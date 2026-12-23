@@ -83,6 +83,15 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task Counts_messages_the_emulator_does_not_count()
+    {
+        var queue = await DeadQueue(7);
+        await using var bus = Bus();
+        var listed = (await bus.ListEntities(default)).Single(e => e.Key == queue.Key);
+        Assert.Equal((0, 7), (listed.Active, listed.DeadLetters));
+    }
+
+    [Fact]
     public async Task Peeking_reads_details_and_changes_nothing()
     {
         var queue = await DeadQueue(5);

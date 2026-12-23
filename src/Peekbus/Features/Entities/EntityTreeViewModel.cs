@@ -8,7 +8,7 @@ public sealed partial class EntityRow(string key, string name, string icon, int 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DeadText), nameof(Spoken))]
     private long _dead;
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DeadText), nameof(Spoken))]
     private BusEntity? _entity;
 
     public string Key { get; } = key;
@@ -17,8 +17,8 @@ public sealed partial class EntityRow(string key, string name, string icon, int 
     public Avalonia.Thickness Indent { get; } = new(8 + depth * 18, 0, 10, 0);
     public bool IsHeading => Icon.Length == 0;
     public bool IsEntity => !IsHeading;
-    public string DeadText => Dead > 0 ? Dead.ToString("N0") : "";
-    public string Spoken => Dead > 0 ? $"{Name}, {Dead:N0} dead letters" : Name;
+    public string DeadText => Dead > 0 ? $"{Dead:N0}{(Entity?.MayHoldMore(Shelf.DeadLetters) == true ? "+" : "")}" : "";
+    public string Spoken => Dead > 0 ? $"{Name}, {DeadText} dead letters" : Name;
 }
 
 public sealed partial class EntityTreeViewModel : ObservableObject

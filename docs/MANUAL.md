@@ -63,6 +63,16 @@ Purge deletes everything in the tab, including messages hidden by a filter and m
 - Searching everywhere reads up to 20,000 messages per tab and says so when it stops early.
 - Active messages can be read and purged, not edited or deleted one by one.
 
+## Sharing the namespace with your apps
+
+A Basic or Standard namespace has 1,000 credits a second, shared by every app that uses it, and each message read costs at least one. Peekbus slows itself down to about 400 a second after a short burst, so browsing leaves room for your apps. Long searches and large resends take longer because of this. Premium namespaces have no such budget, so Peekbus runs at full speed there.
+
+## Service Bus emulator
+
+- Paste the emulator's connection string, with `UseDevelopmentEmulator=true`. Peekbus expects its management port at 5300.
+- The emulator reports every count as 0, so Peekbus counts by peeking and stops at 100. `100+` means there may be more.
+- The emulator allows about 1,000 messages every 10 seconds, then blocks all reads and writes for 10 seconds. Peekbus loads only the first 500 messages by itself, but you can still hit this pause.
+
 ## Where data is kept
 
 - Connection strings: macOS Keychain, Windows Credential Manager, or the Linux Secret Service (needs `secret-tool`).

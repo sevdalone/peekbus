@@ -8,6 +8,8 @@
 - Search one ID across the whole namespace.
 - Edit a dead letter and resend it, with a before and after view.
 - Resend, delete and purge behind a read-only lock and a review of what will happen.
+- Reads and changes are paced on Basic and Standard namespaces, so Peekbus doesn’t slow down your apps.
+- Works with the Service Bus emulator, including message counts, which the emulator doesn’t report.
 - Command bar for doing all of this from the keyboard.
 - Light and dark themes.
 - Sample data for trying it without Azure.

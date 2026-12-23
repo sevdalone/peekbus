@@ -106,8 +106,8 @@ public sealed partial class MessagesViewModel : ObservableObject
         { ForwardsTo.Length: > 0 } e => $"queue, forwards to {e.ForwardsTo}",
         _ => "queue",
     };
-    public string ActiveText => (Entity?.Active ?? 0).ToString("N0");
-    public string DeadText => (Entity?.DeadLetters ?? 0).ToString("N0");
+    public string ActiveText => Entity?.CountText(Shelf.Active) ?? "0";
+    public string DeadText => Entity?.CountText(Shelf.DeadLetters) ?? "0";
     public bool IsActiveShelf => Shelf == Shelf.Active;
     public bool IsDeadShelf => Shelf == Shelf.DeadLetters;
     public bool CanChange => IsDeadShelf && Entity is { HoldsMessages: true };
@@ -183,7 +183,7 @@ public sealed partial class MessagesViewModel : ObservableObject
             if (Rows.Count == 0 && !filter.IsEmpty && forgetEmptyFilter) Replace(rows);
             Selected = Rows.FirstOrDefault(r => r.Message.Sequence == kept) ?? Rows.FirstOrDefault();
             IsSlow = false;
-            while (HasMore && _all.Count < AutomaticLimit) await Append(_bus, entity, loading.Token);
+            while (HasMore && !entity.CountsByPeeking && _all.Count < AutomaticLimit) await Append(_bus, entity, loading.Token);
             return true;
         }
         catch (OperationCanceledException)
@@ -363,6 +363,15 @@ public sealed partial class MessagesViewModel : ObservableObject
     public void ForgetEdits(BusEntity entity, IEnumerable<long> sequences)
     {
         foreach (var sequence in sequences) _edits.Remove((entity.Key, sequence));
+    }
+
+    public void RemoveRows(IReadOnlyCollection<long> sequences)
+    {
+        var gone = sequences.ToHashSet();
+        var filter = CurrentFilter;
+        var left = _all.Where(r => !gone.Contains(r.Message.Sequence)).ToList();
+        Replace(left, filter);
+        if (Rows.Count == 0 && left.Count > 0) Replace(left);
     }
 
     public void ForgetMissingEdits()

@@ -8,17 +8,22 @@ public enum Shelf { Active, DeadLetters }
 
 public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
 {
+    public const int PeekedCountLimit = 100;
+
     public long Active { get; init; }
     public long DeadLetters { get; init; }
     public long Scheduled { get; init; }
     public bool RequiresSession { get; init; }
     public bool DetectsDuplicates { get; init; }
     public string ForwardsTo { get; init; } = "";
+    public bool CountsByPeeking { get; init; }
 
     public string Key => Kind == EntityKind.Subscription ? $"{Topic}/{Name}" : Name;
     public string SendTarget => Kind == EntityKind.Subscription ? Topic : Name;
     public bool HoldsMessages => Kind != EntityKind.Topic;
     public long Count(Shelf shelf) => shelf == Shelf.Active ? Active : DeadLetters;
+    public bool MayHoldMore(Shelf shelf) => CountsByPeeking && Count(shelf) >= PeekedCountLimit;
+    public string CountText(Shelf shelf) => $"{Count(shelf):N0}{(MayHoldMore(shelf) ? "+" : "")}";
 }
 
 public sealed record MessageProperty(string Name, string Value);

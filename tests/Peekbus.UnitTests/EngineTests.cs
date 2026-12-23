@@ -131,4 +131,14 @@ public class EngineTests
     [InlineData("Other", "x", "MaxDeliveryCountExceeded")]
     public void Error_label_prefers_the_real_exception(string name, string value, string label) =>
         Assert.Equal(label, new BusMessage { Sequence = 1, Enqueued = default, Body = default, DeadLetterReason = "MaxDeliveryCountExceeded", Properties = [new(name, value)] }.Error);
+
+    [Fact]
+    public void Plans_never_show_a_partial_count_as_exact()
+    {
+        var queue = new BusEntity(EntityKind.Queue, "orders") { Active = 100, DeadLetters = 100, CountsByPeeking = true };
+        Assert.Equal(["100 fewer", "100 more"], ActionPlan.Resend(queue, 100, [queue]).Steps.Select(s => s.Change));
+        var purge = ActionPlan.Purge(queue, Shelf.DeadLetters);
+        Assert.Equal(("Purge 100+ messages", "100+ to 0"), (purge.Title, purge.Steps[0].Change));
+        Assert.Contains("There may be more", purge.Caution);
+    }
 }

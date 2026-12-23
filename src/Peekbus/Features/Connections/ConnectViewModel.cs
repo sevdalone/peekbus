@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Peekbus.Features.Bus;
 using Peekbus.Features.Shell;
 
 namespace Peekbus.Features.Connections;
@@ -46,8 +47,10 @@ public sealed partial class ConnectViewModel(ConnectionStore store, Action<Conne
         try
         {
             var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : store.FromMicrosoftSignIn(Host.Trim());
-            await using (var bus = store.Open(candidate)) await Task.Run(() => bus.ListEntities(_checking.Token), _checking.Token);
+            IReadOnlyList<BusEntity> entities;
+            await using (var bus = store.Open(candidate)) entities = await Task.Run(() => bus.ListEntities(_checking.Token), _checking.Token);
             store.Keep(candidate);
+            store.Cache(candidate.Connection, entities);
             ConnectionString = "";
             connected(candidate.Connection);
         }

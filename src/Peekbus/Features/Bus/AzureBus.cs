@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Azure;
 using Azure.Core;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
@@ -9,22 +10,36 @@ public sealed class AzureBus : IBus
 {
     private const int BatchSize = 100;
     private const int FailuresBeforeStopping = 3;
+    private const int PeekSize = 250;
+    private const int ManagementCredits = 10;
+    private const int CreditBytes = 8 * 1024;
+    private const string EmulatorFlag = "UseDevelopmentEmulator=true";
     private static readonly TimeSpan ReceiveWait = TimeSpan.FromSeconds(3);
 
     private readonly ServiceBusClient _client;
     private readonly ServiceBusAdministrationClient _admin;
     private readonly ConcurrentDictionary<string, ServiceBusReceiver> _peekers = new();
 
-    private AzureBus(ServiceBusClient client, ServiceBusAdministrationClient admin) => (_client, _admin) = (client, admin);
+    private readonly Pace _pace = Pace.ForStandardTier();
+    private readonly bool _isEmulator;
+    private bool _knowsTier;
+
+    private AzureBus(ServiceBusClient client, ServiceBusAdministrationClient admin, bool isEmulator)
+    {
+        (_client, _admin, _isEmulator, _knowsTier) = (client, admin, isEmulator, isEmulator);
+        if (isEmulator) _pace.Lift();
+    }
 
     public static AzureBus FromConnectionString(string connectionString) =>
         FromConnectionString(connectionString, EmulatorAdministration(connectionString));
 
     public static AzureBus FromConnectionString(string connectionString, string administrationConnectionString) =>
-        new(new ServiceBusClient(connectionString), new ServiceBusAdministrationClient(administrationConnectionString, Administration()));
+        new(new ServiceBusClient(connectionString), new ServiceBusAdministrationClient(administrationConnectionString, Administration()), IsEmulator(connectionString));
 
     public static AzureBus FromCredential(string host, TokenCredential credential) =>
-        new(new ServiceBusClient(host, credential), new ServiceBusAdministrationClient(host, credential, Administration()));
+        new(new ServiceBusClient(host, credential), new ServiceBusAdministrationClient(host, credential, Administration()), false);
+
+    private static bool IsEmulator(string connectionString) => connectionString.Contains(EmulatorFlag, StringComparison.OrdinalIgnoreCase);
 
     private static ServiceBusAdministrationClientOptions Administration()
     {
@@ -36,7 +51,7 @@ public sealed class AzureBus : IBus
 
     private static string EmulatorAdministration(string connectionString)
     {
-        if (!connectionString.Contains("UseDevelopmentEmulator=true", StringComparison.OrdinalIgnoreCase)) return connectionString;
+        if (!IsEmulator(connectionString)) return connectionString;
         var parts = connectionString.Split(';', StringSplitOptions.RemoveEmptyEntries);
         for (var i = 0; i < parts.Length; i++)
             if (parts[i].StartsWith("Endpoint=", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(parts[i]["Endpoint=".Length..], UriKind.Absolute, out var uri))
@@ -46,14 +61,40 @@ public sealed class AzureBus : IBus
 
     public async Task<IReadOnlyList<BusEntity>> ListEntities(CancellationToken cancel)
     {
+        await FindTier(cancel);
         var queues = ListQueues(cancel);
         var topics = ListTopics(cancel);
         await Task.WhenAll(queues, topics);
-        return [.. (await topics), .. (await queues)];
+        BusEntity[] entities = [.. (await topics), .. (await queues)];
+        if (_isEmulator) await CountByPeeking(entities, cancel);
+        return entities;
     }
+
+    private async Task FindTier(CancellationToken cancel)
+    {
+        if (_knowsTier) return;
+        try
+        {
+            if ((await _admin.GetNamespacePropertiesAsync(cancel)).Value.MessagingSku == MessagingSku.Premium) _pace.Lift();
+            _knowsTier = true;
+        }
+        catch (Exception unknown) when (unknown is ServiceBusException or RequestFailedException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private Task CountByPeeking(BusEntity[] entities, CancellationToken cancel) =>
+        Parallel.ForAsync(0, entities.Length, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancel }, async (i, token) =>
+        {
+            if (!entities[i].HoldsMessages) return;
+            var active = await Peek(entities[i], Shelf.Active, 0, BusEntity.PeekedCountLimit, token);
+            var dead = await Peek(entities[i], Shelf.DeadLetters, 0, BusEntity.PeekedCountLimit, token);
+            entities[i] = entities[i] with { Active = active.Count, DeadLetters = dead.Count, CountsByPeeking = true };
+        });
 
     private async Task<List<BusEntity>> ListQueues(CancellationToken cancel)
     {
+        await _pace.Take(2 * ManagementCredits, cancel);
         var counts = Collect(_admin.GetQueuesRuntimePropertiesAsync(cancel), cancel);
         var settings = Collect(_admin.GetQueuesAsync(cancel), cancel);
         await Task.WhenAll(counts, settings);
@@ -75,6 +116,7 @@ public sealed class AzureBus : IBus
 
     private async Task<List<BusEntity>> ListTopics(CancellationToken cancel)
     {
+        await _pace.Take(ManagementCredits, cancel);
         var topics = await Collect(_admin.GetTopicsAsync(cancel), cancel);
         var subscriptions = new List<BusEntity>[topics.Count];
         await Parallel.ForAsync(0, topics.Count, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancel },
@@ -90,6 +132,7 @@ public sealed class AzureBus : IBus
 
     private async Task<List<BusEntity>> ListSubscriptions(TopicProperties topic, CancellationToken cancel)
     {
+        await _pace.Take(2 * ManagementCredits, cancel);
         var counts = Collect(_admin.GetSubscriptionsRuntimePropertiesAsync(topic.Name, cancel), cancel);
         var settings = Collect(_admin.GetSubscriptionsAsync(topic.Name, cancel), cancel);
         await Task.WhenAll(counts, settings);
@@ -121,7 +164,10 @@ public sealed class AzureBus : IBus
         var messages = new List<BusMessage>(count);
         while (messages.Count < count)
         {
-            var page = await receiver.PeekMessagesAsync(Math.Min(count - messages.Count, 250), fromSequence, cancel);
+            var size = Math.Min(count - messages.Count, PeekSize);
+            await _pace.Take(size, cancel);
+            var page = await receiver.PeekMessagesAsync(size, fromSequence, cancel);
+            _pace.Settle(size, page.Sum(Credits));
             if (page.Count == 0) break;
             foreach (var message in page) messages.Add(Read(message));
             fromSequence = page[^1].SequenceNumber + 1;
@@ -132,6 +178,7 @@ public sealed class AzureBus : IBus
     public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
         Sweep(entity, sequences, progress, async (receiver, matched) =>
         {
+            await _pace.Take(matched.Sum(Credits) + matched.Count, cancel);
             await using var sender = _client.CreateSender(entity.SendTarget);
             await sender.SendMessagesAsync(matched.Select(m => Copy(m, options)), cancel);
             return await CompleteAll(receiver, matched);
@@ -140,6 +187,7 @@ public sealed class AzureBus : IBus
     public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) =>
         Sweep(entity, sequences, progress, async (receiver, matched) =>
         {
+            await _pace.Take(matched.Count, cancel);
             var left = await CompleteAll(receiver, matched);
             return left == 0 ? 0 : throw new InvalidOperationException($"Service Bus kept {left} of these messages. Refresh and try again.");
         }, cancel);
@@ -157,7 +205,9 @@ public sealed class AzureBus : IBus
         {
             while (wanted.Count > 0 && failures < FailuresBeforeStopping)
             {
+                await _pace.Take(BatchSize, cancel);
                 var batch = await receiver.ReceiveMessagesAsync(BatchSize, ReceiveWait, cancel);
+                _pace.Settle(BatchSize, batch.Sum(Credits));
                 var fresh = batch.Where(m => seen.Add(m.SequenceNumber)).ToList();
                 if (fresh.Count == 0)
                 {
@@ -220,6 +270,8 @@ public sealed class AzureBus : IBus
         if (chunk.Count > 0) yield return chunk;
     }
 
+    private static int Credits(ServiceBusReceivedMessage message) => (SizeOf(message) + CreditBytes - 1) / CreditBytes;
+
     private static int SizeOf(ServiceBusReceivedMessage message)
     {
         var size = 1024 + message.ApplicationProperties.Sum(p => (p.Key.Length + (p.Value?.ToString()?.Length ?? 0)) * 2);
@@ -263,7 +315,9 @@ public sealed class AzureBus : IBus
         {
             while (true)
             {
+                await _pace.Take(BatchSize, cancel);
                 var batch = await receiver.ReceiveMessagesAsync(BatchSize, ReceiveWait, cancel);
+                _pace.Settle(BatchSize, batch.Sum(Credits));
                 if (batch.Count == 0) return new BatchOutcome(done, 0, 0, "");
                 done += batch.Count;
                 progress.Report(done);

@@ -228,7 +228,12 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private async Task RefreshAfterChange(PlanViewModel done)
     {
-        if (done.IsClean) Messages.ForgetEdits(done.Plan.Entity, done.Sequences);
+        if (done.IsClean)
+        {
+            Messages.ForgetEdits(done.Plan.Entity, done.Sequences);
+            if (Messages.Entity?.Key == done.Plan.Entity.Key && Messages.Shelf == done.Plan.Shelf)
+                Messages.RemoveRows(done.Plan.Action == PlanAction.Purge ? [.. Messages.Rows.Select(r => r.Message.Sequence)] : done.Sequences);
+        }
         await RefreshCounts();
         if (Messages.Entity?.Key == done.Plan.Entity.Key && await Messages.Reload(true)) Messages.ForgetMissingEdits();
     }

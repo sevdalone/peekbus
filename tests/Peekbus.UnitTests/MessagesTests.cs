@@ -51,6 +51,18 @@ public class MessagesTests
     }
 
     [Fact]
+    public async Task Finished_messages_leave_the_list_without_waiting_for_a_reload()
+    {
+        var messages = On(new ScriptedBus((_, _) => Task.FromResult(Three("Late", "Broken", "Late"))));
+        await messages.Open(Orders, Shelf.DeadLetters, new MessageFilter("Broken", ""));
+        messages.CheckAll(true);
+        messages.RemoveRows([.. messages.Targets()]);
+        Assert.Equal([3L, 1L], messages.Rows.Select(r => r.Message.Sequence));
+        Assert.Equal(0, messages.CheckedCount);
+        Assert.Equal("", messages.ActiveError);
+    }
+
+    [Fact]
     public async Task A_failed_read_leaves_nothing_to_act_on()
     {
         var messages = On(new ScriptedBus((entity, _) => entity == Refunds ? throw new TimeoutException() : Task.FromResult(Three())));
