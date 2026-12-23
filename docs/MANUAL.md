@@ -19,6 +19,25 @@ Peekbus opens the namespace after one quick check. Large namespaces fill in whil
 
 The menu with the namespace name, at the top left, switches to another namespace, adds one or forgets the current one. The Peekbus icon next to it shows the version and links to this manual, the release notes and the page for reporting a problem.
 
+## RabbitMQ
+
+Peekbus reads RabbitMQ. It can’t send, resend, delete or purge there yet.
+
+1. Choose **RabbitMQ** on the connect screen and type the address you open in a browser to manage the server, for example `http://localhost:15672`. The management plugin must be on.
+2. Enter a user with the management tag, and the virtual host. The user needs read permission on a queue to read its messages.
+
+Queues, exchanges and bindings appear on the left and in the flow map, with live counts. Queues that receive dead letters from another queue, or whose name ends in `_error`, count as dead letters.
+
+**Reading is not free in RabbitMQ.** It has no way to only look, so it delivers the messages to Peekbus and Peekbus puts them back in the same place. Your apps then see them marked as redelivered. Peekbus therefore reads nothing until you choose **Read messages**, and asks again before it searches or traces across queues.
+
+- **Quorum queues before RabbitMQ 4.3** count every read as a failed delivery. After too many, 20 by default since version 4.0, RabbitMQ deletes the message or moves it to the dead letters. Reading them needs the unlock and a confirmation every time, and searches skip them.
+- **Streams** can’t be read this way. Peekbus shows them without messages or counts.
+- RabbitMQ hands out only the first 1,000 messages of a queue, oldest first. Bodies over 32 KB are cut, and the message says so.
+- RabbitMQ doesn’t record when a message arrived. The time shown is the one the sender set, or when the message was dead-lettered. It can be empty.
+- Ask AI and AI apps see names and counts of RabbitMQ queues, never messages.
+
+If the address starts with `http://` and isn’t on this computer, your password travels unencrypted. Peekbus warns you. Use https where the server has it.
+
 ## The list on the left
 
 - **Most dead letters** comes first in larger namespaces, with up to eight queues and subscriptions. Queues and topics follow, in alphabetical order.
@@ -146,7 +165,7 @@ Scheduled messages waiting in a queue show in its **Active** tab, marked **Sched
 
 ## Purge
 
-Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the namespace and name to confirm. It can't be undone.
+Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the namespace and name to confirm. It can't be undone. If another app is working on some of the messages, Peekbus says that messages are left.
 
 ## Keys
 
@@ -181,7 +200,7 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 
 ## Where data is kept
 
-- Connection strings and your Anthropic API key: macOS Keychain, Windows Credential Manager, or the Linux Secret Service (needs `secret-tool`).
+- Connection strings, RabbitMQ passwords and API keys: macOS Keychain, Windows Credential Manager, or the Linux Secret Service (needs `secret-tool`).
 - Names and counts of queues and topics: a cache file in your user folder, so the tree shows at once.
 - Which model you chose, and which namespaces may use a cloud model: a settings file in the same folder.
 - The names of the tenants your browser accounts can read, never their tokens: a file in the same folder. **Sign out** removes them.

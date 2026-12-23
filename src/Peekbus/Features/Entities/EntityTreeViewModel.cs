@@ -145,14 +145,14 @@ public sealed partial class EntityTreeViewModel(AppFolder folder) : ObservableOb
             topicCount++;
             var open = Filter.Length > 0 || _opened.Contains(topic.Name);
             topics.Add(Row("topic", topic, Context(topic), open ? "chevron-down" : "chevron-right", 0, open ? 0 : children.Sum(c => c.DeadLetters), open ? 0 : children.Sum(c => c.Active)));
-            if (open) topics.AddRange(matches.Select(s => Row("topic", s, "", "git-branch", 1, s.DeadLetters, s.Active)));
+            if (open) topics.AddRange(matches.Select(s => Row("topic", s, s.Route, "git-branch", 1, s.DeadLetters, s.Active)));
         }
         var queues = _entities.Where(e => e.Kind == EntityKind.Queue && Matches(e)).OrderByDescending(Weight).ThenBy(e => e.ShortName, StringComparer.OrdinalIgnoreCase)
             .Select(q => Row("queue", q, Context(q), "inbox", 0, q.DeadLetters, q.Active)).ToList();
         var attention = _entities.Count <= LargeNamespace || Filter.Length > 0 || !SortsByName ? [] : _entities.Where(e => e is { HoldsMessages: true, DeadLetters: > 0 })
             .OrderByDescending(e => e.DeadLetters).ThenBy(e => e.Key, StringComparer.Ordinal).Take(AttentionLimit)
             .Select(e => Row("attention", e, e.Kind == EntityKind.Subscription ? e.ShortTopic : Context(e), e.Kind == EntityKind.Subscription ? "git-branch" : "inbox", 0, e.DeadLetters, e.Active)).ToList();
-        List<EntityRow> rows = [.. Section("Most dead letters", attention, 0), .. Section("Queues", queues, queues.Count), .. Section("Topics", topics, topicCount)];
+        List<EntityRow> rows = [.. Section("Most dead letters", attention, 0), .. Section("Queues", queues, queues.Count), .. Section(_entities.Any(e => e.IsRabbit) ? "Exchanges" : "Topics", topics, topicCount)];
         FoundNothing = rows.Count == 0 && Filter.Length > 0;
         if (rows.Select(Shape).SequenceEqual(Rows.Select(Shape))) return;
         var selected = Selected;
@@ -172,7 +172,7 @@ public sealed partial class EntityTreeViewModel(AppFolder folder) : ObservableOb
             var row = known.TryGetValue(id, out var old) && old.Icon == icon && old.Context == context ? old : new EntityRow(id, entity.ShortName, context, icon, depth);
             row.Entity = entity;
             row.Dead = dead;
-            row.ActiveText = SortsByActive && active > 0 ? active.ToString("N0") : "";
+            row.ActiveText = (SortsByActive || row.Entity?.IsRabbit == true) && active > 0 ? active.ToString("N0") : "";
             return row;
         }
     }

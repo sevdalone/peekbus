@@ -1,6 +1,7 @@
 using Azure;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Peekbus.Features.Rabbit;
 using Peekbus.Features.Shell;
 
 namespace Peekbus.Features.Connections;
@@ -29,6 +30,21 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
     private bool _hasList;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(Title), nameof(Promise))]
+    private bool _usesRabbit;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SendsPasswordInClear))]
+    private string _rabbitAddress = "";
+
+    [ObservableProperty]
+    private string _rabbitUser = "";
+
+    [ObservableProperty]
+    private string _rabbitPassword = "";
+
+    [ObservableProperty]
+    private string _virtualHost = Rabbit.RabbitAddress.DefaultHost;
 
     [ObservableProperty]
     private string _connectionString = "";
@@ -78,7 +94,10 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private bool _isChecking;
 
     public bool MayCancel => canCancel && !IsChecking;
-    public bool IsSignIn => !UsesConnectionString;
+    public string Title => UsesRabbit ? "Connect to RabbitMQ" : "Connect to a namespace";
+    public string Promise => UsesRabbit ? "Peekbus only looks. It asks before it reads messages, because RabbitMQ marks them as redelivered." : "Peekbus opens it read-only. Nothing changes until you unlock it.";
+    public bool SendsPasswordInClear => Rabbit.RabbitAddress.SendsPasswordInClear(RabbitAddress);
+    public bool IsSignIn => !UsesConnectionString && !UsesRabbit;
     public bool IsNaming => IsSignIn && TypesName;
     public bool IsChoosing => IsSignIn && !TypesName && HasList;
     public bool IsWelcoming => IsSignIn && !TypesName && !HasList;
@@ -97,6 +116,10 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
         : "Connect";
 
     partial void OnConnectionStringChanged(string value) => Problem = "";
+    partial void OnRabbitAddressChanged(string value) => Problem = "";
+    partial void OnRabbitUserChanged(string value) => Problem = "";
+    partial void OnRabbitPasswordChanged(string value) => Problem = "";
+    partial void OnVirtualHostChanged(string value) => Problem = "";
     partial void OnHostChanged(string value) => Problem = "";
     partial void OnChosenChanged(FoundNamespace? value) => Problem = "";
     partial void OnFilterChanged(string value) => ShowMatches();
@@ -105,13 +128,16 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private bool CanConnect => !IsChecking;
 
     [RelayCommand]
-    private void UseConnectionString() => Turn(() => UsesConnectionString = true);
+    private void UseConnectionString() => Turn(() => (UsesRabbit, UsesConnectionString) = (false, true));
+
+    [RelayCommand]
+    private void UseRabbit() => Turn(() => (UsesConnectionString, UsesRabbit) = (false, true));
 
     [RelayCommand]
     private void UseSignIn()
     {
         if (IsSignIn) return;
-        Turn(() => UsesConnectionString = false);
+        Turn(() => (UsesConnectionString, UsesRabbit) = (false, false));
         _ = Prepare();
     }
 
@@ -196,6 +222,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     private string Missing() =>
         UsesConnectionString ? ConnectionString.Trim().Length == 0 ? "Paste a connection string first." : ""
+        : UsesRabbit ? RabbitAddress.Trim().Length == 0 ? "Type the server’s address first." : RabbitUser.Trim().Length == 0 ? "Type the user name first." : ""
         : IsNaming ? Host.Trim().Length == 0 ? "Type the namespace name first." : ""
         : Chosen is null ? "Choose a namespace first." : "";
 
@@ -317,12 +344,15 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     private async Task Check(CancellationToken cancel)
     {
-        var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : IsNaming ? store.FromMicrosoftSignIn(Host.Trim(), People.FirstOrDefault()?.Account) : store.FromMicrosoftSignIn(Chosen!.Host, Chosen.Account);
+        var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim())
+            : UsesRabbit ? store.FromRabbit(RabbitAddress, RabbitUser, RabbitPassword, VirtualHost)
+            : IsNaming ? store.FromMicrosoftSignIn(Host.Trim(), People.FirstOrDefault()?.Account) : store.FromMicrosoftSignIn(Chosen!.Host, Chosen.Account);
         Activity = $"Connecting to {candidate.Connection.Host}";
         await using (var bus = store.Open(candidate)) await Task.Run(() => bus.Check(cancel), cancel);
         cancel.ThrowIfCancellationRequested();
         store.Keep(candidate);
         ConnectionString = "";
+        RabbitPassword = "";
         connected(candidate.Connection);
     }
 

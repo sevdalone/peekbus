@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.2.0 (not released yet)
+
+- Connect to RabbitMQ and browse its queues, exchanges and bindings with live counts, in the list and on the flow map.
+- Read and search RabbitMQ messages, with the reason and origin of dead letters. Peekbus asks first, because RabbitMQ marks what it reads as redelivered.
+- Older RabbitMQ servers can drop quorum queue messages that are read too often. Peekbus warns you and needs an unlock before each read there.
+
 ## 0.1.0 (2026-12-24)
 
 The first release. The downloads aren’t signed yet, so your computer warns you the first time. On a Mac, open Peekbus once, then choose **Open Anyway** in System Settings, Privacy & Security. On Windows, choose **More info**, then **Run anyway**.

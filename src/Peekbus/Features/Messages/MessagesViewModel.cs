@@ -17,13 +17,13 @@ public sealed partial class MessageRow(BusMessage message) : ObservableObject
     public BusMessage Message { get; } = message;
     public string Sequence { get; } = message.Sequence.ToString();
     public string Enqueued { get; } = message.ScheduledFor is { } time ? time.ToLocalTime().ToString(time.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss" : "MMM d, HH:mm")
-        : message.Enqueued.ToLocalTime().ToString(message.Enqueued.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss.fff" : "MMM d, HH:mm");
+        : !message.IsTimed ? "" : message.Enqueued.ToLocalTime().ToString(message.Enqueued.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss.fff" : "MMM d, HH:mm");
     public bool IsScheduled => Message.ScheduledFor is not null;
     public string Subject => Message.Subject.Length > 0 ? Message.Subject : "(no subject)";
     public string Id => Message.MessageId;
     public string Error => Message.Error;
     public string Tries { get; } = message.DeliveryCount.ToString();
-    public string Size { get; } = message.Body.Length < 1024 ? $"{message.Body.Length} B" : $"{message.Body.Length / 1024.0:F1} KB";
+    public string Size { get; } = Math.Max(message.FullSize, message.Body.Length) is var size and < 1024 ? $"{size} B" : $"{Math.Max(message.FullSize, message.Body.Length) / 1024.0:F1} KB";
     public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {Error}";
 }
 
@@ -61,8 +61,11 @@ public sealed partial class MessagesViewModel : ObservableObject
     private HashSet<long> _wasChecked = [];
     private bool _readsBack;
     private long _next;
+    private bool _mayMarkRedelivered;
+    private bool _mayUseDelivery;
+    private MessageFilter _waitingFilter = MessageFilter.None;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText))]
     private BusEntity? _entity;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(CanChange), nameof(EmptyTitle), nameof(EmptyText))]
@@ -101,6 +104,11 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty]
     private bool _isEmpty;
 
+    [ObservableProperty]
+    private bool _asksFirst;
+
+    partial void OnAsksFirstChanged(bool value) => Describe();
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SortText), nameof(CanLoadMore))]
     private bool _hasMore;
 
@@ -120,6 +128,8 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string Subtitle => Entity switch
     {
         null => "",
+        { IsRabbit: true, Kind: EntityKind.Topic } e => $"{e.QueueType} exchange",
+        { IsRabbit: true } e => (e.QueueType == "stream" ? "stream" : $"{e.QueueType} queue") + (e.DeadLettersTo.Length > 0 ? $", dead letters go to “{e.DeadLettersTo}”" : ""),
         { Kind: EntityKind.Subscription, ForwardsTo.Length: > 0 } e => $"subscription of {e.ShortTopic}, forwards to {e.ShortTarget}",
         { Kind: EntityKind.Subscription } e => $"subscription of {e.ShortTopic}",
         { Kind: EntityKind.Topic, Path.Length: > 0 } e => $"topic in {e.Path}",
@@ -131,7 +141,25 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string DeadText => Entity?.CountText(Shelf.DeadLetters) ?? "0";
     public bool IsActiveShelf => Shelf == Shelf.Active;
     public bool IsDeadShelf => Shelf == Shelf.DeadLetters;
-    public bool CanChange => IsDeadShelf && Entity is { HoldsMessages: true };
+    public bool CanChange => IsDeadShelf && Entity is { HoldsMessages: true, MayChange: true };
+    public bool HasDeadShelf => Entity?.OnlyShelf is not Shelf.Active;
+    public bool HasActiveShelf => Entity?.OnlyShelf is not Shelf.DeadLetters;
+    public string TimeTitle => Entity?.IsRabbit == true ? "Time" : "Enqueued";
+    public string SequenceTitle => Entity?.IsRabbit == true ? "Position" : "Sequence";
+    public string TopicText => Entity?.IsRabbit == true ? "An exchange passes each message to the queues bound to it and keeps none itself." : "A topic copies each message to its subscriptions and keeps none itself.";
+    public bool MayAsk => Entity?.ReadCost is ReadCost.MarksRedelivered or ReadCost.UsesDelivery;
+    public string AskTitle => Entity?.ReadCost switch
+    {
+        ReadCost.Unreadable => "Peekbus can’t read streams",
+        ReadCost.UsesDelivery => "Reading here can remove messages",
+        _ => "Read these messages?",
+    };
+    public string AskText => Entity?.ReadCost switch
+    {
+        ReadCost.Unreadable => "Its management plugin has no way to read them. The other queues work.",
+        ReadCost.UsesDelivery => $"RabbitMQ allows {Entity.DeliveryLimit:N0} failed deliveries per message in this queue, and before version 4.3 every look counts as one. A message over the limit is {(Entity.DeadLettersTo.Length > 0 ? $"moved to “{Entity.DeadLettersTo}”" : "deleted")}. Peekbus reads up to the first 1,000 messages.",
+        _ => "RabbitMQ has no way to only look. It hands the messages to Peekbus, which puts them straight back in the same place. Your apps then see them marked as redelivered, and can’t get them during that moment.",
+    };
     public bool HasChecked => CheckedCount > 0;
     public string CheckedText => $"{CheckedCount:N0} selected";
     public bool AllChecked => Rows.Count > 0 && CheckedCount == Rows.Count;
@@ -139,10 +167,11 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string EmptyText => Search.Length > 0 || ActiveError.Length > 0 ? "Clear the search or the error filter to see the rest."
         : IsDeadShelf ? "Messages that fail too often end up here." : "Messages show up here while they wait to be processed.";
     public string ActiveError => Chips.FirstOrDefault(c => c.IsOn)?.Error ?? "";
-    public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet");
+    public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet") + (IsCapped ? $". RabbitMQ hands out only the oldest {_all.Count:N0}" : "");
+    private bool IsCapped => !HasMore && Entity is { IsRabbit: true } entity && _all.Count >= Rabbit.RabbitBus.MostAtOnce && entity.Count(Shelf) > _all.Count;
     public bool CanLoadMore => HasMore && !IsLoading;
     public Task<bool> Whole { get; private set; } = Task.FromResult(true);
-    public bool CanPurge => Entity is { HoldsMessages: true } entity && Rows.Count > 0 && !(IsActiveShelf && entity.RequiresSession);
+    public bool CanPurge => Entity is { HoldsMessages: true } entity && entity.MayChange && Rows.Count > 0 && !(IsActiveShelf && entity.RequiresSession);
     public int HiddenCount => _all.Count - Rows.Count;
     public int EditCount => _edits.Count;
     public IReadOnlyDictionary<long, string> Edits =>
@@ -154,13 +183,14 @@ public sealed partial class MessagesViewModel : ObservableObject
         _loading.Cancel();
         _bus = bus;
         Entity = null;
+        AsksFirst = _mayMarkRedelivered = _mayUseDelivery = false;
         _edits.Clear();
         Replace([]);
     }
 
     public async Task<bool> Open(BusEntity entity, Shelf shelf, MessageFilter filter)
     {
-        var target = entity.HoldsMessages ? shelf : Shelf.Active;
+        var target = entity.OnlyShelf ?? (entity.HoldsMessages ? shelf : Shelf.Active);
         if (Entity?.Key != entity.Key || Entity.Kind != entity.Kind || Shelf != target)
         {
             _loading.Cancel();
@@ -173,6 +203,29 @@ public sealed partial class MessagesViewModel : ObservableObject
     }
 
     public Task<bool> Reload(bool forgetEmptyFilter = false) => Load(CurrentFilter, forgetEmptyFilter);
+
+    private bool MayReadNow(BusEntity entity)
+    {
+        if (entity.ReadCost == ReadCost.None) return true;
+        if (entity.Count(Shelf) == 0) return false;
+        if (entity.ReadCost != ReadCost.UsesDelivery) return entity.ReadCost == ReadCost.MarksRedelivered && _mayMarkRedelivered;
+        var may = _mayUseDelivery;
+        _mayUseDelivery = false;
+        return may;
+    }
+
+    public void Counted(BusEntity entity)
+    {
+        Entity = entity;
+        if (IsEmpty && !IsLoading && entity.ReadCost != ReadCost.None && entity.Count(Shelf) > 0) (IsEmpty, AsksFirst) = (false, true);
+    }
+
+    public Task<bool> ReadAnyway()
+    {
+        if (Entity?.ReadCost == ReadCost.UsesDelivery) _mayUseDelivery = true;
+        else _mayMarkRedelivered = true;
+        return Load(_waitingFilter);
+    }
 
     private async Task ShowSlow(CancellationToken cancel)
     {
@@ -194,8 +247,19 @@ public sealed partial class MessagesViewModel : ObservableObject
             IsLoading = false;
             IsSlow = false;
             IsEmpty = false;
+            AsksFirst = false;
             return Entity is not null;
         }
+        if (!MayReadNow(entity))
+        {
+            _waitingFilter = filter;
+            Replace([]);
+            HasMore = IsLoading = IsSlow = false;
+            IsEmpty = entity.ReadCost != ReadCost.Unreadable && entity.Count(Shelf) == 0;
+            AsksFirst = !IsEmpty;
+            return true;
+        }
+        AsksFirst = false;
         _wasChecked = [.. _all.Where(r => r.IsChecked).Select(r => r.Message.Sequence)];
         IsLoading = true;
         IsEmpty = false;
@@ -448,7 +512,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     private void Describe()
     {
         OnPropertyChanged(nameof(CanPurge));
-        ShownText = Rows.Count == _all.Count ? ActionCount(_all.Count) : $"{Rows.Count:N0} of {ActionCount(_all.Count)}";
+        ShownText = AsksFirst ? MayAsk ? "Not read yet" : "" : Rows.Count == _all.Count ? IsCapped ? $"First {_all.Count:N0} of {Entity!.Count(Shelf):N0} messages" : ActionCount(_all.Count) : $"{Rows.Count:N0} of {ActionCount(_all.Count)}";
         OnPropertyChanged(nameof(EmptyTitle));
         OnPropertyChanged(nameof(EmptyText));
         CountChecked();

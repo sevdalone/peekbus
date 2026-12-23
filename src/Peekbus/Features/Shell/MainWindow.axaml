@@ -27,7 +27,7 @@
         </TextBox>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
         <Button x:Name="AskAiButton" Classes="quiet" Command="{Binding ShowAskCommand}" IsVisible="{Binding IsConnected}" ToolTip.Tip="Ask about queues and messages in plain words"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="message-question" Size="15" /><TextBlock Text="Ask AI" /></StackPanel></Button>
-        <Button x:Name="LockButton" Classes.unlocked="{Binding IsUnlocked}" Command="{Binding ToggleLockCommand}" ToolTip.Tip="{Binding LockHint}" IsVisible="{Binding IsConnected}">
+        <Button x:Name="LockButton" Classes.unlocked="{Binding IsUnlocked}" Command="{Binding ToggleLockCommand}" ToolTip.Tip="{Binding LockHint}" ToolTip.ShowOnDisabled="True" IsVisible="{Binding IsConnected}">
           <StackPanel Orientation="Horizontal" Spacing="7"><Panel><s:Icon Kind="lock" Size="14" IsVisible="{Binding IsReadOnly}" /><s:Icon Kind="lock-open" Size="14" IsVisible="{Binding IsUnlocked}" /></Panel><TextBlock Text="{Binding LockText}" /></StackPanel>
         </Button>
         </StackPanel>

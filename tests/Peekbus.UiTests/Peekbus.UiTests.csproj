@@ -10,6 +10,7 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Avalonia.Headless.XUnit" />
     <Using Include="Xunit" />
+    <Compile Include="../Peekbus.UnitTests/FakeRabbit.cs" />
     <ProjectReference Include="../../src/Peekbus/Peekbus.csproj" />
   </ItemGroup>
 </Project>

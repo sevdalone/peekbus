@@ -1,15 +1,23 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Connections" x:Class="Peekbus.Features.Connections.ConnectView" x:DataType="vm:ConnectViewModel">
   <ScrollViewer>
     <StackPanel MaxWidth="520" Margin="24,64" Spacing="18">
-      <StackPanel Spacing="6"><TextBlock Text="Connect to a namespace" FontSize="24" FontWeight="SemiBold" /><TextBlock Text="Peekbus opens it read-only. Nothing changes until you unlock it." Classes="muted wrap" /></StackPanel>
+      <StackPanel Spacing="6"><TextBlock Text="{Binding Title}" FontSize="24" FontWeight="SemiBold" /><TextBlock Text="{Binding Promise}" Classes="muted wrap" /></StackPanel>
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"><StackPanel Orientation="Horizontal">
         <Button Classes="tab" Classes.on="{Binding UsesConnectionString}" Command="{Binding UseConnectionStringCommand}" Content="Connection string" />
-        <Button Classes="tab" Classes.on="{Binding IsSignIn}" Command="{Binding UseSignInCommand}" Content="Microsoft sign-in" /></StackPanel></Border>
+        <Button Classes="tab" Classes.on="{Binding IsSignIn}" Command="{Binding UseSignInCommand}" Content="Microsoft sign-in" />
+        <Button x:Name="RabbitTab" Classes="tab" Classes.on="{Binding UsesRabbit}" Command="{Binding UseRabbitCommand}" Content="RabbitMQ" /></StackPanel></Border>
       <StackPanel Spacing="6" IsVisible="{Binding UsesConnectionString}">
         <TextBlock Text="Connection string" Classes="strong" />
         <TextBox x:Name="ConnectionBox" Text="{Binding ConnectionString}" PasswordChar="•" RevealPassword="{Binding #Reveal.IsChecked}" PlaceholderText="Endpoint=sb://" AutomationProperties.Name="Connection string"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
         <CheckBox x:Name="Reveal" Content="Show it" />
         <TextBlock Text="Stored in your system keychain, never in a file. It needs Manage rights to list entities." Classes="muted wrap" />
+      </StackPanel>
+      <StackPanel Spacing="14" IsVisible="{Binding UsesRabbit}">
+        <StackPanel Spacing="6"><TextBlock Text="Management address" Classes="strong" /><TextBox x:Name="RabbitAddressBox" Text="{Binding RabbitAddress}" PlaceholderText="http://localhost:15672" AutomationProperties.Name="Management address"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel>
+        <Border Classes="note" IsVisible="{Binding SendsPasswordInClear}"><Grid ColumnDefinitions="Auto,*"><s:Icon Kind="triangle-alert" Classes="warn" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="This address isn’t encrypted, so others on the network could read your password. Use https if the server has it." Classes="wrap" /></Grid></Border>
+        <Grid ColumnDefinitions="*,12,*"><StackPanel Spacing="6"><TextBlock Text="User name" Classes="strong" /><TextBox x:Name="RabbitUserBox" Text="{Binding RabbitUser}"  AutomationProperties.Name="User name"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel><StackPanel Spacing="6" Grid.Column="2"><TextBlock Text="Password" Classes="strong" /><TextBox x:Name="RabbitPasswordBox" Text="{Binding RabbitPassword}" PasswordChar="•" AutomationProperties.Name="Password"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel></Grid>
+        <StackPanel Spacing="6"><TextBlock Text="Virtual host" Classes="strong" /><TextBox x:Name="VirtualHostBox" Text="{Binding VirtualHost}"  AutomationProperties.Name="Virtual host"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel>
+        <TextBlock Text="Peekbus reads through RabbitMQ’s management plugin, so the user needs the management tag. The password is stored in your system keychain, never in a file." Classes="muted wrap" />
       </StackPanel>
       <StackPanel Spacing="6" IsVisible="{Binding IsWelcoming}">
         <TextBlock Text="Sign in to see your Service Bus namespaces from every subscription you can read. Your browser opens Microsoft’s own page, so your company’s single sign-on applies." Classes="wrap" />
@@ -52,7 +60,7 @@
         <Button x:Name="AddAccountButton" Classes="link" Margin="-4,0,0,0" HorizontalAlignment="Left" Command="{Binding AddAccountCommand}" Content="Add an account" />
       </StackPanel>
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,16,0,0">
-        <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Just looking?" Classes="strong" /><TextBlock Text="Try everything on a made-up shop. No Azure needed." Classes="muted" /></StackPanel><Button Grid.Column="1" Command="{Binding OpenSampleCommand}" Content="Open sample shop" /></Grid></Border>
+        <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Just looking?" Classes="strong" /><TextBlock Text="Try everything on a made-up shop. No account needed." Classes="muted" /></StackPanel><Button Grid.Column="1" Command="{Binding OpenSampleCommand}" Content="Open sample shop" /></Grid></Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

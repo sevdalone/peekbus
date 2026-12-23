@@ -6,6 +6,10 @@ public enum EntityKind { Queue, Topic, Subscription }
 
 public enum Shelf { Active, DeadLetters }
 
+public enum Broker { ServiceBus, RabbitMq }
+
+public enum ReadCost { None, MarksRedelivered, UsesDelivery, Unreadable }
+
 public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
 {
     public const int PeekedCountLimit = 100;
@@ -18,17 +22,32 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
     public bool IsPartitioned { get; init; }
     public string ForwardsTo { get; init; } = "";
     public bool CountsByPeeking { get; init; }
+    public Broker Broker { get; init; }
+    public ReadCost ReadCost { get; init; }
+    public long DeliveryLimit { get; init; }
+    public string QueueType { get; init; } = "";
+    public string Route { get; init; } = "";
+    public string DeadLettersTo { get; init; } = "";
+    public bool IsDeadLetterQueue { get; init; }
 
-    public string Key => Kind == EntityKind.Subscription ? $"{Topic}/{Name}" : Name;
-    public string ShortName => Name[(Name.LastIndexOf('/') + 1)..];
-    public string Path => Name.LastIndexOf('/') is > 0 and var end ? Name[..end] : "";
-    public string ShortTopic => Topic[(Topic.LastIndexOf('/') + 1)..];
-    public string ShortTarget => ForwardsTo[(ForwardsTo.LastIndexOf('/') + 1)..];
+    public bool IsRabbit => Broker == Broker.RabbitMq;
+    public bool IsBinding => IsRabbit && Kind == EntityKind.Subscription;
+    public bool MayChange => !IsRabbit;
+    public bool MayRead => ReadCost is ReadCost.None or ReadCost.MarksRedelivered;
+    public Shelf? OnlyShelf => IsRabbit && Kind == EntityKind.Queue ? IsDeadLetterQueue ? Shelf.DeadLetters : Shelf.Active : null;
+    public bool ToExchange { get; init; }
+    public string Key => IsRabbit && Kind == EntityKind.Topic ? $"{Name} (exchange)" : IsBinding ? $"{Topic}/{Name}/{Route}" : Kind == EntityKind.Subscription ? $"{Topic}/{Name}" : Name;
+    public string ShortName => Last(Name);
+    public string Path => !IsRabbit && Name.LastIndexOf('/') is > 0 and var end ? Name[..end] : "";
+    public string ShortTopic => Last(Topic);
+    public string ShortTarget => Last(ForwardsTo);
+    public bool ShowsForward => Forwards && !IsBinding;
     public bool Forwards => ForwardsTo.Length > 0;
     public string SendTarget => Kind == EntityKind.Subscription ? Topic : Name;
-    public bool HoldsMessages => Kind != EntityKind.Topic;
+    public bool HoldsMessages => Kind != EntityKind.Topic && !IsBinding;
     public long Count(Shelf shelf) => shelf == Shelf.Active ? Active : DeadLetters;
     public bool MayHoldMore(Shelf shelf) => CountsByPeeking && Count(shelf) >= PeekedCountLimit;
+    private string Last(string name) => IsRabbit ? name : name[(name.LastIndexOf('/') + 1)..];
     public string CountText(Shelf shelf) => $"{Count(shelf):N0}{(MayHoldMore(shelf) ? "+" : "")}";
 }
 
@@ -40,6 +59,11 @@ public sealed class BusMessage
 
     public required long Sequence { get; init; }
     public required DateTimeOffset Enqueued { get; init; }
+    public bool IsTimed => Enqueued != default;
+    public string Exchange { get; init; } = "";
+    public string RoutingKey { get; init; } = "";
+    public long FullSize { get; init; }
+    public bool IsCut => FullSize > Body.Length;
     public required ReadOnlyMemory<byte> Body { get; init; }
     public string Subject { get; init; } = "";
     public string MessageId { get; init; } = "";

@@ -94,7 +94,7 @@ public sealed partial class AskViewModel : ObservableObject
         {
             if (change.PropertyName == nameof(CloudSetupViewModel.Service)) OnPropertyChanged(nameof(ShowsPermission));
         };
-        _instructions = $"You answer questions about {connection.Name}, one Azure Service Bus namespace, inside the Peekbus app. {BusTools.Guidance} "
+        _instructions = $"You answer questions about {connection.Name}, one {(connection.IsRabbit ? "RabbitMQ virtual host" : "Azure Service Bus namespace")}, inside the Peekbus app. {BusTools.Guidance} "
             + "Look things up before you answer, and never guess names or counts. Give the conclusion first, then the evidence: exact queue names, errors and counts. "
             + "Keep it short. Use plain sentences or a short list, no tables. Say so when you could not check something. "
             + $"It is now {clock.GetUtcNow():yyyy-MM-dd HH:mm} UTC.";

@@ -124,7 +124,7 @@ public sealed class FlowMapCanvas : Control
             DrawNode(context, Fades(node) ? faded : paint, node);
         }
         if (Plan.LooseQueuesAt >= from && Plan.LooseQueuesAt <= to)
-            context.DrawText(paint.Text("Queues no topic forwards to", paint.Ink, 14, FontWeight.SemiBold), new Point(Side, Plan.LooseQueuesAt));
+            context.DrawText(paint.Text(Plan.Nodes.Any(n => n.Entity?.IsRabbit == true) ? "Queues without a binding" : "Queues no topic forwards to", paint.Ink, 14, FontWeight.SemiBold), new Point(Side, Plan.LooseQueuesAt));
     }
 
     private void DrawLink(DrawingContext context, Paint paint, FlowNode from, FlowNode to)

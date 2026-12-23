@@ -5,7 +5,7 @@ using Peekbus.Features.Messages;
 
 namespace Peekbus.Features.Flow;
 
-public sealed partial class FlowMapViewModel(IBus bus, Action<BusEntity, Shelf, string> open, Action close) : ObservableObject
+public sealed partial class FlowMapViewModel(IBus bus, Action<BusEntity, Shelf, string> open, Action close, Action<Action>? beforeReading = null) : ObservableObject
 {
     private const int ShortestTrace = 2;
 
@@ -22,7 +22,7 @@ public sealed partial class FlowMapViewModel(IBus bus, Action<BusEntity, Shelf, 
     [ObservableProperty]
     private bool _onlyDead;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSelection), nameof(SelectedName), nameof(SelectedCounts), nameof(CanOpenDead), nameof(CanOpenActive), nameof(CanOpenTopic))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSelection), nameof(SelectedName), nameof(SelectedCounts), nameof(CanOpenDead), nameof(CanOpenActive), nameof(CanOpenTopic), nameof(OpenTopicLabel))]
     private FlowNode? _selected;
 
     [ObservableProperty]
@@ -48,12 +48,16 @@ public sealed partial class FlowMapViewModel(IBus bus, Action<BusEntity, Shelf, 
     {
         null => "",
         { Entity: null } => "Messages are forwarded here, but this namespace has no such queue or topic.",
+        { Entity: { IsBinding: true } binding } => $"{binding.Topic} sends {(binding.Route == "every message" ? "every message" : $"messages with {binding.Route}")} to {binding.ForwardsTo}",
+        { Entity: { Kind: EntityKind.Topic, IsRabbit: true }, After.Count: var count, Column: FlowColumn.Topics } => count == 1 ? "1 binding" : $"{count} bindings",
+        { Entity: { Kind: EntityKind.Topic, IsRabbit: true } } => "exchange",
         { Entity: { Kind: EntityKind.Topic }, After.Count: var count, Column: FlowColumn.Topics } => count == 1 ? "1 subscription" : $"{count} subscriptions",
         { Entity.Kind: EntityKind.Topic } => "topic",
         { Entity: { } place } => $"{place.CountText(Shelf.DeadLetters)} {(place.DeadLetters == 1 ? "dead letter" : "dead letters")}, {place.CountText(Shelf.Active)} active",
     };
     public bool CanOpenDead => Selected?.Entity is { HoldsMessages: true, DeadLetters: > 0 };
     public bool CanOpenActive => Selected?.Entity is { HoldsMessages: true };
+    public string OpenTopicLabel => Selected?.Entity?.IsRabbit == true ? "Open exchange" : "Open topic";
     public bool CanOpenTopic => Selected?.Entity is { Kind: EntityKind.Topic };
 
     partial void OnFilterChanged(string value) => Arrange();
@@ -90,7 +94,14 @@ public sealed partial class FlowMapViewModel(IBus bus, Action<BusEntity, Shelf, 
     }
 
     [RelayCommand]
-    private async Task Trace()
+    private Task Trace()
+    {
+        if (beforeReading is null || TraceText.Trim().Length < ShortestTrace) return Follow();
+        beforeReading(() => _ = Follow());
+        return Task.CompletedTask;
+    }
+
+    private async Task Follow()
     {
         var text = TraceText.Trim();
         StopTrace();

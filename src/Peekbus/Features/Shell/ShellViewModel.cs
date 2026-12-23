@@ -60,7 +60,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Tree = new EntityTreeViewModel(folder);
         Tree.Opened += entity =>
         {
-            if (!_isOpeningByIntent && Messages.Entity?.Key != entity.Key)
+            if (!_isOpeningByIntent && Messages.Entity?.Key != Destination(entity).Key)
                 _ = Open(entity, BestShelf(entity), MessageFilter.None);
         };
         Tree.Hovered += entity => _ = _bus?.Warm(entity, BestShelf(entity));
@@ -74,6 +74,8 @@ public sealed partial class ShellViewModel : ObservableObject
             {
                 ShowSubscriptions();
                 OnPropertyChanged(nameof(NewMessageHint));
+                OnPropertyChanged(nameof(MayWrite));
+                ShowReading();
             }
         };
     }
@@ -150,6 +152,10 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsSettingUpAi => AiApps is not null;
     public bool IsPlanning => Plan is not null;
     public bool IsInspecting => Plan is null && Compose is null;
+    public bool MayWrite => Messages.Entity is { MayChange: true };
+    private bool NeedsUnlockToRead => Messages.Entity?.ReadCost == ReadCost.UsesDelivery && !IsUnlocked;
+    public string ReadLabel => NeedsUnlockToRead ? "Unlock for 10 minutes" : Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Read once" : "Read messages";
+    public string ReadNote => Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Peekbus asks again before every read of this queue." : $"Peekbus won’t ask again until you leave {ConnectionName}.";
     public string NewMessageHint => $"Write a message to {(Messages.Entity is { } entity ? entity.SendTarget : "this queue")} ({(OperatingSystem.IsMacOS() ? "⌘N" : "Ctrl N")})";
     public bool IsComposing => Compose is not null;
     public bool CanCopy => Inspector.CanCopy;
@@ -162,8 +168,9 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsAsking => Question is not null;
     public bool IsUnlocked => _writeLock.IsOpen;
     public bool IsReadOnly => !IsUnlocked;
+    private bool MayUnlock => CommandContext.CanUnlock(_entities);
     public string LockText => IsUnlocked ? $"Unlocked, {Math.Ceiling(_writeLock.Remaining.TotalMinutes):F0} min left" : "Read-only";
-    public string LockHint => IsUnlocked ? "Make read-only now" : "Allow send, resend, delete and purge for 10 minutes";
+    public string LockHint => IsUnlocked ? "Make read-only now" : !MayUnlock ? "Peekbus only reads RabbitMQ for now" : Connection is { IsRabbit: true } ? "Allow reads that can remove messages for 10 minutes" : "Allow send, resend, delete and purge for 10 minutes";
 
     partial void OnEverywhereChanged(EverywhereViewModel? value)
     {
@@ -309,7 +316,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private void RemoveConnection()
     {
         if (Connection is not { } connection || Plan is { IsRunning: true }) return;
-        Question = new Question($"Forget {connection.Name}? This deletes its saved connection from this computer. Nothing changes in Azure.", "Forget it", () => _ = Forget(connection));
+        Question = new Question($"Forget {connection.Name}? This deletes its saved connection from this computer. Nothing changes {(connection.IsRabbit ? "in RabbitMQ" : "in Azure")}.", "Forget it", () => _ = Forget(connection));
     }
 
     private async Task Forget(Connection connection)
@@ -423,6 +430,7 @@ public sealed partial class ShellViewModel : ObservableObject
             ? [.. _entities.Where(e => e.Kind == EntityKind.Subscription && e.Topic == topic.Name)] : [];
         if (!found.SequenceEqual(Subscriptions)) Subscriptions = found;
         NoSubscriptions = found.Count > 0 || Messages.Entity is not { Kind: EntityKind.Topic } ? ""
+            : Messages.Entity.IsRabbit ? "Nothing is bound to this exchange, so messages sent to it are dropped."
             : IsLoading ? "Peekbus hasn’t read this topic’s subscriptions yet." : "Nothing subscribes to this topic, so messages sent to it are dropped.";
     }
 
@@ -437,9 +445,11 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         _entities = entities;
         Tree.Show(entities);
+        ToggleLockCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(LockHint));
         Flow?.Show(entities);
         foreach (var draft in _drafts.Values) draft.Show(entities);
-        if (Messages.Entity is { } open && entities.FirstOrDefault(e => e.Key == open.Key && e.Kind == open.Kind) is { } updated) Messages.Entity = updated;
+        if (Messages.Entity is { } open && entities.FirstOrDefault(e => e.Key == open.Key && e.Kind == open.Kind) is { } updated) Messages.Counted(updated);
         ShowSubscriptions();
     }
 
@@ -455,10 +465,11 @@ public sealed partial class ShellViewModel : ObservableObject
             : (_clock.GetUtcNow() - _countsRead).TotalSeconds is var age and >= 5 ? $"Counts read {age:F0} s ago" : "Counts are current";
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(MayUnlock))]
     private void ToggleLock()
     {
         if (_writeLock.IsOpen) _writeLock.Close();
+        else if (!MayUnlock) return;
         else _writeLock.Open();
         ShowLock();
     }
@@ -469,9 +480,33 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsReadOnly));
         OnPropertyChanged(nameof(LockText));
         OnPropertyChanged(nameof(LockHint));
+        ShowReading();
         Plan?.LockChanged();
         Compose?.LockChanged();
     }
+
+    private void ShowReading()
+    {
+        OnPropertyChanged(nameof(ReadLabel));
+        OnPropertyChanged(nameof(ReadNote));
+    }
+
+    [RelayCommand]
+    private async Task ReadMessages()
+    {
+        if (NeedsUnlockToRead) ToggleLock();
+        else if (Messages.AsksFirst) await Messages.ReadAnyway();
+    }
+
+    private void BeforeReadingAll(Action read)
+    {
+        var queues = _entities.Count(e => e is { HoldsMessages: true, ReadCost: ReadCost.MarksRedelivered } && e.Active + e.DeadLetters > 0);
+        if (queues == 0) read();
+        else Question = new Question($"This reads the messages in {(queues == 1 ? "1 queue" : $"{queues:N0} queues")} and puts them back. Your apps then see them marked as redelivered.", "Search them", read);
+    }
+
+    private BusEntity Destination(BusEntity entity) => !entity.IsBinding ? entity
+        : _entities.FirstOrDefault(e => e.Name == entity.ForwardsTo && e.Kind == (entity.ToExchange ? EntityKind.Topic : EntityKind.Queue)) ?? entity;
 
     [RelayCommand]
     private Task ShowActive() => SwitchShelf(Shelf.Active);
@@ -498,7 +533,8 @@ public sealed partial class ShellViewModel : ObservableObject
         _isOpeningByIntent = true;
         Tree.Select(entity);
         _isOpeningByIntent = false;
-        return await Messages.Open(entity, shelf, filter);
+        var place = Destination(entity);
+        return await Messages.Open(place, entity.IsBinding ? BestShelf(place) : shelf, filter);
     }
 
     [RelayCommand]
@@ -580,9 +616,17 @@ public sealed partial class ShellViewModel : ObservableObject
         Plan = review;
     }
 
-    private async Task FindEverywhere(string text)
+    private Task FindEverywhere(string text)
     {
-        if (_bus is null || Plan is { IsRunning: true }) return;
+        if (_bus is null || Plan is { IsRunning: true }) return Task.CompletedTask;
+        if (Connection is not { IsRabbit: true }) return SearchAll(text);
+        BeforeReadingAll(() => _ = SearchAll(text));
+        return Task.CompletedTask;
+    }
+
+    private async Task SearchAll(string text)
+    {
+        if (_bus is null) return;
         Plan = null;
         LeaveForm();
         Compose = null;
@@ -603,7 +647,7 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     public void NewMessage()
     {
-        if (Messages.Entity is { } entity) Write(entity);
+        if (Messages.Entity is { MayChange: true } entity) Write(entity);
     }
 
     [RelayCommand]
@@ -653,7 +697,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Compose = null;
         Everywhere?.Close();
         Ask = null;
-        var map = new FlowMapViewModel(bus, (entity, shelf, text) => _ = Open(entity, shelf, new MessageFilter("", text)), () => Flow = null);
+        var map = new FlowMapViewModel(bus, (entity, shelf, text) => _ = Open(entity, shelf, new MessageFilter("", text)), () => Flow = null, Connection is { IsRabbit: true } ? BeforeReadingAll : null);
         map.Show(_entities);
         Flow = map;
     }

@@ -12,8 +12,11 @@ public sealed class GuardedBus(IBus inner, WriteLock writeLock) : IBus
 
     public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => inner.Recount(entity, cancel);
 
-    public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) =>
-        inner.Peek(entity, shelf, fromSequence, count, cancel);
+    public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel)
+    {
+        if (entity.ReadCost == ReadCost.UsesDelivery) writeLock.Demand();
+        return inner.Peek(entity, shelf, fromSequence, count, cancel);
+    }
 
     public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) =>
         inner.PeekBack(entity, shelf, beforeSequence, count, cancel);

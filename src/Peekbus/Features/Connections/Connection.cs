@@ -3,11 +3,12 @@ using System.Text.Json.Serialization;
 using Azure.Messaging.ServiceBus;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Compose;
+using Peekbus.Features.Rabbit;
 using Peekbus.Platform;
 
 namespace Peekbus.Features.Connections;
 
-public enum ConnectionKind { ConnectionString, MicrosoftSignIn, Sample }
+public enum ConnectionKind { ConnectionString, MicrosoftSignIn, Sample, RabbitMq }
 
 public sealed record Connection(string Id, string Name, ConnectionKind Kind, string Host)
 {
@@ -17,6 +18,10 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
     public string Subscription { get; init; } = "";
     public string Tenant { get; init; } = "";
     public string Home { get; init; } = "";
+    public string User { get; init; } = "";
+    public string VirtualHost { get; init; } = "";
+    public bool IsRabbit => Kind == ConnectionKind.RabbitMq;
+    public bool HasSecret => Kind is ConnectionKind.ConnectionString or ConnectionKind.RabbitMq;
     public AzureAccount Account => new(Subscription, Tenant, "") { Home = Home };
 }
 
@@ -47,18 +52,25 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         return new Candidate(new Connection(IdFor(full, ConnectionKind.MicrosoftSignIn), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full) { Subscription = account?.Subscription ?? "", Tenant = account?.Tenant ?? "", Home = account?.Home ?? "" }, "");
     }
 
-    private string IdFor(string host, ConnectionKind kind) =>
-        Load().Find(c => c.Kind == kind && c.Host.Equals(host, StringComparison.OrdinalIgnoreCase))?.Id ?? Guid.NewGuid().ToString("N");
+    public Candidate FromRabbit(string address, string user, string password, string virtualHost)
+    {
+        var place = RabbitAddress.Parse(address, user, virtualHost);
+        var host = place.Management.ToString();
+        return new Candidate(new Connection(IdFor(host, ConnectionKind.RabbitMq, place.VirtualHost), place.Name, ConnectionKind.RabbitMq, host) { User = place.User, VirtualHost = place.VirtualHost }, password);
+    }
+
+    private string IdFor(string host, ConnectionKind kind, string virtualHost = "") =>
+        Load().Find(c => c.Kind == kind && c.VirtualHost == virtualHost && c.Host.Equals(host, StringComparison.OrdinalIgnoreCase))?.Id ?? Guid.NewGuid().ToString("N");
 
     public void Keep(Candidate candidate)
     {
-        if (candidate.Connection.Kind == ConnectionKind.ConnectionString) secrets.Save(candidate.Connection.Id, candidate.Secret);
+        if (candidate.Connection.HasSecret) secrets.Save(candidate.Connection.Id, candidate.Secret);
         Save([.. Load().Where(c => c.Id != candidate.Connection.Id), candidate.Connection]);
     }
 
     public void Remove(Connection connection)
     {
-        if (connection.Kind == ConnectionKind.ConnectionString) secrets.Delete(connection.Id);
+        if (connection.HasSecret) secrets.Delete(connection.Id);
         folder.Delete(CacheName(connection));
         folder.Delete(ScheduledName(connection));
         Save([.. Load().Where(c => c.Id != connection.Id)]);
@@ -73,13 +85,14 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         return changed;
     }
 
-    public IBus Open(Connection connection) => Open(new Candidate(connection, connection.Kind == ConnectionKind.ConnectionString ? secrets.Read(connection.Id) : ""));
+    public IBus Open(Connection connection) => Open(new Candidate(connection, connection.HasSecret ? secrets.Read(connection.Id) : ""));
 
     public IBus Open(Candidate candidate) => connect(candidate);
 
     public static Func<Candidate, IBus> Using(IAzureAccounts accounts) => candidate => candidate.Connection.Kind switch
     {
         ConnectionKind.Sample => new SampleBus(TimeProvider.System),
+        ConnectionKind.RabbitMq => new RabbitBus(new RabbitAddress(new Uri(candidate.Connection.Host), candidate.Connection.User, candidate.Connection.VirtualHost), candidate.Secret),
         ConnectionKind.ConnectionString => AzureBus.FromConnectionString(candidate.Secret),
         _ => AzureBus.FromCredential(candidate.Connection.Host, accounts.For(candidate.Connection.Account)),
     };

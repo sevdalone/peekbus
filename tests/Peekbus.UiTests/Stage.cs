@@ -18,10 +18,12 @@ using Peekbus.Platform;
 
 namespace Peekbus.UiTests;
 
-internal sealed class NoSecrets : ISecretStore
+internal sealed class FakeSecrets : ISecretStore
 {
-    public void Save(string id, string secret) { }
-    public string Read(string id) => throw new SecretStoreException("The keychain is locked.");
+    private readonly Dictionary<string, string> _saved = [];
+    public bool Remembers { get; set; }
+    public void Save(string id, string secret) => _saved[id] = secret;
+    public string Read(string id) => Remembers ? _saved[id] : throw new SecretStoreException("The keychain is locked.");
     public void Delete(string id) { }
 }
 
@@ -145,6 +147,7 @@ internal sealed class Stage : IDisposable
 
     public Func<Candidate, IBus> Connector { get; set; } = _ => new SampleBus(TimeProvider.System);
     public FakeAzure Azure { get; } = new();
+    public FakeSecrets Secrets { get; } = new();
     public FakeAi Ai { get; } = new();
     public ShellViewModel Shell { get; }
     public MainWindow Window { get; }
@@ -154,7 +157,7 @@ internal sealed class Stage : IDisposable
     {
         Application.Current!.RequestedThemeVariant = theme;
         var folder = new AppFolder(_home);
-        Shell = new ShellViewModel(new ConnectionStore(folder, new NoSecrets(), candidate => Connector(candidate)), folder, Azure, Azure, Ai, TimeProvider.System);
+        Shell = new ShellViewModel(new ConnectionStore(folder, Secrets, candidate => Connector(candidate)), folder, Azure, Azure, Ai, TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
     }

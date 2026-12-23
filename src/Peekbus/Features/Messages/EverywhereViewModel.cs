@@ -24,6 +24,8 @@ public sealed partial class EverywhereViewModel(string text, IBus bus, Action<Hi
     private int _scanned;
     private int _failed;
     private bool _wasCut;
+    private int _skipped;
+    private bool _isRabbit;
 
     [ObservableProperty]
     private string _status = "Searching";
@@ -38,16 +40,18 @@ public sealed partial class EverywhereViewModel(string text, IBus bus, Action<Hi
     private Hit? _selected;
 
     public string Title => $"“{text}” everywhere";
-    public string NothingText => _failed > 0 || _wasCut
+    public string NothingText => _failed > 0 || _wasCut || _skipped > 0
         ? "Some places weren’t searched to the end, so it may still be there."
-        : "No waiting or dead-lettered message has this text. Service Bus doesn’t keep messages that were already processed.";
+        : "No waiting or dead-lettered message has this text. Service Bus doesn’t keep messages that were already processed.".Replace("Service Bus", _isRabbit ? "RabbitMQ" : "Service Bus");
     public ObservableCollection<Hit> Hits { get; } = [];
 
     public async Task Search(IReadOnlyList<BusEntity> entities)
     {
-        var shelves = entities.Where(e => e.HoldsMessages)
+        var shelves = entities.Where(e => e is { HoldsMessages: true, MayRead: true })
             .SelectMany(e => new[] { (Entity: e, Shelf: Shelf.DeadLetters), (Entity: e, Shelf: Shelf.Active) })
             .Where(p => p.Entity.Count(p.Shelf) > 0).OrderByDescending(p => p.Shelf).ToList();
+        _skipped = entities.Count(e => e is { HoldsMessages: true, MayRead: false });
+        _isRabbit = entities.Any(e => e.IsRabbit);
         var matches = new MessageFilter("", text).Compile();
         using var slots = new SemaphoreSlim(8);
         await Task.WhenAll(shelves.Select(p => Scan(p.Entity, p.Shelf, matches, slots)));
@@ -77,7 +81,11 @@ public sealed partial class EverywhereViewModel(string text, IBus bus, Action<Hi
                     _scanned += page.Count;
                     read += page.Count;
                     ShowStatus();
-                    if (page.Count < PageSize) return;
+                    if (page.Count < PageSize)
+                    {
+                        if (entity.IsRabbit && read < entity.Count(shelf)) break;
+                        return;
+                    }
                     from = page[^1].Sequence + 1;
                     if (read >= LimitPerShelf) break;
                 }
@@ -102,6 +110,7 @@ public sealed partial class EverywhereViewModel(string text, IBus bus, Action<Hi
         var found = Hits.Count == 1 ? "1 match" : $"{Hits.Count:N0} matches";
         Status = $"{found} in {_scanned:N0} messages{(IsSearching ? " so far" : "")}"
             + (_failed > 0 ? $". {_failed} {(_failed == 1 ? "place" : "places")} couldn’t be read." : "")
+            + (_skipped > 0 ? $". Skipped {_skipped} {(_skipped == 1 ? "queue" : "queues")} that can’t be read safely." : "")
             + (_wasCut ? ". Stopped at the search limit, so there may be more." : "");
     }
 

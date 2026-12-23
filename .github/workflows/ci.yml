@@ -54,5 +54,5 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.405
-      - name: Service Bus emulator tests
+      - name: Service Bus emulator and RabbitMQ tests
         run: dotnet run --project tests/Peekbus.IntegrationTests -c Release

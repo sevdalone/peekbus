@@ -9,7 +9,7 @@ internal static class Friendly
 {
     public static bool Expected(Exception failure) => failure is
         ServiceBusException or RequestFailedException or AuthenticationFailedException or UnauthorizedAccessException or
-        SecretStoreException or InvalidOperationException or FormatException or ArgumentException or TimeoutException or
+        SecretStoreException or InvalidOperationException or NotSupportedException or FormatException or ArgumentException or TimeoutException or
         IOException or System.Net.Sockets.SocketException or AggregateException;
 
     public static string Explain(Exception failure) => failure switch

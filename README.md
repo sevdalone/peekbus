@@ -2,7 +2,7 @@
 
 # Peekbus
 
-A fast desktop app for Azure Service Bus, on Windows, macOS and Linux. See what is stuck in your queues, find out why, and fix it.
+A fast desktop app for Azure Service Bus and RabbitMQ, on Windows, macOS and Linux. See what is stuck in your queues, find out why, and fix it.
 
 ![Dead letters of a subscription, grouped by error, with one message open](docs/workbench.png)
 
@@ -33,12 +33,14 @@ The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt
 
 Choose **Open sample shop** to try everything on made-up data, without Azure.
 
-For your own namespace, paste a connection string or use Microsoft sign-in, through your browser or the Azure CLI. Peekbus then lists your namespaces. You need Manage rights, or the **Azure Service Bus Data Owner** role. The [manual](docs/MANUAL.md) covers the rest.
+For **RabbitMQ**, enter the address of its management page, a user and a password. Peekbus only reads RabbitMQ for now, and asks before it reads messages.
+
+For your own Service Bus namespace, paste a connection string or use Microsoft sign-in, through your browser or the Azure CLI. Peekbus then lists your namespaces. You need Manage rights, or the **Azure Service Bus Data Owner** role. The [manual](docs/MANUAL.md) covers the rest.
 
 ## Safety and privacy
 
 - Every namespace opens read-only. Changes need an unlock, which ends after 10 minutes.
-- Connection strings, sign-ins and API keys stay in your system's keychain. On Windows, the Microsoft sign-in is in an encrypted file that only your account can read.
+- Connection strings, passwords, sign-ins and API keys stay in your system's keychain. On Windows, the Microsoft sign-in is in an encrypted file that only your account can read.
 - Message contents are never written to disk, and Peekbus collects no usage data.
 - AI only reads. Nothing goes to a cloud model until you allow it for that namespace.
 
@@ -64,4 +66,4 @@ To release, set the version in `Directory.Build.props`, add it to `docs/RELEASE_
 
 ## License
 
-[MIT](LICENSE). Peekbus is not affiliated with or endorsed by Microsoft. See the [release notes](docs/RELEASE_NOTES.md) for what's new.
+[MIT](LICENSE). Peekbus is not affiliated with or endorsed by Microsoft or the makers of RabbitMQ. See the [release notes](docs/RELEASE_NOTES.md) for what's new.

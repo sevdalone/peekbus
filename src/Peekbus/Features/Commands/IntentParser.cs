@@ -6,6 +6,7 @@ namespace Peekbus.Features.Commands;
 
 public sealed record CommandContext(IReadOnlyList<BusEntity> Entities, string CurrentKey, bool IsUnlocked)
 {
+    public static bool CanUnlock(IReadOnlyList<BusEntity> entities) => !entities.Any(e => e.IsRabbit) || entities.Any(e => e.ReadCost == ReadCost.UsesDelivery);
     public IReadOnlyList<Connection> OtherConnections { get; init; } = [];
 }
 
@@ -65,19 +66,19 @@ public static class IntentParser
         var worst = context.Entities.Where(e => e.DeadLetters > 0 && e.Key != context.CurrentKey).OrderByDescending(e => e.DeadLetters).Take(3)
             .Select(e => Open(e, Shelf.DeadLetters));
         var current = Current(context);
-        var here = current is { DeadLetters: > 0 } ? [Resend(current, MessageFilter.None)] : Array.Empty<Suggestion>();
+        var here = current is { DeadLetters: > 0, MayChange: true } ? [Resend(current, MessageFilter.None)] : Array.Empty<Suggestion>();
         return [.. worst, .. here, .. AllActions(context)];
     }
 
     private static IEnumerable<Suggestion> AllActions(CommandContext context) =>
     [
-        context.IsUnlocked
-            ? new("Make read-only", "Block changes to this namespace", "lock", new Intent.MakeReadOnly())
-            : new("Unlock for 10 minutes", "Allow send, resend, delete and purge", "lock-open", new Intent.Unlock()),
+        .. context.IsUnlocked ? [new("Make read-only", "Block changes to this namespace", "lock", new Intent.MakeReadOnly())]
+            : !CommandContext.CanUnlock(context.Entities) ? Array.Empty<Suggestion>()
+            : [new("Unlock for 10 minutes", context.Entities.Any(e => e.IsRabbit) ? "Allow reads that can remove messages" : "Allow send, resend, delete and purge", "lock-open", new Intent.Unlock())],
         new("Ask AI", "Ask about queues, errors and messages in plain words", "message-question", new Intent.Ask("")),
         new("Flow map", "See how topics, subscriptions and queues connect", "route", new Intent.FlowMap()),
         new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
-        new("Add a namespace", "Connect with a connection string or Microsoft sign-in", "plus", new Intent.Connect()),
+        new("Add a namespace", "Azure Service Bus or RabbitMQ", "plus", new Intent.Connect()),
         new("AI apps", "Let Claude Code and other AI apps read this namespace", "plug", new Intent.AiApps()),
     ];
 
@@ -98,12 +99,12 @@ public static class IntentParser
         var shelf = query.Contains("dead", StringComparison.OrdinalIgnoreCase) || query.Contains("dlq", StringComparison.OrdinalIgnoreCase)
             ? Shelf.DeadLetters
             : (Shelf?)null;
-        return Rank(query, context, _ => true).Select(e => Open(e, shelf ?? (e.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active)));
+        return Rank(query, context, e => !e.IsBinding).Select(e => Open(e, shelf ?? (e.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active)));
     }
 
     private static Suggestion Open(BusEntity entity, Shelf shelf) => new(
         $"Open {Display(entity)}",
-        (!entity.HoldsMessages ? "topic"
+        (!entity.HoldsMessages ? entity.IsRabbit ? "exchange" : "topic"
             : entity.DeadLetters > 0 ? $"{Count(entity.DeadLetters, "dead letter")}, {entity.Active:N0} active"
             : $"{entity.Active:N0} active") + Place(entity),
         entity.Kind switch { EntityKind.Queue => "inbox", EntityKind.Topic => "waypoints", _ => "git-branch" },
@@ -136,7 +137,7 @@ public static class IntentParser
         var split = $" {rest} ".IndexOf(" where ", StringComparison.OrdinalIgnoreCase);
         var target = split < 0 ? rest : rest[..Math.Max(0, split - 1)];
         var filter = split < 0 ? MessageFilter.None : ParseFilter(rest[Math.Min(rest.Length, split + 5)..].Trim());
-        return Rank(target, context, e => e.DeadLetters > 0).Select(e => build(e, filter));
+        return Rank(target, context, e => e is { DeadLetters: > 0, MayChange: true }).Select(e => build(e, filter));
     }
 
     private static MessageFilter ParseFilter(string text)
@@ -161,14 +162,14 @@ public static class IntentParser
         : $"{Count(entity.DeadLetters, "message")}, you review before it runs";
 
     private static IEnumerable<Suggestion> Sends(string rest, CommandContext context) =>
-        Rank(rest, context, e => e.Kind != EntityKind.Subscription || context.Entities.All(o => o.Kind != EntityKind.Topic || o.Name != e.Topic)).Select(e => new Suggestion(
+        Rank(rest, context, e => e.MayChange && (e.Kind != EntityKind.Subscription || context.Entities.All(o => o.Kind != EntityKind.Topic || o.Name != e.Topic))).Select(e => new Suggestion(
             $"New message to {(e.Kind == EntityKind.Subscription ? e.ShortTopic : e.ShortName)}", (e.Kind == EntityKind.Queue ? "queue" : "topic") + Place(e) + ", write it and review before it goes", "pencil", new Intent.Compose(e)));
 
     private static IEnumerable<Suggestion> Purges(string rest, CommandContext context)
     {
         var active = rest.Contains("active", StringComparison.OrdinalIgnoreCase);
         var shelf = active ? Shelf.Active : Shelf.DeadLetters;
-        return Rank(rest, context, e => e.HoldsMessages && e.Count(shelf) > 0 && !(active && e.RequiresSession)).Select(e => new Suggestion(
+        return Rank(rest, context, e => e.HoldsMessages && e.MayChange && e.Count(shelf) > 0 && !(active && e.RequiresSession)).Select(e => new Suggestion(
             $"Purge {(active ? "active messages" : "dead letters")} in {Display(e)}",
             $"{Count(e.Count(shelf), "message")} would be deleted for good, you review before it runs",
             "trash-2", new Intent.Purge(e, shelf)));

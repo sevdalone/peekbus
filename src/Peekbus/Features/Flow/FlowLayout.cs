@@ -35,7 +35,7 @@ public static class FlowLayout
     {
         var places = new Dictionary<string, BusEntity>(StringComparer.OrdinalIgnoreCase);
         foreach (var entity in entities)
-            if (entity.Kind != EntityKind.Subscription) places.TryAdd(entity.Name, entity);
+            if (entity.Kind != EntityKind.Subscription) places.TryAdd(PlaceOf(entity), entity);
         var subscriptions = entities.Where(e => e.Kind == EntityKind.Subscription).ToLookup(e => e.Topic, StringComparer.OrdinalIgnoreCase);
         var topics = new List<FlowNode>();
         var targets = new Dictionary<string, FlowNode>(StringComparer.OrdinalIgnoreCase);
@@ -45,23 +45,23 @@ public static class FlowLayout
         foreach (var topic in places.Values.Where(p => p.Kind == EntityKind.Topic))
         {
             var isNamed = Matches(topic.Name);
-            var shown = subscriptions[topic.Name].Where(s => (isNamed || Matches(s.Name) || Matches(s.ForwardsTo))
-                && (!onlyDead || s.DeadLetters > 0 || (places.GetValueOrDefault(s.ForwardsTo)?.DeadLetters ?? 0) > 0)).ToList();
+            var shown = subscriptions[topic.Name].Where(s => (isNamed || Matches(s.Name) || Matches(s.ForwardsTo) || Matches(s.Route))
+                && (!onlyDead || s.DeadLetters > 0 || (places.GetValueOrDefault(TargetOf(s))?.DeadLetters ?? 0) > 0)).ToList();
             if (shown.Count == 0 && (onlyDead || !isNamed)) continue;
             var node = new FlowNode(topic.Key, topic.ShortName, FlowColumn.Topics, topic);
-            if (!subscriptions[topic.Name].Any()) node.Note = "Nothing subscribes, so messages are dropped";
+            if (!subscriptions[topic.Name].Any()) node.Note = topic.IsRabbit ? "Nothing is bound, so messages are dropped" : "Nothing subscribes, so messages are dropped";
             topics.Add(node);
             foreach (var subscription in shown.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
             {
-                var stop = new FlowNode(subscription.Key, subscription.ShortName, FlowColumn.Subscriptions, subscription);
+                var stop = new FlowNode(subscription.Key, subscription.IsBinding ? subscription.Route : subscription.ShortName, FlowColumn.Subscriptions, subscription);
                 Link(node, stop);
                 if (!subscription.Forwards) continue;
-                if (!targets.TryGetValue(subscription.ForwardsTo, out var target))
+                if (!targets.TryGetValue(TargetOf(subscription), out var target))
                 {
-                    var place = places.GetValueOrDefault(subscription.ForwardsTo);
-                    target = targets[subscription.ForwardsTo] = new FlowNode($"to {subscription.ForwardsTo}", subscription.ShortTarget, FlowColumn.Targets, place)
+                    var place = places.GetValueOrDefault(TargetOf(subscription));
+                    target = targets[TargetOf(subscription)] = new FlowNode($"to {TargetOf(subscription)}", subscription.ShortTarget, FlowColumn.Targets, place)
                     {
-                        Note = place switch { null => "Not found in this namespace", { Kind: EntityKind.Topic } => "topic", { Forwards: true } => $"forwards to {place.ShortTarget}", _ => "" },
+                        Note = place switch { null => "Not found in this namespace", { Kind: EntityKind.Topic, IsRabbit: true } => "exchange", { Kind: EntityKind.Topic } => "topic", { Forwards: true } => $"forwards to {place.ShortTarget}", _ => "" },
                     };
                 }
                 Link(stop, target);
@@ -103,7 +103,7 @@ public static class FlowLayout
             y = Math.Max(y, next) + BetweenGroups - BetweenTopics;
         }
 
-        var loose = places.Values.Where(p => p.Kind == EntityKind.Queue && !targets.ContainsKey(p.Name) && Matches(p.Name) && (!onlyDead || p.DeadLetters > 0))
+        var loose = places.Values.Where(p => p.Kind == EntityKind.Queue && !targets.ContainsKey(PlaceOf(p)) && Matches(p.Name) && (!onlyDead || p.DeadLetters > 0))
             .OrderBy(q => q.Name, StringComparer.OrdinalIgnoreCase).ToList();
         var looseAt = -1.0;
         if (loose.Count > 0)
@@ -119,6 +119,9 @@ public static class FlowLayout
         }
         return new FlowPlan(nodes, nodes.Count == 0 ? 0 : y + Top, looseAt);
     }
+
+    private static string PlaceOf(BusEntity entity) => entity is { IsRabbit: true, Kind: EntityKind.Topic } ? entity.Key : entity.Name;
+    private static string TargetOf(BusEntity from) => from.ToExchange ? new BusEntity(EntityKind.Topic, from.ForwardsTo) { Broker = Broker.RabbitMq }.Key : from.ForwardsTo;
 
     private static long Dead(FlowNode topic) => topic.After.Sum(s => (s.Entity?.DeadLetters ?? 0) + s.After.Sum(t => t.Entity is { HoldsMessages: true } queue ? queue.DeadLetters : 0));
 

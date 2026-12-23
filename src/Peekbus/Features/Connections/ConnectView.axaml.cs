@@ -15,7 +15,7 @@ public sealed partial class ConnectView : UserControl
             if (DataContext is not ConnectViewModel form) return;
             form.PropertyChanged += (_, change) =>
             {
-                if (change.PropertyName is nameof(ConnectViewModel.UsesConnectionString) or nameof(ConnectViewModel.TypesName) or nameof(ConnectViewModel.HasList))
+                if (change.PropertyName is nameof(ConnectViewModel.UsesConnectionString) or nameof(ConnectViewModel.UsesRabbit) or nameof(ConnectViewModel.TypesName) or nameof(ConnectViewModel.HasList))
                     Dispatcher.UIThread.Post(FocusStep);
                 if (change.PropertyName == nameof(ConnectViewModel.Chosen) && form.Chosen is { } chosen) Found.ScrollIntoView(chosen);
             };
@@ -26,7 +26,7 @@ public sealed partial class ConnectView : UserControl
     private void FocusStep()
     {
         if (DataContext is not ConnectViewModel form) return;
-        Control target = form.UsesConnectionString ? ConnectionBox : form.IsNaming ? HostBox : form.IsEmpty ? RenewButton : form.IsChoosing ? NamespaceFilter : ConnectButton;
+        Control target = form.UsesConnectionString ? ConnectionBox : form.UsesRabbit ? RabbitAddressBox : form.IsNaming ? HostBox : form.IsEmpty ? RenewButton : form.IsChoosing ? NamespaceFilter : ConnectButton;
         target.Focus();
     }
 
