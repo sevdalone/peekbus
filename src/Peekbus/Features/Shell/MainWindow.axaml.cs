@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         Columns.ColumnDefinitions[4].MinWidth = 340;
         SizeChanged += (_, change) => CommandBox.Width = Math.Clamp(change.NewSize.Width - 560, 340, 520);
         CommandKey.Text = OperatingSystem.IsMacOS() ? "⌘K" : "Ctrl K";
+        SendKey.Text = OperatingSystem.IsMacOS() ? "⌘Enter" : "Ctrl Enter";
         CommandBox.GotFocus += (_, _) => Shell?.Commands.Open();
         CommandBox.LostFocus += (_, _) => Shell?.Commands.Close();
         CommandBox.AddHandler(KeyDownEvent, OnCommandKey, RoutingStrategies.Tunnel);
@@ -60,7 +61,7 @@ public sealed partial class MainWindow : Window
         if (Shell is not { } shell) return;
         shell.PropertyChanged += (_, change) =>
         {
-            if (change.PropertyName == nameof(ShellViewModel.Plan) && shell.Plan is null) Dispatcher.UIThread.Post(ReturnFocus, DispatcherPriority.Loaded);
+            if (change.PropertyName == nameof(ShellViewModel.Plan) && shell.Plan is null || change.PropertyName == nameof(ShellViewModel.Compose) && shell.Compose is null) Dispatcher.UIThread.Post(ReturnFocus, DispatcherPriority.Loaded);
             if (change.PropertyName == nameof(ShellViewModel.Question) && shell.Question is not null) Dispatcher.UIThread.Post(() => StayButton.Focus(), DispatcherPriority.Loaded);
         };
     }
@@ -105,6 +106,12 @@ public sealed partial class MainWindow : Window
             case Key.R when key.KeyModifiers == command:
                 shell.RefreshCommand.Execute(null);
                 break;
+            case Key.N when key.KeyModifiers == command && shell is { IsConnected: true, IsWorking: true, Compose: null }:
+                shell.NewMessage();
+                break;
+            case Key.Enter when key.KeyModifiers == command && shell.Compose is { } draft:
+                draft.RunCommand.Execute(null);
+                break;
             case Key.Escape when shell.Commands.IsOpen:
                 Messages.FocusTable();
                 break;
@@ -142,6 +149,10 @@ public sealed partial class MainWindow : Window
                     ask.Close();
                     Messages.FocusTable();
                 }
+                break;
+            case Key.Escape when shell.Compose is { } open:
+                open.Close();
+                Messages.FocusTable();
                 break;
             case Key.Escape when shell.Plan is { IsRunning: false } plan:
                 plan.Close();

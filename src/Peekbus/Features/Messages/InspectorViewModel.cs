@@ -35,7 +35,7 @@ public sealed partial class InspectorViewModel : ObservableObject
     public HashSet<int> ChangedLines { get; } = [];
     public event Action? ChangesShown;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasMessage), nameof(Title), nameof(SequenceText), nameof(PropertiesText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasMessage), nameof(Title), nameof(SequenceText), nameof(PropertiesText), nameof(CanCopy))]
     private BusMessage? _message;
 
     [ObservableProperty]
@@ -58,6 +58,7 @@ public sealed partial class InspectorViewModel : ObservableObject
     public bool IsShowingProperties => !IsShowingBody;
     public string Title => Message is null ? "" : Message.Subject.Length > 0 ? Message.Subject : "(no subject)";
     public string SequenceText => Message?.Sequence.ToString() ?? "";
+    public bool CanCopy => Message is { IsEditable: true };
     public string PropertiesText => (Message?.Properties.Count ?? 0).ToString();
 
     [RelayCommand]
@@ -130,11 +131,14 @@ public sealed partial class InspectorViewModel : ObservableObject
         yield return new Fact("Error", message.DeadLetterReason.Length > 0 ? message.Error : "", false, true);
         yield return new Fact("Reason", message.DeadLetterReason != message.Error ? message.DeadLetterReason : "", false, false);
         yield return new Fact("Description", message.DeadLetterDescription, false, false);
-        yield return new Fact("Enqueued", $"{message.Enqueued.ToLocalTime():MMM d, HH:mm:ss}, {Ago(DateTimeOffset.Now - message.Enqueued)}", false, false);
+        if (message.ScheduledFor is { } time) yield return new Fact("Scheduled", $"{time.ToLocalTime():MMM d, HH:mm:ss}, not delivered yet", false, false);
+        else yield return new Fact("Enqueued", $"{message.Enqueued.ToLocalTime():MMM d, HH:mm:ss}, {Ago(DateTimeOffset.Now - message.Enqueued)}", false, false);
         yield return new Fact("Message ID", message.MessageId, true, false);
         yield return new Fact("Correlation", message.CorrelationId, true, false);
         yield return new Fact("Session", message.SessionId, true, false);
         yield return new Fact("Type", message.ContentType, true, false);
+        yield return new Fact("Reply to", message.ReplyToSessionId.Length > 0 ? $"{message.ReplyTo}, session {message.ReplyToSessionId}" : message.ReplyTo, true, false);
+        yield return new Fact("To", message.To, true, false);
     }
 
     internal static string Ago(TimeSpan age) => age switch
@@ -165,10 +169,15 @@ public sealed partial class InspectorViewModel : ObservableObject
 
     internal static string Format(BusMessage message)
     {
-        if (message.Body.Length is 0 or > FormattingLimit || !message.IsEditable) return message.Text;
+        return message.IsEditable ? Indent(message.Body) ?? message.Text : message.Text;
+    }
+
+    internal static string? Indent(ReadOnlyMemory<byte> body)
+    {
+        if (body.Length is 0 or > FormattingLimit) return null;
         try
         {
-            using var json = JsonDocument.Parse(message.Body);
+            using var json = JsonDocument.Parse(body);
             using var buffer = new MemoryStream();
             using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
                 json.WriteTo(writer);
@@ -176,7 +185,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         }
         catch (JsonException)
         {
-            return message.Text;
+            return null;
         }
     }
 }

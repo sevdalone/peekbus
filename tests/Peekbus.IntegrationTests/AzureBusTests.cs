@@ -186,4 +186,67 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.Empty(await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default));
         Assert.Single(await bus.Peek(queue, Shelf.Active, 0, 10, default));
     }
+
+    [Fact]
+    public async Task A_new_message_keeps_every_field_and_property_type()
+    {
+        var name = Name("q");
+        await _admin.CreateQueueAsync(name);
+        var queue = new BusEntity(EntityKind.Queue, name);
+        await using var bus = Bus();
+        var message = new Outgoing("""{"order":1}"""u8.ToArray())
+        {
+            Subject = "OrderPlaced", MessageId = "mine", CorrelationId = "c1", SessionId = "s1", ContentType = "application/json", ReplyTo = "answers", ReplyToSessionId = "r1", To = "billing",
+            Properties = new Dictionary<string, object> { ["Attempt"] = 3L, ["Rush"] = true, ["Source"] = "web" },
+        };
+        var outcome = await bus.Send(queue, message, [null], Quiet, default);
+        Assert.Equal((1, 0, ""), (outcome.Sent, outcome.Scheduled.Count, outcome.Problem));
+        var read = Assert.Single(await bus.Peek(queue, Shelf.Active, 0, 10, default));
+        Assert.Equal(("""{"order":1}""", "OrderPlaced", "mine", "c1", "s1", "application/json"), (read.Text, read.Subject, read.MessageId, read.CorrelationId, read.SessionId, read.ContentType));
+        Assert.Equal(("answers", "r1", "billing"), (read.ReplyTo, read.ReplyToSessionId, read.To));
+        Assert.Null(read.ScheduledFor);
+        Assert.Equal([3L, true, "web"], read.Properties.OrderBy(p => p.Name).Select(p => p.Raw!));
+    }
+
+    [Fact]
+    public async Task Repeats_wait_in_the_queue_and_can_be_cancelled()
+    {
+        var name = Name("q");
+        await _admin.CreateQueueAsync(name);
+        var queue = new BusEntity(EntityKind.Queue, name);
+        await using var bus = Bus();
+        var start = DateTimeOffset.UtcNow.AddHours(1);
+        DateTimeOffset?[] times = [null, .. Enumerable.Range(0, 30).Select(i => (DateTimeOffset?)start.AddMinutes(i))];
+        var outcome = await bus.Send(queue, new Outgoing("hello"u8.ToArray()) { MessageId = "tick" }, times, Quiet, default);
+        Assert.Equal((1, 30, ""), (outcome.Sent, outcome.Scheduled.Count, outcome.Problem));
+        var waiting = (await bus.Peek(queue, Shelf.Active, 0, 100, default)).ToDictionary(m => m.MessageId);
+        Assert.Equal(31, waiting.Count);
+        Assert.Null(waiting["tick-1"].ScheduledFor);
+        Assert.True((waiting["tick-31"].ScheduledFor!.Value - start.AddMinutes(29)).Duration() < TimeSpan.FromSeconds(1));
+        var cancelled = await bus.CancelScheduled(queue, [.. outcome.Scheduled.Select(s => s.Sequence)], default);
+        Assert.Equal((30, 0, ""), (cancelled.Done, cancelled.NotFound, cancelled.Problem));
+        Assert.Equal("tick-1", Assert.Single(await bus.Peek(queue, Shelf.Active, 0, 100, default)).MessageId);
+    }
+
+    [Fact]
+    public async Task Messages_scheduled_on_a_topic_arrive_on_time_unless_cancelled()
+    {
+        var topic = Name("t");
+        await _admin.CreateTopicAsync(topic);
+        await _admin.CreateSubscriptionAsync(topic, "billing");
+        var target = new BusEntity(EntityKind.Topic, topic);
+        await using var bus = Bus();
+        var start = DateTimeOffset.UtcNow.AddSeconds(3);
+        var outcome = await bus.Send(target, new Outgoing("hi"u8.ToArray()), [start, start.AddHours(1)], Quiet, default);
+        Assert.Equal(2, outcome.Scheduled.Count);
+        Assert.Equal(1, (await bus.CancelScheduled(target, [outcome.Scheduled[1].Sequence], default)).Done);
+        var billing = new BusEntity(EntityKind.Subscription, "billing", topic);
+        IReadOnlyList<BusMessage> arrived = [];
+        for (var i = 0; i < 40 && arrived.Count == 0; i++)
+        {
+            await Task.Delay(500, TestContext.Current.CancellationToken);
+            arrived = await bus.Peek(billing, Shelf.Active, 0, 10, default);
+        }
+        Assert.Equal("hi", Assert.Single(arrived).Text);
+    }
 }

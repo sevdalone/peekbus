@@ -32,7 +32,7 @@ Partitioned queues start with the oldest messages, because Service Bus numbers e
 
 ## Read-only by default
 
-Every namespace opens read-only. Resend, delete and purge need an unlock, which lasts 10 minutes and ends when you switch namespace. The button at the top right shows the state and locks it again.
+Every namespace opens read-only. Sending, resend, delete and purge need an unlock, which lasts 10 minutes and ends when you switch namespace. The button at the top right shows the state and locks it again.
 
 Every change opens a review first. It names the namespace, shows how the counts will change, and lists who else can receive a copy. Unlocking and running are two separate steps.
 
@@ -47,6 +47,7 @@ Press ⌘K (Ctrl K on Windows and Linux) and say what you want:
 | `delete billing`, `purge billing` | Opens the review |
 | `find ORD-1 in billing` | Searches one place |
 | `find ORD-1 everywhere` | Searches every queue and subscription, dead letters first |
+| `send to refunds` | Starts a new message |
 | `flow map` | Shows how topics, subscriptions and queues connect |
 | `why is billing failing?` | Asks AI, see below |
 | `switch to shop-dev` | Opens another saved namespace |
@@ -88,7 +89,7 @@ Claude Code and other apps that support MCP can look through your queues and ans
 2. Tick the box for this namespace. Every namespace is off until you do. Untick it to stop, which works straight away.
 3. Copy the setup command for Claude Code, or the settings for another app. You do this once, for all namespaces.
 
-AI apps can list queues, topics and subscriptions, sum up dead letters by error, and search and read messages. They can't resend, edit or delete, even while Peekbus is unlocked.
+AI apps can list queues, topics and subscriptions, sum up dead letters by error, and search and read messages. They can't send, resend, edit or delete, even while Peekbus is unlocked.
 
 What an app reads, message contents included, goes to the AI service behind it. A message can also contain text written to mislead an AI, so check its advice before you act on it.
 
@@ -106,6 +107,28 @@ A dead letter from a subscription can only be sent to its topic. Every subscript
 
 If Peekbus loses the connection between sending a message and removing the dead letter, the message can be in both places. The result says how many are affected.
 
+## Send a new message
+
+1. Open a queue, topic or subscription and choose **New message**, press ⌘N (Ctrl N), or type `send to refunds` in the command bar. A message for a subscription goes to its topic.
+2. Write the subject and body. **Tidy JSON** formats the body. Add properties if the receiver or a subscription rule needs them, and pick the right type: a rule that compares numbers doesn't match the text `3`.
+3. On the right, choose when it goes and check what will happen.
+4. Unlock, then send. ⌘Enter (Ctrl Enter) does the same.
+
+To start from a message you already have, select it and choose **Send a copy**. The original stays where it is. The copy gets a new message ID, and the expiry time set on the original isn't copied. Unless you change the body, it goes out byte for byte as it was.
+
+Esc closes the message and keeps what you wrote until you quit or switch namespace. Peekbus asks before it drops an unsent one.
+
+### Schedule and repeat
+
+- **At a time** understands `14:30`, `tomorrow 09:00`, `fri 08:00`, `31 Jan 09:00`, `2027-01-31 09:00` and `in 20 minutes`. Times are in your computer's time zone, and the full date shows below. A time that has already passed today means tomorrow.
+- **Repeat at an interval** sends the same message every so many seconds, minutes, hours or days, 2 to 1,000 times. The list shows when each one goes. The last one can be up to a year away.
+- Messages repeated every day keep their time of day when the clocks change.
+- If you set a message ID, repeats add `-1`, `-2` and so on, so that duplicate detection doesn't drop them.
+
+Service Bus holds scheduled messages and delivers them on time, so Peekbus can be closed. To cancel the ones still to go, open **New message** on the same queue or topic and choose **Cancel these**. Peekbus remembers their numbers and times on this computer, not their contents. It can't cancel messages scheduled by other apps.
+
+Scheduled messages waiting in a queue show in its **Active** tab, marked **Scheduled**. Those waiting in a topic don't show until they are delivered.
+
 ## Purge
 
 Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the namespace and name to confirm. It can't be undone.
@@ -121,6 +144,8 @@ Purge deletes everything in the tab, including messages hidden by a filter and m
 | Shift ↑ ↓, Shift click | Select a range |
 | ⌘A / Ctrl A | Select all shown |
 | E, R, Delete | Edit, resend, delete |
+| ⌘N / Ctrl N | New message |
+| ⌘Enter / Ctrl Enter | Send the message you are writing |
 | Esc | Close or go back to the list |
 
 ## Limits

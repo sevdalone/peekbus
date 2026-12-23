@@ -13,7 +13,7 @@ public static class IntentParser
 {
     private const int Limit = 7;
 
-    private enum Verb { None, Open, Find, Resend, Delete, Purge }
+    private enum Verb { None, Open, Find, Resend, Delete, Purge, Send }
 
     private static readonly Dictionary<string, Verb> Verbs = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -22,10 +22,11 @@ public static class IntentParser
         ["resend"] = Verb.Resend, ["retry"] = Verb.Resend, ["replay"] = Verb.Resend,
         ["delete"] = Verb.Delete, ["remove"] = Verb.Delete,
         ["purge"] = Verb.Purge, ["empty"] = Verb.Purge, ["clear"] = Verb.Purge,
+        ["send"] = Verb.Send, ["new"] = Verb.Send, ["compose"] = Verb.Send, ["schedule"] = Verb.Send,
     };
 
     private static readonly HashSet<string> Noise = new(StringComparer.OrdinalIgnoreCase)
-        { "to", "in", "from", "on", "the", "all", "dead", "letter", "letters", "dlq", "messages", "message", "active", "queue", "topic", "subscription", "of" };
+        { "to", "in", "from", "on", "the", "all", "dead", "letter", "letters", "dlq", "messages", "message", "a", "new", "active", "queue", "topic", "subscription", "of" };
 
     private static readonly HashSet<string> Questions = new(StringComparer.OrdinalIgnoreCase)
         { "ask", "why", "what", "whats", "what’s", "what's", "which", "how", "when", "who", "where", "is", "are", "did", "does", "do", "can", "has", "have", "explain", "summarize", "summarise", "compare" };
@@ -46,6 +47,7 @@ public static class IntentParser
             Verb.Resend => Batches(rest, context, Resend),
             Verb.Delete => Batches(rest, context, Delete),
             Verb.Purge => Purges(rest, context),
+            Verb.Send => Sends(rest, context),
             _ => Opens(input, context).Concat(FindHere(input, context)),
         };
         if (IsQuestion(input, first, rest)) return [Ask(input, first, rest), .. suggestions.Take(Limit - 1)];
@@ -71,7 +73,7 @@ public static class IntentParser
     [
         context.IsUnlocked
             ? new("Make read-only", "Block changes to this namespace", "lock", new Intent.MakeReadOnly())
-            : new("Unlock for 10 minutes", "Allow resend, delete and purge", "lock-open", new Intent.Unlock()),
+            : new("Unlock for 10 minutes", "Allow send, resend, delete and purge", "lock-open", new Intent.Unlock()),
         new("Ask AI", "Ask about queues, errors and messages in plain words", "message-question", new Intent.Ask("")),
         new("Flow map", "See how topics, subscriptions and queues connect", "route", new Intent.FlowMap()),
         new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
@@ -157,6 +159,10 @@ public static class IntentParser
         filter.Error.Length > 0 ? $"where the error has “{filter.Error}”"
         : filter.Text.Length > 0 ? $"where the message has “{filter.Text}”"
         : $"{Count(entity.DeadLetters, "message")}, you review before it runs";
+
+    private static IEnumerable<Suggestion> Sends(string rest, CommandContext context) =>
+        Rank(rest, context, e => e.Kind != EntityKind.Subscription || context.Entities.All(o => o.Kind != EntityKind.Topic || o.Name != e.Topic)).Select(e => new Suggestion(
+            $"New message to {(e.Kind == EntityKind.Subscription ? e.ShortTopic : e.ShortName)}", (e.Kind == EntityKind.Queue ? "queue" : "topic") + Place(e) + ", write it and review before it goes", "pencil", new Intent.Compose(e)));
 
     private static IEnumerable<Suggestion> Purges(string rest, CommandContext context)
     {

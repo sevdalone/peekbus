@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Peekbus.Features.Bus;
+using Peekbus.Features.Compose;
 using Peekbus.Features.Connections;
 
 namespace Peekbus.UiTests;
@@ -767,5 +768,118 @@ public class ScreenTests
         await stage.Until(() => !stage.Shell.IsRefreshing);
         stage.Shell.CheckPace();
         Assert.False(stage.Shell.IsSlowed);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task A_new_message_repeats_at_an_interval_and_can_be_cancelled(string theme)
+    {
+        using var stage = await Stage.Sample(Theme(theme));
+        await stage.Click(stage.Find<Button>("NewMessageButton"));
+        var draft = stage.Shell.Compose!;
+        Assert.Equal(("orders", EntityKind.Topic), (draft.Target.Name, draft.Target.Kind));
+        Assert.True(stage.Find<TextBox>("SubjectBox").IsFocused);
+        stage.Shoot($"49-new-message-{theme}");
+        await stage.Type("OrderPlaced");
+        draft.Document.Text = "{\n  \"orderId\": \"ORD-81007\",\n  \"total\": 24.50\n}";
+        draft.AddPropertyCommand.Execute(null);
+        (draft.Properties[0].Name, draft.Properties[0].Text) = ("Source", "manual");
+        draft.AddPropertyCommand.Execute(null);
+        (draft.Properties[1].Name, draft.Properties[1].Text, draft.Properties[1].KindIndex) = ("Attempt", "one", 1);
+        await stage.Click(stage.Find<CheckBox>("RepeatBox"));
+        Assert.Equal("Schedule 10 messages", draft.Title);
+        Assert.False(draft.RunCommand.CanExecute(null));
+        stage.Shoot($"50-repeat-error-{theme}");
+        draft.Properties[1].Text = "1";
+        await stage.Click(stage.Find<RadioButton>("LaterChoice"));
+        Assert.False(draft.RunCommand.CanExecute(null));
+        Assert.Equal("Schedule 10 messages", draft.Title);
+        stage.Shoot($"51-later-{theme}");
+        draft.When = "tomorrow 09:00";
+        await stage.Settle();
+        Assert.Equal(6, draft.Departures.Count);
+        Assert.Equal(("10", "09:45", "Tomorrow"), (draft.Departures[^1].Number, draft.Departures[^1].Time, draft.Departures[^1].Day));
+        stage.Shoot($"52-timetable-{theme}");
+        await stage.Press(Key.Enter, Stage.Command);
+        Assert.True(stage.Shell.IsUnlocked);
+        Assert.False(draft.IsDone);
+        await Task.Delay(450, TestContext.Current.CancellationToken);
+        await stage.Press(Key.Enter, Stage.Command);
+        await stage.Until(() => draft.IsDone);
+        Assert.Equal("10 messages scheduled", draft.Title);
+        Assert.False(draft.IsDirty);
+        Assert.Equal("10 messages still to go", Assert.Single(draft.Pending).Title);
+        stage.Shoot($"53-scheduled-{theme}");
+        await stage.Press(Key.Enter, Stage.Command);
+        Assert.Single(draft.Pending);
+        await draft.CancelRunCommand.ExecuteAsync(draft.Pending[0]);
+        Assert.Empty(draft.Pending);
+    }
+
+    [AvaloniaFact]
+    public async Task A_copy_starts_from_the_message_and_leaves_it_in_place()
+    {
+        using var stage = await Stage.Sample();
+        var before = stage.Shell.Messages.Entity!.DeadLetters;
+        var source = stage.Shell.Inspector.Message!;
+        await stage.Click(stage.Find<Button>("SendCopyButton"));
+        var draft = stage.Shell.Compose!;
+        Assert.Equal((source.Subject, source.SessionId, source.CorrelationId, ""), (draft.Subject, draft.SessionId, draft.CorrelationId, draft.MessageId));
+        Assert.Equal(source.Properties.Count, draft.Properties.Count);
+        Assert.False(draft.IsDirty);
+        stage.Shoot("54-copy");
+        stage.Shell.ToggleLockCommand.Execute(null);
+        await draft.RunCommand.ExecuteAsync(null);
+        await stage.Settle();
+        Assert.Equal("1 message sent", draft.Title);
+        stage.Shoot("55-sent");
+        await stage.Press(Key.Escape);
+        Assert.False(stage.Shell.IsComposing);
+        Assert.Equal(before, stage.Shell.Messages.Entity!.DeadLetters);
+    }
+
+    [AvaloniaFact]
+    public async Task A_draft_survives_looking_around_and_guards_the_exit()
+    {
+        using var stage = await Stage.Sample(width: 980, height: 560);
+        await stage.Press(Key.N, Stage.Command);
+        await stage.Type("OrderPlaced");
+        stage.Shoot("56-new-message-narrow");
+        await stage.Press(Key.Escape);
+        Assert.False(stage.Shell.IsComposing);
+        Assert.False(stage.Shell.MayLeave("Quit anyway", () => { }));
+        Assert.Contains("1 unsent message", stage.Shell.Question!.Text);
+        stage.Shell.DismissQuestionCommand.Execute(null);
+        stage.Shell.SendCopyCommand.Execute(null);
+        Assert.Contains("already writing", stage.Shell.Question!.Text);
+        stage.Shell.DismissQuestionCommand.Execute(null);
+        await stage.Press(Key.N, Stage.Command);
+        Assert.Equal("OrderPlaced", stage.Shell.Compose!.Subject);
+        stage.Shell.Compose.StartOverCommand.Execute(null);
+        Assert.True(stage.Shell.MayLeave("Quit anyway", () => { }));
+    }
+
+    [AvaloniaFact]
+    public async Task Scheduled_messages_are_marked_in_their_queue()
+    {
+        using var stage = await Stage.Sample();
+        await stage.Press(Key.K, Stage.Command);
+        await stage.Type("send to refunds");
+        stage.Shoot("57-send-command");
+        await stage.Press(Key.Enter);
+        var draft = stage.Shell.Compose!;
+        Assert.Equal("refunds", draft.Target.Name);
+        draft.Document.Text = "{ \"refund\": 12 ";
+        Assert.True(draft.IsBroken);
+        draft.Document.Text = "{ \"refund\": 12 }";
+        draft.Repeats = true;
+        draft.CountText = "3";
+        stage.Shell.ToggleLockCommand.Execute(null);
+        await draft.RunCommand.ExecuteAsync(null);
+        Assert.Equal("3 messages sent and scheduled", draft.Title);
+        stage.Shoot("58-sent-and-scheduled");
+        stage.Shell.OpenEntityCommand.Execute(draft.Target);
+        await stage.Until(() => stage.Shell.Messages.Rows.Count == 3);
+        Assert.Equal(2, stage.Shell.Messages.Rows.Count(r => r.IsScheduled));
+        stage.Shoot("59-scheduled-rows");
     }
 }

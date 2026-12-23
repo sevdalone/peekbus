@@ -35,6 +35,8 @@ public class EngineTests
         await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => bus.ResendDeadLetters(billing, [88_000], ResendOptions.Default, Quiet, default));
         await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => bus.DeleteDeadLetters(billing, [88_000], Quiet, default));
         await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => bus.Purge(billing, Shelf.DeadLetters, Quiet, default));
+        await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => bus.Send(billing, new Outgoing("{}"u8.ToArray()), [null], Quiet, default));
+        await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => bus.CancelScheduled(billing, [1], default));
         Assert.Equal(214, (await bus.ListEntities(null, default)).Single(e => e.Name == "billing").DeadLetters);
     }
 

@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:plan="using:Peekbus.Features.Plans" xmlns:vm="using:Peekbus.Features.Compose" x:Class="Peekbus.Features.Compose.DeliveryView" x:DataType="vm:ComposeViewModel">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <StackPanel Margin="16,14,16,8"><TextBlock Text="{Binding Title}" Classes="h2" AutomationProperties.LiveSetting="Polite" /><TextBlock Text="{Binding Place}" Classes="muted strong" Margin="0,3,0,0" /></StackPanel>
+    <ScrollViewer Grid.Row="1">
+      <StackPanel Margin="16,6,16,16" Spacing="18">
+        <StackPanel Spacing="10" IsVisible="{Binding IsReviewing}">
+          <TextBlock Text="When" Classes="muted strong" />
+          <StackPanel Orientation="Horizontal" Spacing="18"><RadioButton x:Name="NowChoice" GroupName="when" Content="Now" IsChecked="{Binding IsNow, Mode=OneWay}" /><RadioButton x:Name="LaterChoice" GroupName="when" Content="At a time" IsChecked="{Binding IsLater}" /></StackPanel>
+          <StackPanel Spacing="6" IsVisible="{Binding IsLater}">
+            <TextBox x:Name="WhenBox" Text="{Binding When}" PlaceholderText="14:30, tomorrow 09:00, in 20 minutes" AutomationProperties.Name="Time to send" AutomationProperties.HelpText="{Binding WhenError}" />
+            <TextBlock Text="{Binding WhenResult}" Classes="strong wrap" IsVisible="{Binding WhenResult.Length}" />
+            <TextBlock Text="{Binding WhenError}" Classes="danger wrap" IsVisible="{Binding WhenError.Length}" />
+            <WrapPanel IsVisible="{Binding !When.Length}"><Button Classes="chip" Command="{Binding SuggestCommand}" CommandParameter="in 10 minutes" Content="In 10 minutes" /><Button Classes="chip" Command="{Binding SuggestCommand}" CommandParameter="in 1 hour" Content="In 1 hour" /><Button Classes="chip" Command="{Binding SuggestCommand}" CommandParameter="tomorrow 09:00" Content="Tomorrow 09:00" /></WrapPanel>
+          </StackPanel>
+          <CheckBox x:Name="RepeatBox" IsChecked="{Binding Repeats}" Content="Repeat at an interval" />
+          <StackPanel Spacing="6" Margin="28,0,0,0" IsVisible="{Binding Repeats}">
+            <WrapPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,14,6"><TextBlock Text="Every" /><TextBox x:Name="StepBox" Width="56" MaxLength="4" Text="{Binding StepText}" AutomationProperties.Name="Interval" AutomationProperties.HelpText="{Binding RepeatError}" /><ComboBox x:Name="UnitBox" SelectedIndex="{Binding UnitIndex}" Width="104" Height="30" AutomationProperties.Name="Interval unit"><ComboBoxItem Content="seconds" /><ComboBoxItem Content="minutes" /><ComboBoxItem Content="hours" /><ComboBoxItem Content="days" /></ComboBox></StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6"><TextBox x:Name="CountBox" Width="56" MaxLength="4" Text="{Binding CountText}" AutomationProperties.Name="Messages in total" AutomationProperties.HelpText="{Binding RepeatError}" /><TextBlock Text="messages in total" /></StackPanel>
+            </WrapPanel>
+            <TextBlock Text="{Binding RepeatError}" Classes="danger wrap" IsVisible="{Binding RepeatError.Length}" />
+            <ItemsControl x:Name="Timetable" ItemsSource="{Binding Departures}" Margin="0,4,0,0" IsVisible="{Binding Departures.Count}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:Departure"><Panel>
+              <Grid ColumnDefinitions="38,76,*" Height="24" IsVisible="{Binding IsSlot}"><TextBlock Text="{Binding Number}" Classes="mono muted" /><TextBlock Grid.Column="1" Text="{Binding Time}" Classes="mono strong" /><TextBlock Grid.Column="2" Text="{Binding Day}" Classes="muted" /></Grid>
+              <TextBlock Text="{Binding Time}" Classes="muted" Height="24" Padding="0,3,0,0" Margin="38,0,0,0" IsVisible="{Binding IsGap}" /></Panel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Spacing="10" IsVisible="{Binding IsReviewing}">
+          <TextBlock Text="What will happen" Classes="muted strong" />
+          <ItemsControl ItemsSource="{Binding Steps}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="plan:PlanStep">
+            <Grid ColumnDefinitions="26,*,Auto" Margin="0,0,0,10"><s:Icon Kind="arrow-right" Size="15" Classes="muted" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="0,1,0,0" />
+              <StackPanel Grid.Column="1"><TextBlock Text="{Binding Title}" Classes="strong wrap" /><TextBlock Text="{Binding Detail}" Classes="muted wrap" /></StackPanel>
+              <TextBlock Grid.Column="2" Text="{Binding Change}" Classes="mono strong" VerticalAlignment="Top" Margin="12,1,0,0" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <Border Classes="note" IsVisible="{Binding Caution.Length}"><TextBlock Text="{Binding Caution}" Classes="caution wrap" /></Border>
+          <TextBlock Text="Fix the fields marked in red first." Classes="danger wrap" IsVisible="{Binding NeedsFixing}" />
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding IsRunning}"><ProgressBar Value="{Binding Progress}" /><TextBlock Text="{Binding ProgressText}" Classes="mono muted" /></StackPanel>
+        <Border Classes="note bad" Classes.good="{Binding IsClean}" IsVisible="{Binding IsDone}"><TextBlock Text="{Binding ResultText}" Classes="wrap" /></Border>
+        <StackPanel Spacing="10" IsVisible="{Binding HasPending}">
+          <TextBlock Text="Scheduled from Peekbus" Classes="muted strong" />
+          <ItemsControl x:Name="PendingList" ItemsSource="{Binding Pending}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PendingRun">
+            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10"><StackPanel><TextBlock Text="{Binding Title}" Classes="strong wrap" /><TextBlock Text="{Binding Detail}" Classes="muted wrap" /></StackPanel>
+              <Button Grid.Column="1" Classes="small" Margin="12,0,0,0" VerticalAlignment="Top" Content="{Binding $parent[UserControl].((vm:ComposeViewModel)DataContext).CancelLabel}" Command="{Binding $parent[UserControl].((vm:ComposeViewModel)DataContext).CancelRunCommand}" CommandParameter="{Binding}" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+        <TextBlock Text="{Binding PendingProblem}" Classes="danger wrap" IsVisible="{Binding PendingProblem.Length}" AutomationProperties.LiveSetting="Polite" />
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,12"><Panel>
+      <Button x:Name="SendButton" Classes="primary" HorizontalAlignment="Right" Command="{Binding RunCommand}" IsVisible="{Binding IsReviewing}"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="{Binding RunIcon}" Size="14" /><TextBlock Text="{Binding RunLabel}" /></StackPanel></Button>
+      <Button Command="{Binding StopCommand}" Content="Stop" HorizontalAlignment="Left" IsVisible="{Binding IsRunning}" />
+      <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding IsDone}"><Button Command="{Binding AgainCommand}" Content="Send again" /><Button Grid.Column="2" x:Name="DoneButton" Command="{Binding CloseCommand}" Content="Done" /></Grid>
+    </Panel></Border>
+  </Grid>
+</UserControl>

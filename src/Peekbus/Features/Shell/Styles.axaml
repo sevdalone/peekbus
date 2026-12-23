@@ -82,6 +82,11 @@
   <Style Selector="CheckBox:checked /template/ Border#NormalRectangle"><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
   <Style Selector="CheckBox:checked /template/ Path#CheckGlyph"><Setter Property="Fill" Value="{DynamicResource OnAccent}" /></Style>
 
+  <Style Selector="RadioButton"><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="8,0,0,0" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="RadioButton /template/ Ellipse#OuterEllipse"><Setter Property="Stroke" Value="{DynamicResource EdgeStrong}" /><Setter Property="Fill" Value="{DynamicResource Surface}" /></Style>
+  <Style Selector="RadioButton:checked /template/ Ellipse#CheckOuterEllipse"><Setter Property="Stroke" Value="{DynamicResource Accent}" /><Setter Property="Fill" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="RadioButton:checked /template/ Ellipse#CheckGlyph"><Setter Property="Fill" Value="{DynamicResource OnAccent}" /></Style>
+
   <Style Selector="Border.key"><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="4" /><Setter Property="Padding" Value="5,1" /><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
   <Style Selector="Border.key TextBlock"><Setter Property="FontFamily" Value="{DynamicResource Mono}" /><Setter Property="FontSize" Value="11" /><Setter Property="Foreground" Value="{DynamicResource InkMuted}" /></Style>
   <Style Selector="Border.note"><Setter Property="CornerRadius" Value="7" /><Setter Property="Padding" Value="12,10" /><Setter Property="Background" Value="{DynamicResource CautionSoft}" /></Style>

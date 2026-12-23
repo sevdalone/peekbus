@@ -327,6 +327,87 @@ public sealed class AzureBus : IBus
         return new BatchOutcome(done, problem.Length == 0 ? wanted.Count : 0, notRemoved, problem);
     }
 
+    public async Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel)
+    {
+        var scheduled = new List<ScheduledMessage>(times.Count);
+        var (sent, failures, problem) = (0, 0, "");
+        var gate = new Lock();
+        var size = message.Body.Length + message.Properties.Sum(p => (p.Key.Length + (p.Value.ToString()?.Length ?? 0)) * 2);
+        var credits = size / CreditBytes + 1;
+        await using var sender = _client.CreateSender(target.SendTarget);
+        try
+        {
+            await Parallel.ForAsync(0, times.Count, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = cancel }, async (i, token) =>
+            {
+                if (Volatile.Read(ref failures) >= FailuresBeforeStopping) return;
+                await _pace.Take(credits, token);
+                try
+                {
+                    var next = Write(message, i, times.Count);
+                    if (times[i] is { } time)
+                    {
+                        var sequence = await sender.ScheduleMessageAsync(next, time, CancellationToken.None);
+                        lock (gate) scheduled.Add(new ScheduledMessage(sequence, time));
+                    }
+                    else
+                    {
+                        await sender.SendMessageAsync(next, CancellationToken.None);
+                        Interlocked.Increment(ref sent);
+                    }
+                    lock (gate) progress.Report(sent + scheduled.Count);
+                }
+                catch (Exception failure) when (failure is not OutOfMemoryException)
+                {
+                    Interlocked.Increment(ref failures);
+                    lock (gate) problem = FirstLine(failure);
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            problem = "Stopped before finishing.";
+        }
+        return new SendOutcome(sent, [.. scheduled.OrderBy(s => s.Time)], problem);
+    }
+
+    private static ServiceBusMessage Write(Outgoing message, int index, int total)
+    {
+        var written = new ServiceBusMessage(message.Body) { MessageId = message.IdFor(index, total) };
+        if (message.Subject.Length > 0) written.Subject = message.Subject;
+        if (message.CorrelationId.Length > 0) written.CorrelationId = message.CorrelationId;
+        if (message.SessionId.Length > 0) written.SessionId = message.SessionId;
+        if (message.ContentType.Length > 0) written.ContentType = message.ContentType;
+        if (message.ReplyTo.Length > 0) written.ReplyTo = message.ReplyTo;
+        if (message.ReplyToSessionId.Length > 0) written.ReplyToSessionId = message.ReplyToSessionId;
+        if (message.To.Length > 0) written.To = message.To;
+        foreach (var (name, value) in message.Properties) written.ApplicationProperties[name] = value;
+        return written;
+    }
+
+    public async Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel)
+    {
+        var (done, gone, problem) = (0, 0, "");
+        await using var sender = _client.CreateSender(target.SendTarget);
+        await Parallel.ForEachAsync(sequences, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = cancel }, async (sequence, token) =>
+        {
+            await _pace.Take(1, token);
+            try
+            {
+                await sender.CancelScheduledMessageAsync(sequence, token);
+                Interlocked.Increment(ref done);
+            }
+            catch (ServiceBusException missing) when (missing.Reason == ServiceBusFailureReason.MessageNotFound)
+            {
+                Interlocked.Increment(ref gone);
+            }
+            catch (Exception failure) when (failure is ServiceBusException or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+            {
+                Volatile.Write(ref problem, FirstLine(failure));
+            }
+        });
+        return new BatchOutcome(done, gone, 0, problem);
+    }
+
     private static IEnumerable<List<ServiceBusReceivedMessage>> ChunkBySize(List<ServiceBusReceivedMessage> messages)
     {
         const int maximumBytes = 160 * 1024;
@@ -447,14 +528,25 @@ public sealed class AzureBus : IBus
             CorrelationId = message.CorrelationId ?? "",
             SessionId = message.SessionId ?? "",
             ContentType = message.ContentType ?? "",
+            ReplyTo = message.ReplyTo ?? "",
+            ReplyToSessionId = message.ReplyToSessionId ?? "",
+            To = message.To ?? "",
+            ScheduledFor = message.State == ServiceBusMessageState.Scheduled ? message.ScheduledEnqueueTime : null,
             DeliveryCount = message.DeliveryCount,
             DeadLetterReason = message.DeadLetterReason ?? "",
             DeadLetterDescription = message.DeadLetterErrorDescription ?? "",
             Properties = [.. message.ApplicationProperties
                 .Where(p => p.Key is not ("DeadLetterReason" or "DeadLetterErrorDescription"))
-                .Select(p => new MessageProperty(p.Key, p.Value?.ToString() ?? ""))],
+                .Select(p => new MessageProperty(p.Key, PropertyText(p.Value), p.Value))],
         };
     }
+
+    private static string PropertyText(object? value) => value switch
+    {
+        DateTime time => time.ToString("O"),
+        DateTimeOffset time => time.ToString("O"),
+        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "",
+    };
 
     private static string FirstLine(Exception failure) => failure.Message.Split('\n', 2)[0].Trim();
 

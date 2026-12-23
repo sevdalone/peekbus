@@ -26,11 +26,12 @@
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
-      <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,12" IsVisible="{Binding CanFix}">
-        <Grid ColumnDefinitions="*,Auto" MinHeight="32">
+      <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,12">
+        <Grid ColumnDefinitions="*,Auto,Auto" MinHeight="32">
           <Button Command="{Binding Inspector.DiscardEditsCommand}" Content="Discard edits" HorizontalAlignment="Left" IsVisible="{Binding Inspector.HasEdits}" />
-          <TextBlock Text="Edit the body above to fix it" Classes="muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Inspector.HasEdits}" />
-          <Button Grid.Column="1" Classes="primary" IsVisible="{Binding !Messages.HasChecked}" Click="OnResend"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="send" Size="14" /><TextBlock Text="Resend this" /></StackPanel></Button>
+          <TextBlock Text="Edit it above" Classes="muted" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"><TextBlock.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="CanFix" /><Binding Path="!Inspector.HasEdits" /></MultiBinding></TextBlock.IsVisible></TextBlock>
+          <Button Grid.Column="1" x:Name="SendCopyButton" Command="{Binding SendCopyCommand}" IsVisible="{Binding CanCopy}" Content="Send a copy" ToolTip.Tip="Write a new message that starts from this one. This one stays where it is." />
+          <Button Grid.Column="2" Classes="primary" Margin="8,0,0,0" Click="OnResend"><Button.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="CanFix" /><Binding Path="!Messages.HasChecked" /></MultiBinding></Button.IsVisible><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="send" Size="14" /><TextBlock Text="Resend this" /></StackPanel></Button>
         </Grid>
       </Border>
     </Grid>

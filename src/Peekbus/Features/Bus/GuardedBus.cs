@@ -36,5 +36,17 @@ public sealed class GuardedBus(IBus inner, WriteLock writeLock) : IBus
         return inner.Purge(entity, shelf, progress, cancel);
     }
 
+    public Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel)
+    {
+        writeLock.Demand();
+        return inner.Send(target, message, times, progress, cancel);
+    }
+
+    public Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel)
+    {
+        writeLock.Demand();
+        return inner.CancelScheduled(target, sequences, cancel);
+    }
+
     public ValueTask DisposeAsync() => inner.DisposeAsync();
 }

@@ -197,6 +197,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
     private static JsonObject Describe(BusMessage message, int length)
     {
         var node = new JsonObject { ["sequence"] = message.Sequence, ["enqueued"] = Time(message.Enqueued), ["delivery_count"] = message.DeliveryCount };
+        if (message.ScheduledFor is { } time) node["scheduled_for"] = Time(time);
         void Add(string name, string value)
         {
             if (value.Length > 0) node[name] = Cut(value, length);

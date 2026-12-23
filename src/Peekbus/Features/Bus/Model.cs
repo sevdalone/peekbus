@@ -31,7 +31,7 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
     public string CountText(Shelf shelf) => $"{Count(shelf):N0}{(MayHoldMore(shelf) ? "+" : "")}";
 }
 
-public sealed record MessageProperty(string Name, string Value);
+public sealed record MessageProperty(string Name, string Value, object? Raw = null);
 
 public sealed class BusMessage
 {
@@ -45,6 +45,10 @@ public sealed class BusMessage
     public string CorrelationId { get; init; } = "";
     public string SessionId { get; init; } = "";
     public string ContentType { get; init; } = "";
+    public string ReplyTo { get; init; } = "";
+    public string ReplyToSessionId { get; init; } = "";
+    public string To { get; init; } = "";
+    public DateTimeOffset? ScheduledFor { get; init; }
     public int DeliveryCount { get; init; }
     public string DeadLetterReason { get; init; } = "";
     public string DeadLetterDescription { get; init; } = "";

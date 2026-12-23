@@ -2,12 +2,13 @@
   <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
   <Panel>
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" IsVisible="{Binding Messages.HasEntity}">
-      <Grid ColumnDefinitions="*,Auto" Height="32" Margin="18,12,12,0">
+      <Grid ColumnDefinitions="*,Auto,Auto" Height="32" Margin="18,12,18,0">
         <DockPanel ToolTip.Tip="{Binding Messages.Entity.Key}">
           <TextBlock DockPanel.Dock="Left" Text="{Binding Messages.Title}" Classes="h1" TextTrimming="CharacterEllipsis" />
           <TextBlock Text="{Binding Messages.Subtitle}" Classes="muted" Margin="10,3,0,0" TextTrimming="CharacterEllipsis" />
         </DockPanel>
         <Button Grid.Column="1" Classes="small quiet" Command="{Binding PlanPurgeCommand}" IsVisible="{Binding Messages.CanPurge}" ToolTip.Tip="Delete every message in this tab. You review it first."><TextBlock Text="Purge all" Classes="muted" /></Button>
+        <Button Grid.Column="2" x:Name="NewMessageButton" Classes="small" Margin="6,0,0,0" Command="{Binding NewMessageCommand}" ToolTip.Tip="{Binding NewMessageHint}"><StackPanel Orientation="Horizontal" Spacing="6"><s:Icon Kind="pencil" Size="13" /><TextBlock Text="New message" /></StackPanel></Button>
       </Grid>
       <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="18,6,18,0" IsVisible="{Binding !Messages.IsTopic}">
         <Grid ColumnDefinitions="Auto,Auto,*">
@@ -65,11 +66,11 @@
               <TextBlock Grid.Column="1" Text="{Binding Sequence}" Classes="mono wide" Width="84" />
               <TextBlock Grid.Column="2" Text="{Binding Enqueued}" Classes="mono muted" />
               <TextBlock Grid.Column="3" Text="{Binding Subject}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
-              <Panel Grid.Column="4" Margin="0,0,10,0">
-                <TextBlock Text="{Binding Error}" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding Id}" Classes="mono muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Error.Length}" />
-                <Border HorizontalAlignment="Right" CornerRadius="4" Padding="6,1" Background="{DynamicResource GoodSoft}" IsVisible="{Binding IsEdited}"><TextBlock Text="Edited" Classes="good" FontSize="12" /></Border>
-              </Panel>
+              <DockPanel Grid.Column="4" Margin="0,0,10,0">
+                <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource GoodSoft}" IsVisible="{Binding IsEdited}"><TextBlock Text="Edited" Classes="good" FontSize="12" /></Border>
+                <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource Hover}" IsVisible="{Binding IsScheduled}" ToolTip.Tip="Service Bus delivers this at the time shown"><TextBlock Text="Scheduled" FontSize="12" /></Border>
+                <Panel><TextBlock Text="{Binding Error}" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Id}" Classes="mono muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Error.Length}" /></Panel>
+              </DockPanel>
               <TextBlock Grid.Column="5" Text="{Binding Tries}" Classes="mono wide" Width="50" TextAlignment="Right" />
               <TextBlock Grid.Column="6" Text="{Binding Size}" Classes="mono muted wide" Width="56" TextAlignment="Right" Margin="0,0,16,0" />
             </Grid>

@@ -12,6 +12,7 @@ public abstract record Intent
     public sealed record Resend(BusEntity Entity, MessageFilter Filter) : Intent;
     public sealed record Delete(BusEntity Entity, MessageFilter Filter) : Intent;
     public sealed record Purge(BusEntity Entity, Shelf Shelf) : Intent;
+    public sealed record Compose(BusEntity Entity) : Intent;
     public sealed record Unlock : Intent;
     public sealed record MakeReadOnly : Intent;
     public sealed record Refresh : Intent;

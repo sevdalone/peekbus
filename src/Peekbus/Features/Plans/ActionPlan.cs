@@ -49,7 +49,7 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
     private static string ShelfName(Shelf shelf) => shelf == Shelf.Active ? "active messages" : "dead letters";
     public static string Messages(long count) => count == 1 ? "1 message" : $"{count:N0} messages";
 
-    private static string Join(List<string> names) => names.Count switch
+    internal static string Join(List<string> names) => names.Count switch
     {
         1 => names[0],
         <= 3 => $"{string.Join(", ", names[..^1])} and {names[^1]}",

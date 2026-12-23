@@ -16,13 +16,15 @@ public sealed partial class MessageRow(BusMessage message) : ObservableObject
 
     public BusMessage Message { get; } = message;
     public string Sequence { get; } = message.Sequence.ToString();
-    public string Enqueued { get; } = message.Enqueued.ToLocalTime().ToString(message.Enqueued.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss.fff" : "MMM d, HH:mm");
+    public string Enqueued { get; } = message.ScheduledFor is { } time ? time.ToLocalTime().ToString(time.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss" : "MMM d, HH:mm")
+        : message.Enqueued.ToLocalTime().ToString(message.Enqueued.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss.fff" : "MMM d, HH:mm");
+    public bool IsScheduled => Message.ScheduledFor is not null;
     public string Subject => Message.Subject.Length > 0 ? Message.Subject : "(no subject)";
     public string Id => Message.MessageId;
     public string Error => Message.Error;
     public string Tries { get; } = message.DeliveryCount.ToString();
     public string Size { get; } = message.Body.Length < 1024 ? $"{message.Body.Length} B" : $"{message.Body.Length / 1024.0:F1} KB";
-    public string Spoken => $"{Subject}, {Enqueued}, {Error}";
+    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {Error}";
 }
 
 public sealed partial class ErrorChip(string error, int count, bool isExact) : ObservableObject

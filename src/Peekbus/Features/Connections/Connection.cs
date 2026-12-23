@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Azure.Core;
 using Azure.Messaging.ServiceBus;
 using Peekbus.Features.Bus;
+using Peekbus.Features.Compose;
 using Peekbus.Platform;
 
 namespace Peekbus.Features.Connections;
@@ -19,6 +20,7 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(List<Connection>))]
 [JsonSerializable(typeof(List<BusEntity>))]
+[JsonSerializable(typeof(List<ScheduledRun>))]
 internal sealed partial class StoreJson : JsonSerializerContext;
 
 public sealed record Candidate(Connection Connection, string Secret);
@@ -55,6 +57,7 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     {
         if (connection.Kind == ConnectionKind.ConnectionString) secrets.Delete(connection.Id);
         folder.Delete(CacheName(connection));
+        folder.Delete(ScheduledName(connection));
         Save([.. Load().Where(c => c.Id != connection.Id)]);
     }
 
@@ -81,6 +84,10 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     public List<BusEntity> CachedEntities(Connection connection) => folder.Read(CacheName(connection), StoreJson.Default.ListBusEntity) ?? [];
     public void Cache(Connection connection, IReadOnlyList<BusEntity> entities) => folder.Write(CacheName(connection), [.. entities], StoreJson.Default.ListBusEntity);
 
+    public List<ScheduledRun> Scheduled(Connection connection) => folder.Read(ScheduledName(connection), StoreJson.Default.ListScheduledRun) ?? [];
+    public void KeepScheduled(Connection connection, List<ScheduledRun> runs) => folder.Write(ScheduledName(connection), runs, StoreJson.Default.ListScheduledRun);
+
     private void Save(List<Connection> connections) => folder.Write(FileName, connections, StoreJson.Default.ListConnection);
+    private static string ScheduledName(Connection connection) => $"scheduled-{connection.Id}.json";
     private static string CacheName(Connection connection) => $"entities-{connection.Id}.json";
 }

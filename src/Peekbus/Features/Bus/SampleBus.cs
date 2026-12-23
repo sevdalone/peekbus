@@ -39,10 +39,13 @@ public sealed class SampleBus : IBus
 
     private readonly Dictionary<(string, Shelf), List<BusMessage>> _messages = [];
     private readonly Lock _gate = new();
+    private readonly List<(string Topic, BusMessage Message)> _waiting = [];
+    private readonly TimeProvider _clock;
     private long _nextSequence = 90_000;
 
     public SampleBus(TimeProvider clock)
     {
+        _clock = clock;
         var now = clock.GetUtcNow();
         foreach (var shape in Shapes.Where(s => s.Kind != EntityKind.Topic))
         {
@@ -106,11 +109,12 @@ public sealed class SampleBus : IBus
     {
         lock (_gate)
         {
+            Deliver();
             IReadOnlyList<BusEntity> entities = [.. Shapes.Select(s =>
             {
                 var entity = new BusEntity(s.Kind, s.Name, s.Topic) { ForwardsTo = s.ForwardsTo };
                 return entity.HoldsMessages
-                    ? entity with { Active = _messages[(entity.Key, Shelf.Active)].Count, DeadLetters = _messages[(entity.Key, Shelf.DeadLetters)].Count }
+                    ? entity with { Active = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is null), Scheduled = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is not null), DeadLetters = _messages[(entity.Key, Shelf.DeadLetters)].Count }
                     : entity;
             })];
             return Task.FromResult(entities);
@@ -120,13 +124,19 @@ public sealed class SampleBus : IBus
     public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel)
     {
         lock (_gate)
+        {
+            Deliver();
             return Task.FromResult<IReadOnlyList<BusMessage>>([.. _messages[(entity.Key, shelf)].Where(m => m.Sequence >= fromSequence).Take(count)]);
+        }
     }
 
     public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel)
     {
         lock (_gate)
+        {
+            Deliver();
             return Task.FromResult<IReadOnlyList<BusMessage>?>([.. _messages[(entity.Key, shelf)].Where(m => m.Sequence < beforeSequence).TakeLast(count)]);
+        }
     }
 
     public async Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
@@ -182,12 +192,90 @@ public sealed class SampleBus : IBus
     {
         lock (_gate)
         {
-            var count = _messages[(entity.Key, shelf)].Count;
-            _messages[(entity.Key, shelf)].Clear();
+            var count = _messages[(entity.Key, shelf)].RemoveAll(m => m.ScheduledFor is null);
             progress.Report(count);
             return Task.FromResult(new BatchOutcome(count, 0, 0, ""));
         }
     }
+
+    public Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel)
+    {
+        var scheduled = new List<ScheduledMessage>();
+        lock (_gate)
+        {
+            for (var i = 0; i < times.Count; i++)
+            {
+                var written = Write(message, message.IdFor(i, times.Count), times[i]);
+                if (times[i] is { } time) scheduled.Add(new ScheduledMessage(written.Sequence, time));
+                if (target.Kind == EntityKind.Queue) _messages[(target.Key, Shelf.Active)].Add(written);
+                else if (times[i] is not null) _waiting.Add((target.SendTarget, written));
+                else Fan(target.SendTarget, written);
+            }
+        }
+        progress.Report(times.Count);
+        return Task.FromResult(new SendOutcome(times.Count - scheduled.Count, scheduled, ""));
+    }
+
+    public Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel)
+    {
+        var wanted = sequences.ToHashSet();
+        lock (_gate)
+        {
+            Deliver();
+            var done = target.Kind == EntityKind.Queue
+                ? _messages[(target.Key, Shelf.Active)].RemoveAll(m => m.ScheduledFor is not null && wanted.Contains(m.Sequence))
+                : _waiting.RemoveAll(w => wanted.Contains(w.Message.Sequence));
+            return Task.FromResult(new BatchOutcome(done, sequences.Count - done, 0, ""));
+        }
+    }
+
+    private void Fan(string topic, BusMessage message)
+    {
+        foreach (var receiver in Receivers(new BusEntity(EntityKind.Subscription, "", topic))) _messages[(receiver, Shelf.Active)].Add(Arrived(message));
+    }
+
+    private void Deliver()
+    {
+        var now = _clock.GetUtcNow();
+        foreach (var (topic, message) in _waiting.Where(w => w.Message.ScheduledFor <= now).ToList()) Fan(topic, message);
+        _waiting.RemoveAll(w => w.Message.ScheduledFor <= now);
+        foreach (var shelf in _messages.Values)
+            for (var i = 0; i < shelf.Count; i++)
+                if (shelf[i].ScheduledFor <= now) shelf[i] = Arrived(shelf[i]);
+    }
+
+    private BusMessage Write(Outgoing message, string id, DateTimeOffset? time) => new()
+    {
+        Sequence = _nextSequence++,
+        Enqueued = _clock.GetUtcNow(),
+        ScheduledFor = time,
+        Body = message.Body,
+        Subject = message.Subject,
+        MessageId = id,
+        CorrelationId = message.CorrelationId,
+        SessionId = message.SessionId,
+        ContentType = message.ContentType,
+        ReplyTo = message.ReplyTo,
+        ReplyToSessionId = message.ReplyToSessionId,
+        To = message.To,
+        Properties = [.. message.Properties.Select(p => new MessageProperty(p.Key, Convert.ToString(p.Value, System.Globalization.CultureInfo.InvariantCulture) ?? "", p.Value))],
+    };
+
+    private BusMessage Arrived(BusMessage message) => new()
+    {
+        Sequence = _nextSequence++,
+        Enqueued = message.ScheduledFor ?? message.Enqueued,
+        Body = message.Body,
+        Subject = message.Subject,
+        MessageId = message.MessageId,
+        CorrelationId = message.CorrelationId,
+        SessionId = message.SessionId,
+        ContentType = message.ContentType,
+        ReplyTo = message.ReplyTo,
+        ReplyToSessionId = message.ReplyToSessionId,
+        To = message.To,
+        Properties = message.Properties,
+    };
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

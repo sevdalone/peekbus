@@ -1,0 +1,55 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:ae="using:AvaloniaEdit" xmlns:vm="using:Peekbus.Features.Compose" x:Class="Peekbus.Features.Compose.ComposeView" x:DataType="vm:ComposeViewModel">
+  <UserControl.Styles>
+    <Style Selector="StackPanel.field"><Setter Property="Spacing" Value="5" /></Style>
+    <Style Selector="StackPanel.field > TextBlock.label"><Setter Property="FontWeight" Value="Medium" /></Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*">
+    <Grid ColumnDefinitions="*,Auto,Auto" Height="32" Margin="18,12,12,10">
+      <TextBlock Text="{Binding Heading}" Classes="h1" Margin="0,0,12,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Target.Name}" />
+      <Button Grid.Column="1" Classes="small quiet" Command="{Binding StartOverCommand}" IsVisible="{Binding IsDirty}" ToolTip.Tip="Clear everything and write a new one"><TextBlock Text="Start over" Classes="muted" /></Button>
+      <Button Grid.Column="2" x:Name="CloseButton" Classes="small quiet" Command="{Binding CloseCommand}" ToolTip.Tip="Close. What you wrote is kept until you quit." AutomationProperties.Name="Close"><s:Icon Kind="x" /></Button>
+    </Grid>
+    <ScrollViewer Grid.Row="1" x:Name="Scroller">
+      <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="18,2,18,18" IsEnabled="{Binding IsWritable}">
+        <StackPanel Classes="field"><TextBlock Text="Subject" Classes="label" /><TextBox x:Name="SubjectBox" Text="{Binding Subject}" PlaceholderText="For example, OrderPlaced" AutomationProperties.Name="Subject" /></StackPanel>
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="0,14,0,5" MinHeight="26">
+          <TextBlock Text="Body" FontWeight="Medium" />
+          <TextBlock Grid.Column="1" Text="{Binding BodyNote}" Classes="muted" Classes.danger="{Binding IsBroken}" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+          <Button Grid.Column="2" Classes="link" Content="Tidy JSON" Command="{Binding FormatCommand}" IsEnabled="{Binding IsBodyWritable}" />
+        </Grid>
+        <Border Grid.Row="2" x:Name="EditorEdge" MinHeight="190" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" ClipToBounds="True" Background="{DynamicResource Surface}">
+          <ae:TextEditor x:Name="Editor" Margin="2" Document="{Binding Document}" IsReadOnly="{Binding !IsBodyWritable}" ShowLineNumbers="True" FontFamily="{DynamicResource Mono}" FontSize="12.5" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" LineNumbersForeground="{DynamicResource InkMuted}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="0,8" AutomationProperties.Name="Message body" />
+        </Border>
+        <StackPanel Grid.Row="3" Margin="0,16,0,0" Spacing="14">
+          <Grid ColumnDefinitions="*,14,*" RowDefinitions="Auto,14,Auto">
+            <StackPanel Classes="field"><TextBlock Text="Content type" Classes="label" /><TextBox Text="{Binding ContentType}" AutomationProperties.Name="Content type" /></StackPanel>
+            <StackPanel Grid.Column="2" Classes="field"><TextBlock Text="Message ID" Classes="label" /><TextBox x:Name="IdBox" Text="{Binding MessageId}" PlaceholderText="A new one for each message" AutomationProperties.Name="Message ID" AutomationProperties.HelpText="{Binding IdError}" /><TextBlock Text="{Binding IdError}" Classes="danger wrap" IsVisible="{Binding IdError.Length}" /><TextBlock Text="Repeats add -1, -2 and so on" Classes="muted wrap" IsVisible="{Binding NumbersIds}" /></StackPanel>
+            <StackPanel Grid.Row="2" Classes="field"><TextBlock Text="Session ID" Classes="label" /><TextBox x:Name="SessionBox" Text="{Binding SessionId}" AutomationProperties.Name="Session ID" AutomationProperties.HelpText="{Binding SessionError}" /><TextBlock Text="{Binding SessionError}" Classes="danger wrap" IsVisible="{Binding SessionError.Length}" /></StackPanel>
+            <StackPanel Grid.Row="2" Grid.Column="2" Classes="field"><TextBlock Text="Correlation ID" Classes="label" /><TextBox Text="{Binding CorrelationId}" AutomationProperties.Name="Correlation ID" /></StackPanel>
+          </Grid>
+          <StackPanel Spacing="6">
+            <TextBlock Text="Properties" FontWeight="Medium" />
+            <ItemsControl x:Name="PropertyList" ItemsSource="{Binding Properties}" IsVisible="{Binding Properties.Count}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PropertyRow">
+              <StackPanel Margin="0,0,0,8" Spacing="4">
+                <Grid ColumnDefinitions="2*,8,3*,8,116,4,Auto">
+                  <TextBox Text="{Binding Name}" PlaceholderText="Name" AutomationProperties.Name="Property name" />
+                  <TextBox Grid.Column="2" Text="{Binding Text}" PlaceholderText="Value" AutomationProperties.Name="Property value" AutomationProperties.HelpText="{Binding Error}" />
+                  <ComboBox Grid.Column="4" SelectedIndex="{Binding KindIndex}" Height="30" HorizontalAlignment="Stretch" AutomationProperties.Name="Property type"><ComboBoxItem Content="Text" /><ComboBoxItem Content="Number" /><ComboBoxItem Content="True or false" /><ComboBoxItem Content="Date" /></ComboBox>
+                  <Button Grid.Column="6" Classes="small quiet" Command="{Binding $parent[UserControl].((vm:ComposeViewModel)DataContext).RemovePropertyCommand}" CommandParameter="{Binding}" ToolTip.Tip="Remove" AutomationProperties.Name="Remove property"><s:Icon Kind="x" Size="14" Classes="muted" /></Button>
+                </Grid>
+                <TextBlock Text="{Binding Error}" Classes="danger wrap" IsVisible="{Binding Error.Length}" />
+              </StackPanel>
+            </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            <Button x:Name="AddPropertyButton" Classes="small" HorizontalAlignment="Left" Command="{Binding AddPropertyCommand}"><StackPanel Orientation="Horizontal" Spacing="6"><s:Icon Kind="plus" Size="13" /><TextBlock Text="Add property" /></StackPanel></Button>
+          </StackPanel>
+          <Button Classes="link" Padding="0" HorizontalAlignment="Left" Command="{Binding ToggleMoreCommand}"><StackPanel Orientation="Horizontal" Spacing="5"><Panel><s:Icon Kind="chevron-right" Size="13" IsVisible="{Binding !ShowsMore}" /><s:Icon Kind="chevron-down" Size="13" IsVisible="{Binding ShowsMore}" /></Panel><TextBlock Text="Reply and routing fields" /></StackPanel></Button>
+          <Grid ColumnDefinitions="*,14,*,14,*" IsVisible="{Binding ShowsMore}">
+            <StackPanel Classes="field"><TextBlock Text="Reply to" Classes="label" /><TextBox Text="{Binding ReplyTo}" AutomationProperties.Name="Reply to" /></StackPanel>
+            <StackPanel Grid.Column="2" Classes="field"><TextBlock Text="Reply to session" Classes="label" /><TextBox Text="{Binding ReplyToSessionId}" AutomationProperties.Name="Reply to session" /></StackPanel>
+            <StackPanel Grid.Column="4" Classes="field"><TextBlock Text="To" Classes="label" /><TextBox Text="{Binding To}" AutomationProperties.Name="To" /></StackPanel>
+          </Grid>
+        </StackPanel>
+      </Grid>
+    </ScrollViewer>
+  </Grid>
+</UserControl>
