@@ -82,10 +82,26 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     };
 
     public List<BusEntity> CachedEntities(Connection connection) => folder.Read(CacheName(connection), StoreJson.Default.ListBusEntity) ?? [];
-    public void Cache(Connection connection, IReadOnlyList<BusEntity> entities) => folder.Write(CacheName(connection), [.. entities], StoreJson.Default.ListBusEntity);
+
+    public void Cache(Connection connection, IReadOnlyList<BusEntity> entities)
+    {
+        if (IsKept(connection)) folder.Write(CacheName(connection), [.. entities], StoreJson.Default.ListBusEntity);
+    }
 
     public List<ScheduledRun> Scheduled(Connection connection) => folder.Read(ScheduledName(connection), StoreJson.Default.ListScheduledRun) ?? [];
-    public void KeepScheduled(Connection connection, List<ScheduledRun> runs) => folder.Write(ScheduledName(connection), runs, StoreJson.Default.ListScheduledRun);
+
+    public void KeepScheduled(Connection connection, List<ScheduledRun> runs)
+    {
+        if (IsKept(connection)) folder.Write(ScheduledName(connection), runs, StoreJson.Default.ListScheduledRun);
+    }
+
+    public void DeleteLeftovers()
+    {
+        if (folder.Read(FileName, StoreJson.Default.ListConnection) is not { } kept) return;
+        foreach (var name in folder.Find("entities-*.json").Except(kept.Append(Connection.Sample).Select(CacheName))) folder.Delete(name);
+    }
+
+    private bool IsKept(Connection connection) => connection.Kind == ConnectionKind.Sample || Load().Exists(c => c.Id == connection.Id);
 
     private void Save(List<Connection> connections) => folder.Write(FileName, connections, StoreJson.Default.ListConnection);
     private static string ScheduledName(Connection connection) => $"scheduled-{connection.Id}.json";

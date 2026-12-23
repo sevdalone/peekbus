@@ -25,6 +25,7 @@ public sealed class App : Application
             desktop.MainWindow = window;
             if (desktop.Args?.Contains(Program.MeasureStartup) == true) ExitAfterFirstFrame(window, desktop);
             _ = shell.Start();
+            _ = Task.Run(store.DeleteLeftovers);
         }
         base.OnFrameworkInitializationCompleted();
     }

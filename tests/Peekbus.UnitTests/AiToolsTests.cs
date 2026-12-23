@@ -136,4 +136,33 @@ public sealed class AiToolsTests
         public string Read(string id) => "";
         public void Delete(string id) { }
     }
+
+    [Fact]
+    public void A_forgotten_namespace_leaves_nothing_behind()
+    {
+        var home = Directory.CreateTempSubdirectory("peekbus-forget").FullName;
+        try
+        {
+            var store = new ConnectionStore(new AppFolder(home), new NoSecrets(), _ => new SampleBus(TimeProvider.System));
+            var (first, second) = (store.FromMicrosoftSignIn("shop-one"), store.FromMicrosoftSignIn("shop-two"));
+            store.Keep(first);
+            store.Keep(second);
+            store.Cache(first.Connection, []);
+            store.Cache(second.Connection, []);
+            store.Remove(first.Connection);
+            store.Cache(first.Connection, []);
+            store.KeepScheduled(first.Connection, []);
+            Assert.DoesNotContain(Directory.GetFiles(home), f => f.Contains(first.Connection.Id));
+            File.WriteAllText(Path.Combine(home, "entities-old.json"), "[]");
+            store.DeleteLeftovers();
+            Assert.Equal([$"entities-{second.Connection.Id}.json"], Directory.GetFiles(home, "entities-*").Select(f => Path.GetFileName(f)));
+            File.WriteAllText(Path.Combine(home, "connections.json"), "broken");
+            store.DeleteLeftovers();
+            Assert.Single(Directory.GetFiles(home, "entities-*"));
+        }
+        finally
+        {
+            Directory.Delete(home, true);
+        }
+    }
 }

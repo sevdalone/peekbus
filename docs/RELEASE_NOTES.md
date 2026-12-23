@@ -16,6 +16,7 @@
 - Edit a dead letter and resend it, with a before and after view.
 - Write a new message to a queue or topic, or send a copy of an existing one, with typed properties and JSON checking.
 - Send now, at a time you type such as `tomorrow 09:00`, or repeatedly at an interval. Service Bus delivers scheduled messages even when Peekbus is closed, and you can cancel the ones still to go.
+- Forgetting a namespace also removes its queue names from this computer, even while counts are refreshing.
 - Resend, delete and purge behind a read-only lock and a review of what will happen.
 - Reads and changes are paced on Basic and Standard namespaces, so Peekbus doesn’t slow down your apps.
 - Works with the Service Bus emulator, including message counts, which the emulator doesn’t report.

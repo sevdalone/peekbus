@@ -33,5 +33,7 @@ public sealed class AppFolder(string root)
         File.Move(draft, target, true);
     }
 
+    public IReadOnlyList<string> Find(string pattern) => Directory.Exists(root) ? [.. Directory.GetFiles(root, pattern).Select(f => Path.GetFileName(f))] : [];
+
     public void Delete(string name) => File.Delete(Path.Combine(root, name));
 }
