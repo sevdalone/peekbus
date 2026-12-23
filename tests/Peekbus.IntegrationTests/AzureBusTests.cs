@@ -1,0 +1,157 @@
+using Azure.Messaging.ServiceBus;
+using Azure.Messaging.ServiceBus.Administration;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Networks;
+using Peekbus.Features.Bus;
+using Testcontainers.MsSql;
+using Testcontainers.ServiceBus;
+
+namespace Peekbus.IntegrationTests;
+
+public sealed class Emulator : IAsyncLifetime
+{
+    private const int AdministrationPort = 5300;
+    private const string DatabaseAlias = "database";
+    private const string DatabasePassword = "Peekbus-Test-1!";
+    private readonly INetwork _network = new NetworkBuilder().Build();
+    private readonly MsSqlContainer _database;
+    private readonly ServiceBusContainer _container;
+
+    public Emulator()
+    {
+        _database = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").WithNetwork(_network).WithNetworkAliases(DatabaseAlias).WithPassword(DatabasePassword).Build();
+        _container = new ServiceBusBuilder("mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1")
+            .WithAcceptLicenseAgreement(true).WithMsSqlContainer(_network, _database, DatabaseAlias, DatabasePassword).WithPortBinding(AdministrationPort, true).Build();
+    }
+
+    public string Messaging => _container.GetConnectionString();
+    public string Administration => $"Endpoint=sb://{_container.Hostname}:{_container.GetMappedPublicPort(AdministrationPort)};SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
+
+    public async ValueTask InitializeAsync() => await _container.StartAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _container.DisposeAsync();
+        await _database.DisposeAsync();
+        await _network.DisposeAsync();
+    }
+}
+
+public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
+{
+    private static readonly Progress<int> Quiet = new();
+    private readonly ServiceBusAdministrationClient _admin = new(emulator.Administration);
+
+    private static string Name(string prefix) => $"{prefix}-{Guid.NewGuid().ToString("N")[..8]}";
+    private AzureBus Bus() => AzureBus.FromConnectionString(emulator.Messaging, emulator.Administration);
+
+    private async Task<BusEntity> DeadQueue(int count)
+    {
+        var name = Name("capture");
+        await _admin.CreateQueueAsync(name);
+        await Kill(new BusEntity(EntityKind.Queue, name), name, count);
+        return new BusEntity(EntityKind.Queue, name);
+    }
+
+    private async Task Kill(BusEntity entity, string sendTo, int count)
+    {
+        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var sender = client.CreateSender(sendTo);
+        await sender.SendMessagesAsync(Enumerable.Range(0, count).Select(i => new ServiceBusMessage($$"""{"order":{{i}}}""")
+            { MessageId = $"m{i}", Subject = "OrderPlaced", CorrelationId = $"c{i}", ApplicationProperties = { ["Source"] = "test" } }));
+        await using var receiver = entity.Kind == EntityKind.Queue ? client.CreateReceiver(entity.Name) : client.CreateReceiver(entity.Topic, entity.Name);
+        for (var left = count; left > 0;)
+            foreach (var message in await receiver.ReceiveMessagesAsync(left, TimeSpan.FromSeconds(10)))
+            {
+                await receiver.DeadLetterMessageAsync(message, "PaymentTimeout", "No answer");
+                left--;
+            }
+    }
+
+    [Fact]
+    public async Task Lists_queues_topics_and_subscriptions()
+    {
+        var (queue, topic) = (Name("q"), Name("t"));
+        await _admin.CreateQueueAsync(queue);
+        await _admin.CreateTopicAsync(topic);
+        await _admin.CreateSubscriptionAsync(topic, "billing");
+        await using var bus = Bus();
+        var entities = await bus.ListEntities(default);
+        Assert.Contains(entities, e => e.Kind == EntityKind.Queue && e.Name == queue);
+        Assert.Contains(entities, e => e.Kind == EntityKind.Topic && e.Name == topic);
+        Assert.Contains(entities, e => e.Key == $"{topic}/billing");
+    }
+
+    [Fact]
+    public async Task Peeking_reads_details_and_changes_nothing()
+    {
+        var queue = await DeadQueue(5);
+        await using var bus = Bus();
+        var first = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        var second = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        Assert.Equal(5, first.Count);
+        Assert.Equal(first.Select(m => m.Sequence), second.Select(m => m.Sequence));
+        Assert.Equal(first[0].DeliveryCount, second[0].DeliveryCount);
+        Assert.Equal(("PaymentTimeout", "No answer", "OrderPlaced", "c0"), (first[0].DeadLetterReason, first[0].DeadLetterDescription, first[0].Subject, first[0].CorrelationId));
+        Assert.Equal("Source", Assert.Single(first[0].Properties).Name);
+    }
+
+    [Fact]
+    public async Task Resending_moves_only_the_chosen_messages_in_order()
+    {
+        var queue = await DeadQueue(8);
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        var chosen = new[] { dead[1], dead[4], dead[6] };
+        var edits = new Dictionary<long, string> { [dead[4].Sequence] = """{"order":"fixed"}""" };
+        var outcome = await bus.ResendDeadLetters(queue, [.. chosen.Select(m => m.Sequence)], new ResendOptions(false, edits), Quiet, default);
+        Assert.True(outcome.IsClean, outcome.ToString());
+        Assert.Equal(3, outcome.Done);
+        var active = await bus.Peek(queue, Shelf.Active, 0, 100, default);
+        Assert.Equal(["""{"order":1}""", """{"order":"fixed"}""", """{"order":6}"""], active.Select(m => m.Text));
+        Assert.All(active, m => Assert.DoesNotContain(m.MessageId, dead.Select(d => d.MessageId)));
+        Assert.All(active, m => Assert.Equal("", m.DeadLetterReason));
+        var left = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        Assert.Equal(dead.Except(chosen).Select(m => m.Sequence), left.Select(m => m.Sequence).Order());
+    }
+
+    [Fact]
+    public async Task Resending_from_a_subscription_goes_through_its_topic()
+    {
+        var topic = Name("orders");
+        await _admin.CreateTopicAsync(topic);
+        await _admin.CreateSubscriptionAsync(topic, "billing");
+        var billing = new BusEntity(EntityKind.Subscription, "billing", topic);
+        await Kill(billing, topic, 1);
+        await _admin.CreateSubscriptionAsync(topic, "audit");
+        await using var bus = Bus();
+        var dead = await bus.Peek(billing, Shelf.DeadLetters, 0, 10, default);
+        var outcome = await bus.ResendDeadLetters(billing, [dead[0].Sequence], new ResendOptions(true, new Dictionary<long, string>()), Quiet, default);
+        Assert.True(outcome.IsClean, outcome.ToString());
+        Assert.Equal("m0", Assert.Single(await bus.Peek(billing, Shelf.Active, 0, 10, default)).MessageId);
+        Assert.Single(await bus.Peek(new BusEntity(EntityKind.Subscription, "audit", topic), Shelf.Active, 0, 10, default));
+    }
+
+    [Fact]
+    public async Task Deleting_reports_messages_that_are_already_gone()
+    {
+        var queue = await DeadQueue(4);
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default);
+        var outcome = await bus.DeleteDeadLetters(queue, [dead[0].Sequence, 999_999], Quiet, default);
+        Assert.Equal((1, 1), (outcome.Done, outcome.NotFound));
+        Assert.Equal(3, (await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default)).Count);
+    }
+
+    [Fact]
+    public async Task Purging_empties_only_the_chosen_shelf()
+    {
+        var queue = await DeadQueue(150);
+        await using (var client = new ServiceBusClient(emulator.Messaging))
+            await client.CreateSender(queue.Name).SendMessageAsync(new ServiceBusMessage("alive"));
+        await using var bus = Bus();
+        Assert.Equal(150, (await bus.Purge(queue, Shelf.DeadLetters, Quiet, default)).Done);
+        Assert.Empty(await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default));
+        Assert.Single(await bus.Peek(queue, Shelf.Active, 0, 10, default));
+    }
+}

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Peekbus/Peekbus.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Peekbus.IntegrationTests/Peekbus.IntegrationTests.csproj" />
+    <Project Path="tests/Peekbus.UiTests/Peekbus.UiTests.csproj" />
+    <Project Path="tests/Peekbus.UnitTests/Peekbus.UnitTests.csproj" />
+  </Folder>
+</Solution>

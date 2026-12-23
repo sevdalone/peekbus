@@ -1,0 +1,168 @@
+using Peekbus.Features.Bus;
+using Peekbus.Features.Messages;
+
+namespace Peekbus.Features.Commands;
+
+public sealed record CommandContext(IReadOnlyList<BusEntity> Entities, string CurrentKey, bool IsUnlocked);
+
+public static class IntentParser
+{
+    private const int Limit = 7;
+
+    private enum Verb { None, Open, Find, Resend, Delete, Purge }
+
+    private static readonly Dictionary<string, Verb> Verbs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["open"] = Verb.Open, ["go"] = Verb.Open, ["show"] = Verb.Open,
+        ["find"] = Verb.Find, ["search"] = Verb.Find,
+        ["resend"] = Verb.Resend, ["retry"] = Verb.Resend, ["replay"] = Verb.Resend,
+        ["delete"] = Verb.Delete, ["remove"] = Verb.Delete,
+        ["purge"] = Verb.Purge, ["empty"] = Verb.Purge, ["clear"] = Verb.Purge,
+    };
+
+    private static readonly HashSet<string> Noise = new(StringComparer.OrdinalIgnoreCase)
+        { "to", "in", "from", "on", "the", "all", "dead", "letter", "letters", "dlq", "messages", "message", "active", "queue", "topic", "subscription", "of" };
+
+    private static readonly string[] FilterLeads = ["error is ", "reason is ", "error ", "reason ", "with ", "is "];
+
+    public static IReadOnlyList<Suggestion> Suggest(string text, CommandContext context)
+    {
+        var input = text.Trim();
+        if (input.Length == 0) return Starters(context);
+        var space = input.IndexOf(' ');
+        var first = space < 0 ? input : input[..space];
+        var rest = space < 0 ? "" : input[(space + 1)..].Trim();
+        var suggestions = Verbs.GetValueOrDefault(first) switch
+        {
+            Verb.Open => Opens(rest, context),
+            Verb.Find => Finds(rest, context),
+            Verb.Resend => Batches(rest, context, Resend),
+            Verb.Delete => Batches(rest, context, Delete),
+            Verb.Purge => Purges(rest, context),
+            _ => Opens(input, context).Concat(FindHere(input, context)),
+        };
+        return [.. Actions(input, context).Concat(suggestions).Take(Limit)];
+    }
+
+    private static IReadOnlyList<Suggestion> Starters(CommandContext context)
+    {
+        var worst = context.Entities.Where(e => e.DeadLetters > 0).OrderByDescending(e => e.DeadLetters).Take(3)
+            .Select(e => Open(e, Shelf.DeadLetters));
+        var current = Current(context);
+        var here = current is { DeadLetters: > 0 } ? [Resend(current, MessageFilter.None)] : Array.Empty<Suggestion>();
+        return [.. here, .. worst, .. AllActions(context)];
+    }
+
+    private static IEnumerable<Suggestion> AllActions(CommandContext context) =>
+    [
+        context.IsUnlocked
+            ? new("Make read-only", "Block changes to this namespace", "lock", new Intent.MakeReadOnly())
+            : new("Unlock for 10 minutes", "Allow resend, delete and purge", "lock-open", new Intent.Unlock()),
+        new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
+        new("Add a namespace", "Connect with a connection string or Microsoft sign-in", "plus", new Intent.Connect()),
+    ];
+
+    private static IEnumerable<Suggestion> Actions(string input, CommandContext context) =>
+        input.Length < 2 ? [] : AllActions(context).Where(a => a.Title.StartsWith(input, StringComparison.OrdinalIgnoreCase));
+
+    private static IEnumerable<Suggestion> Opens(string query, CommandContext context)
+    {
+        var shelf = query.Contains("dead", StringComparison.OrdinalIgnoreCase) || query.Contains("dlq", StringComparison.OrdinalIgnoreCase)
+            ? Shelf.DeadLetters
+            : (Shelf?)null;
+        return Rank(query, context, _ => true).Select(e => Open(e, shelf ?? (e.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active)));
+    }
+
+    private static Suggestion Open(BusEntity entity, Shelf shelf) => new(
+        $"Open {Display(entity)}",
+        !entity.HoldsMessages ? "topic"
+            : entity.DeadLetters > 0 ? $"{Count(entity.DeadLetters, "dead letter")}, {entity.Active:N0} active"
+            : $"{entity.Active:N0} active",
+        entity.Kind switch { EntityKind.Queue => "inbox", EntityKind.Topic => "waypoints", _ => "git-branch" },
+        new Intent.Open(entity, shelf));
+
+    private static IEnumerable<Suggestion> Finds(string rest, CommandContext context)
+    {
+        var split = rest.LastIndexOf(" in ", StringComparison.OrdinalIgnoreCase);
+        if (split < 0) return FindHere(rest, context);
+        var text = Unquote(rest[..split]);
+        return text.Length == 0 ? [] : Rank(rest[(split + 4)..], context, e => e.HoldsMessages).Select(e => Find(e, text));
+    }
+
+    private static IEnumerable<Suggestion> FindHere(string text, CommandContext context) =>
+        Current(context) is { HoldsMessages: true } entity && Unquote(text).Length > 0 ? [Find(entity, Unquote(text))] : [];
+
+    private static Suggestion Find(BusEntity entity, string text) => new(
+        $"Find “{text}”", $"in {Display(entity)}", "text-search",
+        new Intent.Find(entity, entity.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active, text));
+
+    private static IEnumerable<Suggestion> Batches(string rest, CommandContext context, Func<BusEntity, MessageFilter, Suggestion> build)
+    {
+        var split = $" {rest} ".IndexOf(" where ", StringComparison.OrdinalIgnoreCase);
+        var target = split < 0 ? rest : rest[..Math.Max(0, split - 1)];
+        var filter = split < 0 ? MessageFilter.None : ParseFilter(rest[Math.Min(rest.Length, split + 5)..].Trim());
+        return Rank(target, context, e => e.DeadLetters > 0).Select(e => build(e, filter));
+    }
+
+    private static MessageFilter ParseFilter(string text)
+    {
+        foreach (var lead in FilterLeads)
+            if (text.StartsWith(lead, StringComparison.OrdinalIgnoreCase))
+                return new MessageFilter(Unquote(text[lead.Length..]), "");
+        return text.StartsWith("body has ", StringComparison.OrdinalIgnoreCase)
+            ? new MessageFilter("", Unquote(text["body has ".Length..]))
+            : new MessageFilter("", Unquote(text));
+    }
+
+    private static Suggestion Resend(BusEntity entity, MessageFilter filter) => new(
+        $"Resend dead letters in {Display(entity)}", Describe(entity, filter), "send", new Intent.Resend(entity, filter));
+
+    private static Suggestion Delete(BusEntity entity, MessageFilter filter) => new(
+        $"Delete dead letters in {Display(entity)}", Describe(entity, filter), "trash-2", new Intent.Delete(entity, filter));
+
+    private static string Describe(BusEntity entity, MessageFilter filter) =>
+        filter.Error.Length > 0 ? $"where the error has “{filter.Error}”"
+        : filter.Text.Length > 0 ? $"where the message has “{filter.Text}”"
+        : $"{Count(entity.DeadLetters, "message")}, you review before it runs";
+
+    private static IEnumerable<Suggestion> Purges(string rest, CommandContext context)
+    {
+        var active = rest.Contains("active", StringComparison.OrdinalIgnoreCase);
+        var shelf = active ? Shelf.Active : Shelf.DeadLetters;
+        return Rank(rest, context, e => e.HoldsMessages && e.Count(shelf) > 0 && !(active && e.RequiresSession)).Select(e => new Suggestion(
+            $"Purge {(active ? "active messages" : "dead letters")} in {Display(e)}",
+            $"{Count(e.Count(shelf), "message")} would be deleted for good, you review before it runs",
+            "trash-2", new Intent.Purge(e, shelf)));
+    }
+
+    private static IEnumerable<BusEntity> Rank(string query, CommandContext context, Func<BusEntity, bool> allowed)
+    {
+        var words = string.Join(' ', query.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !Noise.Contains(w)));
+        var best = new PriorityQueue<BusEntity, double>();
+        foreach (var entity in context.Entities)
+        {
+            if (!allowed(entity)) continue;
+            double score = FuzzyMatch.Score(entity.Key, words);
+            if (score == 0) continue;
+            if (entity.Key == context.CurrentKey) score += 50;
+            score += Math.Log2(1 + entity.DeadLetters);
+            best.Enqueue(entity, score);
+            if (best.Count > Limit) best.Dequeue();
+        }
+        var ranked = new List<BusEntity>(best.Count);
+        while (best.TryDequeue(out var entity, out _)) ranked.Add(entity);
+        ranked.Reverse();
+        return ranked;
+    }
+
+    private static BusEntity? Current(CommandContext context)
+    {
+        foreach (var entity in context.Entities)
+            if (entity.Key == context.CurrentKey) return entity;
+        return null;
+    }
+
+    private static string Display(BusEntity entity) => entity.Key.Replace("/", " / ");
+    private static string Unquote(string text) => text.Trim().Trim('"', '“', '”');
+    private static string Count(long count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
+}

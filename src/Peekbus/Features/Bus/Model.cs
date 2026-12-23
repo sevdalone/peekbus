@@ -1,0 +1,56 @@
+using System.Text;
+
+namespace Peekbus.Features.Bus;
+
+public enum EntityKind { Queue, Topic, Subscription }
+
+public enum Shelf { Active, DeadLetters }
+
+public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
+{
+    public long Active { get; init; }
+    public long DeadLetters { get; init; }
+    public long Scheduled { get; init; }
+    public bool RequiresSession { get; init; }
+    public bool DetectsDuplicates { get; init; }
+    public string ForwardsTo { get; init; } = "";
+
+    public string Key => Kind == EntityKind.Subscription ? $"{Topic}/{Name}" : Name;
+    public string SendTarget => Kind == EntityKind.Subscription ? Topic : Name;
+    public bool HoldsMessages => Kind != EntityKind.Topic;
+    public long Count(Shelf shelf) => shelf == Shelf.Active ? Active : DeadLetters;
+}
+
+public sealed record MessageProperty(string Name, string Value);
+
+public sealed class BusMessage
+{
+    private string? _text;
+
+    public required long Sequence { get; init; }
+    public required DateTimeOffset Enqueued { get; init; }
+    public required ReadOnlyMemory<byte> Body { get; init; }
+    public string Subject { get; init; } = "";
+    public string MessageId { get; init; } = "";
+    public string CorrelationId { get; init; } = "";
+    public string SessionId { get; init; } = "";
+    public string ContentType { get; init; } = "";
+    public int DeliveryCount { get; init; }
+    public string DeadLetterReason { get; init; } = "";
+    public string DeadLetterDescription { get; init; } = "";
+    public bool IsEditable { get; init; } = true;
+    public IReadOnlyList<MessageProperty> Properties { get; init; } = [];
+
+    public string Text => _text ??= Encoding.UTF8.GetString(Body.Span);
+    public string Error => field ??= ErrorLabel.For(this);
+}
+
+public sealed record ResendOptions(bool KeepMessageIds, IReadOnlyDictionary<long, string> EditedBodies)
+{
+    public static ResendOptions Default { get; } = new(false, new Dictionary<long, string>());
+}
+
+public sealed record BatchOutcome(int Done, int NotFound, int SentButNotRemoved, string Problem)
+{
+    public bool IsClean => NotFound == 0 && SentButNotRemoved == 0 && Problem.Length == 0;
+}

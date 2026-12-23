@@ -1,0 +1,65 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Azure.Identity;
+using Azure.Messaging.ServiceBus;
+using Peekbus.Features.Bus;
+using Peekbus.Platform;
+
+namespace Peekbus.Features.Connections;
+
+public enum ConnectionKind { ConnectionString, MicrosoftSignIn, Sample }
+
+public sealed record Connection(string Id, string Name, ConnectionKind Kind, string Host)
+{
+    public static Connection Sample { get; } = new("sample", "Sample shop", ConnectionKind.Sample, "sample data");
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(List<Connection>))]
+[JsonSerializable(typeof(List<BusEntity>))]
+internal sealed partial class StoreJson : JsonSerializerContext;
+
+public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets)
+{
+    private const string FileName = "connections.json";
+
+    public List<Connection> Load() => folder.Read(FileName, StoreJson.Default.ListConnection) ?? [];
+
+    public Connection AddConnectionString(string connectionString)
+    {
+        var parsed = ServiceBusConnectionStringProperties.Parse(connectionString);
+        var host = parsed.FullyQualifiedNamespace;
+        var connection = new Connection(Guid.NewGuid().ToString("N"), host.Split('.')[0], ConnectionKind.ConnectionString, host);
+        secrets.Save(connection.Id, connectionString);
+        Save([.. Load(), connection]);
+        return connection;
+    }
+
+    public Connection AddMicrosoftSignIn(string host)
+    {
+        var full = host.Contains('.') ? host : $"{host}.servicebus.windows.net";
+        var connection = new Connection(Guid.NewGuid().ToString("N"), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full);
+        Save([.. Load(), connection]);
+        return connection;
+    }
+
+    public void Remove(Connection connection)
+    {
+        if (connection.Kind == ConnectionKind.ConnectionString) secrets.Delete(connection.Id);
+        folder.Delete(CacheName(connection));
+        Save([.. Load().Where(c => c.Id != connection.Id)]);
+    }
+
+    public IBus Open(Connection connection) => connection.Kind switch
+    {
+        ConnectionKind.Sample => new SampleBus(TimeProvider.System),
+        ConnectionKind.ConnectionString => AzureBus.FromConnectionString(secrets.Read(connection.Id)),
+        _ => AzureBus.FromCredential(connection.Host, new ChainedTokenCredential(new AzureCliCredential(), new InteractiveBrowserCredential())),
+    };
+
+    public List<BusEntity> CachedEntities(Connection connection) => folder.Read(CacheName(connection), StoreJson.Default.ListBusEntity) ?? [];
+    public void Cache(Connection connection, IReadOnlyList<BusEntity> entities) => folder.Write(CacheName(connection), [.. entities], StoreJson.Default.ListBusEntity);
+
+    private void Save(List<Connection> connections) => folder.Write(FileName, connections, StoreJson.Default.ListConnection);
+    private static string CacheName(Connection connection) => $"entities-{connection.Id}.json";
+}

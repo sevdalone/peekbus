@@ -1,0 +1,182 @@
+using System.Text;
+
+namespace Peekbus.Features.Bus;
+
+public sealed class SampleBus : IBus
+{
+    private sealed record Shape(EntityKind Kind, string Name, string Topic, int Active, int Dead, string ForwardsTo);
+
+    private static readonly Shape[] Shapes =
+    [
+        new(EntityKind.Topic, "orders", "", 0, 0, ""),
+        new(EntityKind.Subscription, "billing", "orders", 38, 214, ""),
+        new(EntityKind.Subscription, "inventory", "orders", 0, 0, "pick-and-pack"),
+        new(EntityKind.Subscription, "email-receipts", "orders", 0, 0, "receipt-email"),
+        new(EntityKind.Subscription, "audit", "orders", 5, 0, ""),
+        new(EntityKind.Topic, "payments", "", 0, 0, ""),
+        new(EntityKind.Subscription, "ledger", "payments", 4, 12, ""),
+        new(EntityKind.Subscription, "receipts", "payments", 0, 0, "receipt-email"),
+        new(EntityKind.Topic, "shipments", "", 0, 0, ""),
+        new(EntityKind.Subscription, "labels", "shipments", 0, 0, "label-printing"),
+        new(EntityKind.Subscription, "tracking", "shipments", 0, 0, "webhook-out"),
+        new(EntityKind.Topic, "customers", "", 0, 0, ""),
+        new(EntityKind.Subscription, "crm-sync", "customers", 0, 0, "webhook-out"),
+        new(EntityKind.Queue, "payment-capture", "", 6, 41, ""),
+        new(EntityKind.Queue, "refunds", "", 0, 0, ""),
+        new(EntityKind.Queue, "pick-and-pack", "", 12, 0, ""),
+        new(EntityKind.Queue, "label-printing", "", 1, 2, ""),
+        new(EntityKind.Queue, "receipt-email", "", 0, 0, ""),
+        new(EntityKind.Queue, "nightly-export", "", 0, 0, ""),
+        new(EntityKind.Queue, "webhook-out", "", 23, 7, ""),
+    ];
+
+    private static readonly (string Type, string Description)[] Errors =
+    [
+        ("Northwind.Payments.PaymentGatewayTimeoutException", "Gateway did not answer in 30 s"),
+        ("Northwind.Payments.InvalidCurrencyException", "Currency XBT is not supported"),
+        ("Northwind.Customers.CustomerNotFoundException", "No customer with this ID"),
+    ];
+
+    private readonly Dictionary<(string, Shelf), List<BusMessage>> _messages = [];
+    private readonly Lock _gate = new();
+    private long _nextSequence = 90_000;
+
+    public SampleBus(TimeProvider clock)
+    {
+        var now = clock.GetUtcNow();
+        foreach (var shape in Shapes.Where(s => s.Kind != EntityKind.Topic))
+        {
+            var key = shape.Topic.Length > 0 ? $"{shape.Topic}/{shape.Name}" : shape.Name;
+            _messages[(key, Shelf.Active)] = Fill(shape.Active, now, Shelf.Active);
+            _messages[(key, Shelf.DeadLetters)] = Fill(shape.Dead, now, Shelf.DeadLetters);
+        }
+    }
+
+    private static List<BusMessage> Fill(int count, DateTimeOffset now, Shelf shelf) =>
+        [.. Enumerable.Range(0, count).Select(i => Make(i, count, now, shelf))];
+
+    private static BusMessage Make(int i, int count, DateTimeOffset now, Shelf shelf)
+    {
+        var order = 70_000 + i * 7;
+        var dead = shelf == Shelf.DeadLetters;
+        var (type, description) = Errors[(i % 10) switch { 3 => 1, 7 => 2, _ => 0 }];
+        var subject = (i % 6) switch { 2 => "OrderAmended", 4 => "OrderCancelled", _ => "OrderPlaced" };
+        var body = $$"""
+            {
+              "orderId": "ORD-{{order}}",
+              "customerId": "C-{{2000 + i * 13 % 900}}",
+              "currency": "EUR",
+              "total": {{18 + i * 37 % 400}}.50,
+              "payment": {
+                "gateway": "primary",
+                "timeoutSeconds": 30
+              },
+              "lines": [
+                { "sku": "TEA-114", "qty": 2 },
+                { "sku": "MUG-020", "qty": 1 }
+              ],
+              "channel": "web"
+            }
+            """;
+        return new BusMessage
+        {
+            Sequence = 88_000 + i * 3,
+            Enqueued = now - TimeSpan.FromMinutes(18) - TimeSpan.FromSeconds((count - i) * 3.7),
+            Body = Encoding.UTF8.GetBytes(body),
+            Subject = subject,
+            MessageId = $"{order:x8}{i:x4}",
+            CorrelationId = $"{(uint)(i * 7919 + 48271) * 2654435761u:x8}",
+            SessionId = $"customer-{2000 + i * 13 % 900}",
+            ContentType = "application/json",
+            DeliveryCount = dead ? 10 : 1,
+            DeadLetterReason = dead ? "MaxDeliveryCountExceeded" : "",
+            DeadLetterDescription = dead ? description : "",
+            Properties = dead
+                ? [new("ExceptionType", type), new("Source", "storefront"), new("Attempt-Host", "billing-worker-2")]
+                : [new("Source", "storefront")],
+        };
+    }
+
+    public Task<IReadOnlyList<BusEntity>> ListEntities(CancellationToken cancel)
+    {
+        lock (_gate)
+        {
+            IReadOnlyList<BusEntity> entities = [.. Shapes.Select(s =>
+            {
+                var entity = new BusEntity(s.Kind, s.Name, s.Topic) { ForwardsTo = s.ForwardsTo };
+                return entity.HoldsMessages
+                    ? entity with { Active = _messages[(entity.Key, Shelf.Active)].Count, DeadLetters = _messages[(entity.Key, Shelf.DeadLetters)].Count }
+                    : entity;
+            })];
+            return Task.FromResult(entities);
+        }
+    }
+
+    public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<BusMessage>>([.. _messages[(entity.Key, shelf)].Where(m => m.Sequence >= fromSequence).Take(count)]);
+    }
+
+    public async Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
+    {
+        var taken = Take(entity, sequences);
+        lock (_gate)
+            foreach (var receiver in Receivers(entity))
+                foreach (var message in taken)
+                    _messages[(receiver, Shelf.Active)].Add(Renewed(message, options));
+        progress.Report(taken.Count);
+        await Task.Yield();
+        return new BatchOutcome(taken.Count, sequences.Count - taken.Count, 0, "");
+    }
+
+    private static IEnumerable<string> Receivers(BusEntity entity) =>
+        entity.Kind == EntityKind.Queue
+            ? [entity.Key]
+            : Shapes.Where(s => s.Topic == entity.Topic).Select(s => s.ForwardsTo.Length > 0 ? s.ForwardsTo : $"{s.Topic}/{s.Name}");
+
+    private BusMessage Renewed(BusMessage message, ResendOptions options) => new()
+    {
+        Sequence = _nextSequence++,
+        Enqueued = message.Enqueued,
+        Body = options.EditedBodies.TryGetValue(message.Sequence, out var edited) ? Encoding.UTF8.GetBytes(edited) : message.Body,
+        Subject = message.Subject,
+        MessageId = options.KeepMessageIds ? message.MessageId : Guid.NewGuid().ToString("N"),
+        CorrelationId = message.CorrelationId,
+        SessionId = message.SessionId,
+        ContentType = message.ContentType,
+        Properties = message.Properties,
+    };
+
+    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel)
+    {
+        var taken = Take(entity, sequences);
+        progress.Report(taken.Count);
+        return Task.FromResult(new BatchOutcome(taken.Count, sequences.Count - taken.Count, 0, ""));
+    }
+
+    private List<BusMessage> Take(BusEntity entity, IReadOnlyCollection<long> sequences)
+    {
+        var wanted = sequences.ToHashSet();
+        lock (_gate)
+        {
+            var shelf = _messages[(entity.Key, Shelf.DeadLetters)];
+            var taken = shelf.Where(m => wanted.Contains(m.Sequence)).ToList();
+            shelf.RemoveAll(m => wanted.Contains(m.Sequence));
+            return taken;
+        }
+    }
+
+    public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel)
+    {
+        lock (_gate)
+        {
+            var count = _messages[(entity.Key, shelf)].Count;
+            _messages[(entity.Key, shelf)].Clear();
+            progress.Report(count);
+            return Task.FromResult(new BatchOutcome(count, 0, 0, ""));
+        }
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
