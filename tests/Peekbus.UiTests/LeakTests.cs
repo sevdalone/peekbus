@@ -99,11 +99,18 @@ public class LeakTests
     {
         using var stage = await Stage.Sample();
         for (var i = 0; i < 5; i++) await Round(stage);
+        var perRound = new List<long>();
         var before = await Heap(stage);
-        for (var i = 0; i < 25; i++) await Round(stage);
-        var perRound = (await Heap(stage) - before) / 25;
-        TestContext.Current.TestOutputHelper?.WriteLine($"{perRound:N0} bytes per round, {before:N0} at rest");
-        Assert.InRange(perRound, long.MinValue, 20_000);
+        for (var stretch = 0; stretch < 4; stretch++)
+        {
+            for (var i = 0; i < 7; i++) await Round(stage);
+            var now = await Heap(stage);
+            perRound.Add((now - before) / 7);
+            before = now;
+        }
+        TestContext.Current.TestOutputHelper?.WriteLine($"Bytes per round in each stretch: {string.Join(", ", perRound)}. {before:N0} at rest");
+        Assert.InRange(perRound.Min(), long.MinValue, 5_000);
+        Assert.InRange(perRound.Order().ElementAt(1), long.MinValue, 5_000);
     }
 
     private static async Task Round(Stage stage)
