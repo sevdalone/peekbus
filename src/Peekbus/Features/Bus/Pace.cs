@@ -2,13 +2,15 @@ namespace Peekbus.Features.Bus;
 
 public sealed class Pace(double burst, double creditsPerSecond, TimeProvider clock)
 {
-    private const int StandardTierBurst = 250;
-    private const int StandardTierShare = 400;
+    private const int StandardTierBurst = 500;
+    private const double LeastWait = 0.005;
+    private const int StandardTierShare = 600;
 
     private readonly Lock _gate = new();
     private double _spent;
     private long _filled = clock.GetTimestamp();
     private bool _isLifted;
+    private int _waiting;
 
     public static Pace ForStandardTier() => new(StandardTierBurst, StandardTierShare, TimeProvider.System);
 
@@ -19,6 +21,21 @@ public sealed class Pace(double burst, double creditsPerSecond, TimeProvider clo
 
     public async Task Take(int credits, CancellationToken cancel)
     {
+        Interlocked.Increment(ref _waiting);
+        try
+        {
+            await Wait(credits, false, cancel);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
+    }
+
+    public Task TakeLast(int credits, CancellationToken cancel) => Wait(credits, true, cancel);
+
+    private async Task Wait(int credits, bool givesWay, CancellationToken cancel)
+    {
         while (true)
         {
             TimeSpan wait;
@@ -26,12 +43,12 @@ public sealed class Pace(double burst, double creditsPerSecond, TimeProvider clo
             {
                 if (_isLifted) return;
                 Fill();
-                if (_spent < burst)
+                if (_spent < burst && !(givesWay && Volatile.Read(ref _waiting) > 0))
                 {
                     _spent += credits;
                     return;
                 }
-                wait = TimeSpan.FromSeconds((_spent - burst + 1) / creditsPerSecond);
+                wait = TimeSpan.FromSeconds(Math.Max(LeastWait, (_spent - burst + 1) / creditsPerSecond));
             }
             await Task.Delay(wait, clock, cancel);
         }

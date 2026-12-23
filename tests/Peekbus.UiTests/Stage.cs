@@ -49,7 +49,7 @@ internal sealed class SlowBus : IBus
     public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => _inner.Recount(entity, cancel);
     public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) => new BackwardReader(async (from, most, token) =>
     {
-        if (count > 50 && Rest is not null) await Rest.Task.WaitAsync(token);
+        if (count > IBus.QuickRead && Rest is not null) await Rest.Task.WaitAsync(token);
         return [.. Enumerable.Range(0, most).Select(i => Math.Max(from, 1) + i).Where(s => s <= Dead).Select(Dummy)];
     }).Read(beforeSequence, count, cancel);
     private static BusMessage Dummy(long sequence) => new()

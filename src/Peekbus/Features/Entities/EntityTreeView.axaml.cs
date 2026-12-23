@@ -7,12 +7,16 @@ namespace Peekbus.Features.Entities;
 
 public sealed partial class EntityTreeView : UserControl
 {
+    private static readonly TimeSpan Rest = TimeSpan.FromMilliseconds(60);
     private EntityTreeViewModel? _tree;
+    private EntityRow? _hovered;
 
     public EntityTreeView()
     {
         InitializeComponent();
         List.AddHandler(PointerReleasedEvent, OnReleased, RoutingStrategies.Bubble, true);
+        List.PointerMoved += OnMoved;
+        List.PointerExited += (_, _) => _hovered = null;
         List.AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
         DataContextChanged += (_, _) =>
         {
@@ -31,6 +35,14 @@ public sealed partial class EntityTreeView : UserControl
     private void Reveal(EntityRow row) => Dispatcher.UIThread.Post(() => List.ScrollIntoView(row), DispatcherPriority.Background);
 
     private void ShowTop() => Dispatcher.UIThread.Post(() => List.Scroll?.Offset = default, DispatcherPriority.Background);
+
+    private void OnMoved(object? sender, PointerEventArgs move)
+    {
+        var row = (move.Source as Control)?.DataContext as EntityRow;
+        if (row == _hovered) return;
+        _hovered = row;
+        if (row is not null) DispatcherTimer.RunOnce(() => { if (_hovered == row) _tree?.Hover(row); }, Rest);
+    }
 
     private void OnReleased(object? sender, PointerReleasedEventArgs click)
     {

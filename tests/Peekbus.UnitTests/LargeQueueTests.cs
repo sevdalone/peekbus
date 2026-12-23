@@ -14,12 +14,12 @@ public class LargeQueueTests
         public Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel) => throw new NotSupportedException();
         public async Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel)
         {
-            if (Gate is not null && count > 50) await Gate.Task.WaitAsync(cancel);
+            if (Gate is not null && count > IBus.QuickRead) await Gate.Task.WaitAsync(cancel);
             return Read(fromSequence, count);
         }
         public async Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel)
         {
-            if (Gate is not null && count > 50) await Gate.Task.WaitAsync(cancel);
+            if (Gate is not null && count > IBus.QuickRead) await Gate.Task.WaitAsync(cancel);
             return await new BackwardReader((from, most, _) => Task.FromResult(Read(from, most))).Read(beforeSequence, count, cancel);
         }
         private IReadOnlyList<BusMessage> Read(long from, int count)
@@ -64,7 +64,7 @@ public class LargeQueueTests
         var found = new List<long>();
         var before = long.MaxValue;
         var first = await bus.PeekBack(queue, Shelf.DeadLetters, before, 50, default);
-        Assert.InRange(bus.Reads, 1, 150);
+        Assert.InRange(bus.Reads, 1, 400);
         Assert.Equal(all.TakeLast(first!.Count), first.Select(m => m.Sequence));
         for (var page = first; page!.Count > 0; page = await bus.PeekBack(queue, Shelf.DeadLetters, before, 250, default))
         {

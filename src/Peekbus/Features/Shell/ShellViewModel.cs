@@ -45,8 +45,9 @@ public sealed partial class ShellViewModel : ObservableObject
         Tree.Opened += entity =>
         {
             if (!_isOpeningByIntent && Messages.Entity?.Key != entity.Key)
-                _ = Open(entity, entity.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active, MessageFilter.None);
+                _ = Open(entity, BestShelf(entity), MessageFilter.None);
         };
+        Tree.Hovered += entity => _ = _bus?.Warm(entity, BestShelf(entity));
         Commands = new CommandBarViewModel(() => new CommandContext(_entities, Messages.Entity?.Key ?? "", _writeLock.IsOpen)
             { OtherConnections = OtherConnections }, intent => _ = Run(intent));
         Messages.PropertyChanged += (_, change) =>
@@ -217,10 +218,15 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         }
         Messages.Attach(_bus);
-        await RefreshCounts();
-        if (entry == _entries && Messages.Entity is null && _entities.Where(e => e.HoldsMessages).MaxBy(e => e.DeadLetters) is { DeadLetters: > 0 } worst)
-            await Open(worst, Shelf.DeadLetters, MessageFilter.None);
+        await Task.WhenAll(OpenWorst(entry), RefreshCounts());
+        await OpenWorst(entry);
     }
+
+    private Task OpenWorst(int entry) =>
+        entry == _entries && Messages.Entity is null && _entities.Where(e => e.HoldsMessages).MaxBy(e => e.DeadLetters) is { DeadLetters: > 0 } worst
+            ? Open(worst, Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
+
+    private static Shelf BestShelf(BusEntity entity) => entity.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active;
 
     [RelayCommand]
     private void RemoveConnection()
@@ -344,7 +350,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task OpenEntity(BusEntity entity) => Open(entity, entity.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active, MessageFilter.None);
+    private Task OpenEntity(BusEntity entity) => Open(entity, BestShelf(entity), MessageFilter.None);
 
     [RelayCommand]
     private Task OpenTarget(BusEntity entity) =>

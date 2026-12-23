@@ -41,8 +41,8 @@ public sealed partial class ErrorChip(string error, int count, bool isExact) : O
 public sealed partial class MessagesViewModel : ObservableObject
 {
     private const int FirstPage = 50;
-    private const int WholeAtOnce = 500;
-    private const int SmallestPage = 250;
+    private const int WholeAtOnce = IBus.QuickRead;
+    private const int SmallestPage = 500;
     private const int LargestPage = 1_000;
     private const int RowsPerRun = 50_000;
     private const int EmulatorRowsPerRun = 500;
@@ -78,7 +78,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(EmptyTitle), nameof(EmptyText))]
     private string _search = "";
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMore))]
     private bool _isLoading;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMore))]
@@ -138,7 +138,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         : IsDeadShelf ? "Messages that fail too often end up here." : "Messages show up here while they wait to be processed.";
     public string ActiveError => Chips.FirstOrDefault(c => c.IsOn)?.Error ?? "";
     public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet");
-    public bool CanLoadMore => HasMore && !IsLoadingRest;
+    public bool CanLoadMore => HasMore && !IsLoading;
     public Task<bool> Whole { get; private set; } = Task.FromResult(true);
     public bool CanPurge => Entity is { HoldsMessages: true } entity && Rows.Count > 0 && !(IsActiveShelf && entity.RequiresSession);
     public int HiddenCount => _all.Count - Rows.Count;
@@ -203,6 +203,8 @@ public sealed partial class MessagesViewModel : ObservableObject
             Replace(await ReadFirst(bus, entity, loading.Token), filter);
             Selected = Rows.FirstOrDefault(r => r.Message.Sequence == kept) ?? Rows.FirstOrDefault();
         });
+        var other = Shelf == Shelf.Active ? Shelf.DeadLetters : Shelf.Active;
+        if (isRead && entity.Count(other) > 0) _ = bus.Warm(entity, other);
         if (isRead && HasMore)
         {
             Whole = LoadRest(bus, entity, loading, forgetEmptyFilter);
@@ -235,7 +237,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         var limit = _all.Count + (entity.CountsByPeeking ? EmulatorRowsPerRun - _all.Count % EmulatorRowsPerRun : RowsPerRun);
         var bytes = 0L;
         IsLoading = true;
-        IsLoadingRest = true;
+        IsLoadingRest = !HasAllCounted;
         ShowProgress();
         var isRead = await Attempt(loading, async () =>
         {
@@ -280,7 +282,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     [RelayCommand]
     private void StopLoading()
     {
-        if (!IsLoadingRest) return;
+        if (!IsLoading || !HasMore) return;
         _loading.Cancel();
         _loading = new CancellationTokenSource();
         Finish(false);
@@ -293,8 +295,9 @@ public sealed partial class MessagesViewModel : ObservableObject
         if (!IsNewestFirst) return await ReadNext(bus, entity, FirstPage, cancel);
         if (entity.Count(Shelf) <= WholeAtOnce && !entity.MayHoldMore(Shelf))
         {
-            var whole = await ReadNext(bus, entity, WholeAtOnce, cancel);
-            if (!HasMore) return whole;
+            var expected = (int)entity.Count(Shelf);
+            var whole = await ReadNext(bus, entity, expected > 0 && !entity.CountsByPeeking ? expected : WholeAtOnce, cancel);
+            if (!HasMore || whole.Count < WholeAtOnce) return whole;
         }
         _readsBack = true;
         _next = long.MaxValue;
@@ -449,7 +452,8 @@ public sealed partial class MessagesViewModel : ObservableObject
         CountChecked();
     }
 
-    private string ActionCount(int count) => $"{count:N0}{(HasMore ? "+" : "")} {(count == 1 && !HasMore ? "message" : "messages")}";
+    private string ActionCount(int count) => $"{count:N0}{(HasMore && !HasAllCounted ? "+" : "")} {(count == 1 ? "message" : "messages")}";
+    private bool HasAllCounted => Entity is { CountsByPeeking: false } entity && _all.Count > 0 && _all.Count == entity.Count(Shelf);
 
     private static Func<MessageRow, bool> FilterRows(MessageFilter filter)
     {

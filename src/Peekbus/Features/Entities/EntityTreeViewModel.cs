@@ -77,6 +77,7 @@ public sealed partial class EntityTreeViewModel(AppFolder folder) : ObservableOb
 
     public event Action<BusEntity>? Opened;
     public event Action? Sorted;
+    public event Action<BusEntity>? Hovered;
     public event Action<EntityRow>? Revealed;
 
     partial void OnFilterChanged(string value) => Rebuild();
@@ -109,6 +110,11 @@ public sealed partial class EntityTreeViewModel(AppFolder folder) : ObservableOb
         if (Selected is { Entity: { } current } && current.Key == entity.Key && current.Kind == entity.Kind) return;
         Selected = Rows.FirstOrDefault(r => r.Key == entity.Key && r.IsEntity);
         if (Selected is not null) Revealed?.Invoke(Selected);
+    }
+
+    public void Hover(EntityRow row)
+    {
+        if (row.Entity is { HoldsMessages: true } entity) Hovered?.Invoke(entity);
     }
 
     public void Toggle(EntityRow row)

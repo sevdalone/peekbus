@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Azure;
 using Azure.Core;
+using Azure.Identity;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 
@@ -11,7 +12,6 @@ public sealed class AzureBus : IBus
     private const int BatchSize = 100;
     private const int FailuresBeforeStopping = 3;
     private const int PeekSize = 250;
-    private const int QuickRead = 50;
     private const int ReportEvery = 150;
     private const int ManagementCredits = 10;
     private const int CreditBytes = 8 * 1024;
@@ -21,6 +21,7 @@ public sealed class AzureBus : IBus
     private readonly ServiceBusClient _client;
     private readonly ServiceBusAdministrationClient _admin;
     private readonly ConcurrentDictionary<string, ServiceBusReceiver> _peekers = new();
+    private readonly ConcurrentDictionary<string, BackwardReader> _backwardReaders = new();
     private readonly ConcurrentDictionary<string, List<SubscriptionProperties>> _settings = new();
 
     private readonly Pace _pace = Pace.ForStandardTier();
@@ -73,6 +74,7 @@ public sealed class AzureBus : IBus
         var queues = ListQueues(cancel);
         var topics = ListTopics(cancel);
         await Task.WhenAll(tier, queues, topics);
+        if (_peekers.IsEmpty && (await queues).FirstOrDefault() is { } any) _ = Warm(any, Shelf.Active);
         var entities = await ReadSubscriptions(await topics, await queues, progress, cancel);
         if (_isEmulator) await CountByPeeking(entities, cancel);
         return entities;
@@ -84,7 +86,7 @@ public sealed class AzureBus : IBus
         var (read, reported) = (0, Environment.TickCount64);
         var gate = new Lock();
         progress?.Report(new Listing(Assemble(), 0, topics.Count));
-        await Parallel.ForAsync(0, topics.Count, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancel }, async (i, token) =>
+        await Parallel.ForAsync(0, topics.Count, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = cancel }, async (i, token) =>
         {
             var found = await ListSubscriptions(topics[i], token);
             lock (gate)
@@ -109,7 +111,7 @@ public sealed class AzureBus : IBus
     {
         if (!entity.HoldsMessages) return entity;
         if (_isEmulator) return await CountByPeeking(entity, cancel);
-        await _pace.Take(ManagementCredits, cancel);
+        await _pace.TakeLast(ManagementCredits, cancel);
         if (entity.Kind == EntityKind.Queue)
         {
             var queue = (await _admin.GetQueueRuntimePropertiesAsync(entity.Name, cancel)).Value;
@@ -147,7 +149,7 @@ public sealed class AzureBus : IBus
 
     private async Task<List<BusEntity>> ListQueues(CancellationToken cancel)
     {
-        await _pace.Take(2 * ManagementCredits, cancel);
+        await _pace.TakeLast(2 * ManagementCredits, cancel);
         var counts = Collect(_admin.GetQueuesRuntimePropertiesAsync(cancel), cancel);
         var settings = Collect(_admin.GetQueuesAsync(cancel), cancel);
         await Task.WhenAll(counts, settings);
@@ -169,20 +171,20 @@ public sealed class AzureBus : IBus
 
     private async Task<List<TopicProperties>> ListTopics(CancellationToken cancel)
     {
-        await _pace.Take(ManagementCredits, cancel);
+        await _pace.TakeLast(ManagementCredits, cancel);
         return await Collect(_admin.GetTopicsAsync(cancel), cancel);
     }
 
     private async Task<List<BusEntity>> ListSubscriptions(TopicProperties topic, CancellationToken cancel)
     {
         var isKnown = _settings.TryGetValue(topic.Name, out var settings);
-        await _pace.Take((isKnown ? 1 : 2) * ManagementCredits, cancel);
+        await _pace.TakeLast((isKnown ? 1 : 2) * ManagementCredits, cancel);
         var reading = isKnown ? null : Collect(_admin.GetSubscriptionsAsync(topic.Name, cancel), cancel);
         var counts = await Collect(_admin.GetSubscriptionsRuntimePropertiesAsync(topic.Name, cancel), cancel);
         if (reading is not null) settings = await reading;
         else if (counts.Any(c => settings!.All(s => s.SubscriptionName != c.SubscriptionName)))
         {
-            await _pace.Take(ManagementCredits, cancel);
+            await _pace.TakeLast(ManagementCredits, cancel);
             settings = await Collect(_admin.GetSubscriptionsAsync(topic.Name, cancel), cancel);
         }
         _settings[topic.Name] = settings!;
@@ -218,7 +220,7 @@ public sealed class AzureBus : IBus
         while (messages.Count < count)
         {
             var size = Math.Min(count - messages.Count, PeekSize);
-            if (count <= QuickRead) _pace.Spend(size);
+            if (count <= IBus.QuickRead) _pace.Spend(size);
             else await _pace.Take(size, cancel);
             var page = await receiver.PeekMessagesAsync(size, fromSequence, cancel);
             _pace.Settle(size, page.Sum(Credits));
@@ -230,7 +232,22 @@ public sealed class AzureBus : IBus
     }
 
     public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) =>
-        new BackwardReader((from, most, token) => Peek(entity, shelf, from, most, token)).Read(beforeSequence, count, cancel);
+        BackwardReaderFor(entity, shelf).Read(beforeSequence, count, cancel);
+
+    private BackwardReader BackwardReaderFor(BusEntity entity, Shelf shelf) =>
+        _backwardReaders.GetOrAdd($"{shelf}:{entity.Key}", _ => new BackwardReader((from, most, token) => Peek(entity, shelf, from, most, token)));
+
+    public async Task Warm(BusEntity entity, Shelf shelf)
+    {
+        if (!entity.HoldsMessages || _peekers.ContainsKey($"{shelf}:{entity.Key}")) return;
+        try
+        {
+            await Peek(entity, shelf, 0, 1, CancellationToken.None);
+        }
+        catch (Exception failure) when (failure is ServiceBusException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException or TimeoutException or AuthenticationFailedException)
+        {
+        }
+    }
 
     public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
         Sweep(entity, sequences, progress, async (receiver, matched) =>

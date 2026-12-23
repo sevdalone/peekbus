@@ -3,17 +3,18 @@ namespace Peekbus.Features.Bus;
 public sealed class BackwardReader(Func<long, int, CancellationToken, Task<IReadOnlyList<BusMessage>>> peek)
 {
     private const int PartitionBit = 48;
-    private const int StrideBits = 4;
-    private const int Probes = 16;
+    private const int Probes = 32;
     private const int CloseEnough = 32;
     private const int Growth = 4;
+    private long _lastEnd;
 
     public async Task<IReadOnlyList<BusMessage>?> Read(long before, int count, CancellationToken cancel)
     {
         if (before == long.MaxValue)
         {
+            if (_lastEnd > 0 && await ReadFromLastEnd(count, cancel) is { } known) return known;
             if (await FindEnd(cancel) is not { } found) return null;
-            before = found;
+            before = _lastEnd = found;
         }
         var messages = new List<BusMessage>();
         var window = (long)count;
@@ -36,15 +37,23 @@ public sealed class BackwardReader(Func<long, int, CancellationToken, Task<IRead
         return messages;
     }
 
+    private async Task<IReadOnlyList<BusMessage>?> ReadFromLastEnd(int count, CancellationToken cancel)
+    {
+        var read = await peek(Math.Max(0, _lastEnd - count), IBus.QuickRead, cancel);
+        if (read.Count < count || read.Count == IBus.QuickRead) return null;
+        _lastEnd = read[^1].Sequence + 1;
+        return read;
+    }
+
     private async Task<long?> FindEnd(CancellationToken cancel)
     {
-        if (await peek(0, 1, cancel) is not [var first]) return 0;
-        if (first.Sequence >= 1L << PartitionBit) return null;
-        var (last, end) = await Narrow(first.Sequence, 1L << PartitionBit, Enumerable.Range(0, PartitionBit / StrideBits).Select(k => first.Sequence + (1L << (k * StrideBits))));
+        var (last, end) = await Narrow(0, 1L << PartitionBit, Enumerable.Range(0, PartitionBit).Select(k => 1L << k));
+        if (last == 0) return 0;
+        if (last >= 1L << PartitionBit) return null;
         while (end - last > CloseEnough)
         {
             var (low, width) = (last, end - last);
-            (last, end) = await Narrow(last, end, Enumerable.Range(1, Probes - 1).Select(i => low + width * i / Probes));
+            (last, end) = await Narrow(last, end, Enumerable.Range(1, Probes - 1).Select(i => low + (long)((double)width * i / Probes)));
         }
         return end;
 
