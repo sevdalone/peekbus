@@ -131,7 +131,7 @@ Purge deletes everything in the tab, including messages hidden by a filter and m
 
 ## Sharing the namespace with your apps
 
-A Basic or Standard namespace has 1,000 credits a second, shared by every app that uses it, and each message read costs at least one. Peekbus slows itself down to about 600 a second after a short burst, so browsing leaves room for your apps. Opening a queue goes ahead of everything else, and messages go ahead of counts. Long searches and large resends take longer because of this. Premium namespaces have no such budget, so Peekbus runs at full speed there.
+A Basic or Standard namespace has 1,000 credits a second, shared by every app that uses it, and each message read costs at least one. Peekbus slows itself down to about 600 a second after a short burst, so browsing leaves room for your apps. Opening a queue goes ahead of everything else, and messages go ahead of counts. Long searches and large resends take longer because of this. When you wait on that for more than about a second, the bar at the bottom says **Slowed to leave room for your apps**. Counts that refresh in the background don't show it. Premium namespaces have no such budget, so Peekbus runs at full speed there.
 
 ## Service Bus emulator
 

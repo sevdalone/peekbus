@@ -11,6 +11,7 @@ namespace Peekbus.Features.Shell;
 public sealed partial class MainWindow : Window
 {
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer _pace = new() { Interval = TimeSpan.FromSeconds(0.5) };
     private TimeSpan _sinceCounts;
     private bool _mayClose;
 
@@ -37,8 +38,17 @@ public sealed partial class MainWindow : Window
         DataContextChanged += (_, _) => Follow();
         Closing += OnClosing;
         _clock.Tick += OnTick;
-        Opened += (_, _) => _clock.Start();
-        Closed += (_, _) => _clock.Stop();
+        _pace.Tick += (_, _) => Shell?.CheckPace();
+        Opened += (_, _) =>
+        {
+            _clock.Start();
+            _pace.Start();
+        };
+        Closed += (_, _) =>
+        {
+            _clock.Stop();
+            _pace.Stop();
+        };
     }
 
     public void ShowAbout() => AboutButton.Flyout?.ShowAt(AboutButton);

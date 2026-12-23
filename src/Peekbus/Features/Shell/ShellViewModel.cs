@@ -112,6 +112,9 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private string _noSubscriptions = "";
 
+    [ObservableProperty]
+    private bool _isSlowed;
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsLoading), nameof(IsWaiting), nameof(HasProgress), nameof(HasNoProgress))]
     private Listing? _loading;
 
@@ -404,6 +407,8 @@ public sealed partial class ShellViewModel : ObservableObject
         if (Messages.Entity is { } open && entities.FirstOrDefault(e => e.Key == open.Key && e.Kind == open.Kind) is { } updated) Messages.Entity = updated;
         ShowSubscriptions();
     }
+
+    public void CheckPace() => IsSlowed = _bus?.IsSlowed(IsLoading) == true;
 
     public void Tick()
     {

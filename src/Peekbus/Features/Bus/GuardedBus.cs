@@ -4,6 +4,8 @@ public sealed class GuardedBus(IBus inner, WriteLock writeLock) : IBus
 {
     public Task Warm(BusEntity entity, Shelf shelf) => inner.Warm(entity, shelf);
 
+    public bool IsSlowed(bool countsToo) => inner.IsSlowed(countsToo);
+
     public Task Check(CancellationToken cancel) => inner.Check(cancel);
 
     public Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel) => inner.ListEntities(progress, cancel);

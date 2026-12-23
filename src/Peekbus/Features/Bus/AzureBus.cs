@@ -63,6 +63,8 @@ public sealed class AzureBus : IBus
         return string.Join(';', parts);
     }
 
+    public bool IsSlowed(bool countsToo) => _pace.IsSlowed(countsToo);
+
     public async Task Check(CancellationToken cancel)
     {
         await foreach (var _ in _admin.GetQueuesAsync(cancel)) break;

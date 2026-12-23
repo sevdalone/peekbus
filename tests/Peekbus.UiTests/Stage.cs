@@ -74,6 +74,8 @@ internal sealed class SlowBus : IBus
     public IReadOnlyList<BusEntity>? Entities { get; init; }
     public TaskCompletionSource? Rest { get; init; }
     public int Dead { get; init; }
+    public Func<bool, bool> Slowed { get; set; } = _ => false;
+    public bool IsSlowed(bool countsToo) => Slowed(countsToo);
 
     public Task Check(CancellationToken cancel) => Checked.Task.WaitAsync(cancel);
     public async Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel)

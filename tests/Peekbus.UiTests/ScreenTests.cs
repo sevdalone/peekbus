@@ -721,4 +721,51 @@ public class ScreenTests
         TestContext.Current.TestOutputHelper!.WriteLine($"frames: {string.Join(" ", samples.Order().Select(t => t.ToString("F1")))}");
         Assert.True(samples.Order().ElementAt(7) < 33, $"median {samples.Order().ElementAt(7):F1} ms");
     }
+
+    [AvaloniaTheory, InlineData("light", 1440), InlineData("dark", 1440), InlineData("light", 980)]
+    public async Task The_bottom_bar_says_when_reading_is_slowed(string theme, int width)
+    {
+        var bus = new SlowBus { Entities = [new BusEntity(EntityKind.Queue, "payment-capture") { DeadLetters = 8_000 }], Rest = new TaskCompletionSource(), Dead = 8_000 };
+        using var stage = await Connected(bus, theme);
+        stage.Window.Width = width;
+        await stage.Until(() => stage.Shell.Messages.IsLoadingRest);
+        var note = stage.Find<TextBlock>("SlowedNote");
+        stage.Shell.CheckPace();
+        await stage.Settle();
+        Assert.False(note.IsEffectivelyVisible);
+        bus.Slowed = _ => true;
+        stage.Shell.CheckPace();
+        await stage.Settle();
+        Assert.True(note.IsEffectivelyVisible);
+        stage.Shoot($"47-slowed-{theme}-{width}");
+        bus.Slowed = countsToo => countsToo;
+        stage.Shell.CheckPace();
+        await stage.Settle();
+        Assert.False(note.IsEffectivelyVisible);
+        bus.Rest!.SetResult();
+    }
+
+    [AvaloniaFact]
+    public async Task The_first_look_at_a_namespace_says_when_it_is_slowed()
+    {
+        using var stage = await Stage.Welcome();
+        var bus = new SlowBus { Slowed = countsToo => countsToo };
+        bus.Checked.SetResult();
+        stage.Connector = _ => bus;
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        form.TypeNameCommand.Execute(null);
+        form.Host = "shop-dev";
+        form.ConnectCommand.Execute(null);
+        await stage.Until(() => stage.Shell.IsLoading && bus.Progress is not null);
+        bus.Progress!.Report(new Listing([], 40, 180));
+        stage.Shell.CheckPace();
+        await stage.Settle();
+        Assert.True(stage.Find<TextBlock>("SlowedNote").IsEffectivelyVisible);
+        stage.Shoot("48-slowed-first-look");
+        bus.Listed.SetResult();
+        await stage.Until(() => !stage.Shell.IsRefreshing);
+        stage.Shell.CheckPace();
+        Assert.False(stage.Shell.IsSlowed);
+    }
 }

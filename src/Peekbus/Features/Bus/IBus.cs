@@ -5,6 +5,7 @@ public interface IBus : IAsyncDisposable
     const int QuickRead = 250;
 
     Task Warm(BusEntity entity, Shelf shelf) => Task.CompletedTask;
+    bool IsSlowed(bool countsToo) => false;
     Task Check(CancellationToken cancel);
     Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel);
     Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel);
