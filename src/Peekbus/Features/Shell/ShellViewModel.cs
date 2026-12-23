@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Peekbus.Features.Ai;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Commands;
 using Peekbus.Features.Connections;
@@ -72,6 +73,9 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsSample))]
     private ConnectViewModel? _connect;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsSettingUpAi), nameof(IsSample))]
+    private AiAppsViewModel? _aiApps;
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlanning), nameof(IsInspecting))]
     private PlanViewModel? _plan;
 
@@ -111,7 +115,8 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool CanRemove => Connection is { Kind: not ConnectionKind.Sample };
     public bool IsSample => Connection is { Kind: ConnectionKind.Sample } && IsWorking;
     public bool IsConnecting => Connect is not null;
-    public bool IsWorking => Connect is null;
+    public bool IsWorking => Connect is null && AiApps is null;
+    public bool IsSettingUpAi => AiApps is not null;
     public bool IsPlanning => Plan is not null;
     public bool IsInspecting => Plan is null;
     public bool IsSearchingEverywhere => Everywhere is not null;
@@ -136,17 +141,34 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ShowConnect() => Connect = new ConnectViewModel(_store, _finder, connection =>
+    private void ShowAiApps()
     {
-        Connect = null;
-        Connections = _store.Load();
-        _ = Use(connection);
-    }, () => Connect = null, IsConnected);
+        if (Connection is not { } connection) return;
+        LeaveForm();
+        AiApps = new AiAppsViewModel(connection, Environment.ProcessPath ?? "Peekbus", isAllowed =>
+        {
+            Connection = _store.LetAiRead(Connection, isAllowed);
+            Connections = _store.Load();
+        }, () => AiApps = null);
+    }
+
+    [RelayCommand]
+    private void ShowConnect()
+    {
+        AiApps = null;
+        Connect = new ConnectViewModel(_store, _finder, connection =>
+        {
+            Connect = null;
+            Connections = _store.Load();
+            _ = Use(connection);
+        }, () => Connect = null, IsConnected);
+    }
 
     private void LeaveForm()
     {
         Connect?.Abandon();
         Connect = null;
+        AiApps = null;
     }
 
     [RelayCommand]
@@ -549,6 +571,9 @@ public sealed partial class ShellViewModel : ObservableObject
                 break;
             case Intent.Connect:
                 ShowConnect();
+                break;
+            case Intent.AiApps:
+                ShowAiApps();
                 break;
         }
     }

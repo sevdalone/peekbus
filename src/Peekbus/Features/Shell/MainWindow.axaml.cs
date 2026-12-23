@@ -107,6 +107,10 @@ public sealed partial class MainWindow : Window
             case Key.Escape when shell is { IsConnected: true, Connect: { IsChecking: false } form }:
                 form.CancelCommand.Execute(null);
                 break;
+            case Key.Escape when shell.AiApps is { } page:
+                page.Close();
+                Messages.FocusTable();
+                break;
             case Key.Escape when shell.Everywhere is { } everywhere:
                 everywhere.Close();
                 Messages.FocusTable();
@@ -160,6 +164,8 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnAddNamespace(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ShowConnectCommand.Execute(null));
+
+    private void OnAiApps(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ShowAiAppsCommand.Execute(null));
 
     private void OnForgetNamespace(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.RemoveConnectionCommand.Execute(null));
 

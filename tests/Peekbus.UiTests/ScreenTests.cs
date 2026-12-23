@@ -515,4 +515,27 @@ public class ScreenTests
         await stage.Press(Key.Escape);
         Assert.False(button.Flyout.IsOpen);
     }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task Ai_apps_need_permission_for_each_namespace(string theme)
+    {
+        using var stage = await Stage.Welcome(Theme(theme));
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        form.TypeNameCommand.Execute(null);
+        form.Host = "shop-prod";
+        await form.ConnectCommand.ExecuteAsync(null);
+        await stage.Until(() => stage.Shell.ConnectionName == "shop-prod" && stage.Shell.Messages.Rows.Count > 0);
+        Assert.False(stage.Shell.Connection!.AiMayRead);
+        await ClickInMenu(stage, "AI apps");
+        await stage.Settle();
+        stage.Shoot($"32-ai-apps-{theme}");
+        await stage.Click(stage.Find<CheckBox>("Allow"));
+        Assert.True(Assert.Single(stage.Shell.Connections).AiMayRead);
+        await stage.Click(stage.Find<CheckBox>("Allow"));
+        Assert.False(Assert.Single(stage.Shell.Connections).AiMayRead);
+        await stage.Press(Key.Escape);
+        Assert.True(stage.Shell.IsWorking);
+        Assert.NotEmpty(stage.Shell.Messages.Rows);
+    }
 }

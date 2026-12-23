@@ -24,5 +24,6 @@
     <PackageReference Include="Azure.Identity" />
     <PackageReference Include="Azure.Messaging.ServiceBus" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="ModelContextProtocol.Core" />
   </ItemGroup>
 </Project>

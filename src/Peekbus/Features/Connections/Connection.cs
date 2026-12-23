@@ -11,7 +11,9 @@ public enum ConnectionKind { ConnectionString, MicrosoftSignIn, Sample }
 
 public sealed record Connection(string Id, string Name, ConnectionKind Kind, string Host)
 {
-    public static Connection Sample { get; } = new("sample", "Sample shop", ConnectionKind.Sample, "sample data");
+    public static Connection Sample { get; } = new("sample", "Sample shop", ConnectionKind.Sample, "sample data") { AiMayRead = true };
+
+    public bool AiMayRead { get; init; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
@@ -54,6 +56,15 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         if (connection.Kind == ConnectionKind.ConnectionString) secrets.Delete(connection.Id);
         folder.Delete(CacheName(connection));
         Save([.. Load().Where(c => c.Id != connection.Id)]);
+    }
+
+    public IReadOnlyList<Connection> ReadableByAi() => [.. Load().Where(c => c.AiMayRead), Connection.Sample];
+
+    public Connection LetAiRead(Connection connection, bool isAllowed)
+    {
+        var changed = connection with { AiMayRead = isAllowed };
+        Save([.. Load().Select(c => c.Id == connection.Id ? changed : c)]);
+        return changed;
     }
 
     public IBus Open(Connection connection) => Open(new Candidate(connection, connection.Kind == ConnectionKind.ConnectionString ? secrets.Read(connection.Id) : ""));

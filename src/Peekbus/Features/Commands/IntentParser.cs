@@ -64,6 +64,7 @@ public static class IntentParser
             : new("Unlock for 10 minutes", "Allow resend, delete and purge", "lock-open", new Intent.Unlock()),
         new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
         new("Add a namespace", "Connect with a connection string or Microsoft sign-in", "plus", new Intent.Connect()),
+        new("AI apps", "Let Claude Code and other AI apps read this namespace", "plug", new Intent.AiApps()),
     ];
 
     private static IEnumerable<Suggestion> Actions(string input, CommandContext context) =>

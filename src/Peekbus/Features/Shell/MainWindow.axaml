@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:shell="using:Peekbus.Features.Shell" xmlns:cmd="using:Peekbus.Features.Commands" xmlns:ent="using:Peekbus.Features.Entities" xmlns:msg="using:Peekbus.Features.Messages" xmlns:plan="using:Peekbus.Features.Plans" xmlns:con="using:Peekbus.Features.Connections" xmlns:about="using:Peekbus.Features.About"
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:shell="using:Peekbus.Features.Shell" xmlns:cmd="using:Peekbus.Features.Commands" xmlns:ent="using:Peekbus.Features.Entities" xmlns:msg="using:Peekbus.Features.Messages" xmlns:plan="using:Peekbus.Features.Plans" xmlns:con="using:Peekbus.Features.Connections" xmlns:about="using:Peekbus.Features.About" xmlns:ai="using:Peekbus.Features.Ai"
         x:Class="Peekbus.Features.Shell.MainWindow" x:DataType="shell:ShellViewModel" Title="Peekbus" Icon="avares://Peekbus/Assets/Icon/peekbus.png" Width="1440" Height="900" MinWidth="980" MinHeight="560" WindowStartupLocation="CenterScreen" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="48">
   <Grid RowDefinitions="48,Auto,*,28" x:Name="Root">
     <Border x:Name="TitleBar" Background="{DynamicResource SurfaceBar}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
@@ -16,6 +16,7 @@
             <ItemsControl ItemsSource="{Binding OtherConnections}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="con:Connection">
               <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="42" Click="OnConnection" ToolTip.Tip="Switch to this namespace"><StackPanel><TextBlock Text="{Binding Name}" /><TextBlock Text="{Binding Host}" Classes="muted" FontSize="12" FontWeight="Normal" /></StackPanel></Button></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
             <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnAddNamespace"><StackPanel Orientation="Horizontal" Spacing="8"><s:Icon Kind="plus" /><TextBlock Text="Add a namespace" /></StackPanel></Button>
+            <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnAiApps"><StackPanel Orientation="Horizontal" Spacing="8"><s:Icon Kind="plug" /><TextBlock Text="AI apps" /></StackPanel></Button>
             <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnForgetNamespace" IsVisible="{Binding CanRemove}"><StackPanel Orientation="Horizontal" Spacing="8"><s:Icon Kind="trash-2" /><TextBlock Text="Forget this namespace" /></StackPanel></Button>
           </StackPanel></Flyout></Button.Flyout>
         </Button>
@@ -62,6 +63,7 @@
       <Border Grid.Column="4" Background="{DynamicResource SurfacePanel}"><Panel><msg:InspectorView x:Name="Inspector" IsVisible="{Binding IsInspecting}" /><plan:PlanView DataContext="{Binding Plan}" IsVisible="{Binding $parent[Window].((shell:ShellViewModel)DataContext).IsPlanning}" /></Panel></Border>
     </Grid>
     <ContentControl Grid.Row="2" Content="{Binding Connect}" IsVisible="{Binding IsConnecting}"><ContentControl.ContentTemplate><DataTemplate x:DataType="con:ConnectViewModel"><con:ConnectView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>
+    <ContentControl Grid.Row="2" Content="{Binding AiApps}" IsVisible="{Binding IsSettingUpAi}"><ContentControl.ContentTemplate><DataTemplate x:DataType="ai:AiAppsViewModel"><ai:AiAppsView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>
     <Border Grid.Row="3" Background="{DynamicResource SurfaceSide}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
       <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Margin="14,0" IsVisible="{Binding IsWorking}">
         <TextBlock Text="{Binding Status}" Classes="muted" FontSize="12" />

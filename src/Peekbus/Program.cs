@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Fonts;
+using Peekbus.Features.Ai;
 
 namespace Peekbus;
 
@@ -13,6 +14,11 @@ internal static class Program
     public static int Main(string[] args)
     {
         FindCommandLineTools();
+        if (args.Contains(McpHost.Switch))
+        {
+            McpHost.Run().GetAwaiter().GetResult();
+            return 0;
+        }
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

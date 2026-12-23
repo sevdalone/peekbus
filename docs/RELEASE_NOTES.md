@@ -19,5 +19,6 @@
 - Works with the Service Bus emulator, including message counts, which the emulator doesn’t report.
 - Command bar for doing all of this from the keyboard.
 - About panel behind the icon at the top left, with the version, manual and release notes.
+- AI apps such as Claude Code can read the namespaces you allow, through a built-in MCP server. Off until you turn it on, and read-only.
 - Light and dark themes.
 - Sample data for trying it without Azure.

@@ -49,6 +49,20 @@ Press ⌘K (Ctrl K on Windows and Linux) and say what you want:
 | `find ORD-1 everywhere` | Searches every queue and subscription, dead letters first |
 | `switch to shop-dev` | Opens another saved namespace |
 
+## Let an AI app read a namespace
+
+Claude Code and other apps that support MCP can look through your queues and answer questions about them.
+
+1. Open the menu with the namespace name and choose **AI apps**, or type `AI apps` in the command bar.
+2. Tick the box for this namespace. Every namespace is off until you do. Untick it to stop, which works straight away.
+3. Copy the setup command for Claude Code, or the settings for another app. You do this once, for all namespaces.
+
+AI apps can list queues, topics and subscriptions, sum up dead letters by error, and search and read messages. They can't resend, edit or delete, even while Peekbus is unlocked.
+
+What an app reads, message contents included, goes to the AI service behind it. A message can also contain text written to mislead an AI, so check its advice before you act on it.
+
+If you connect with Microsoft sign-in and have no Azure CLI session, the browser may open when an AI app first reads a namespace. The sample shop is always readable, so you can try this without Azure.
+
 ## Fix and resend a message
 
 1. Select a dead letter and press E, or click in the body.
