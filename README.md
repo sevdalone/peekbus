@@ -2,15 +2,53 @@
 
 # Peekbus
 
-A fast, native Azure Service Bus desktop app for Windows, macOS and Linux.
+A fast desktop app for Azure Service Bus, on Windows, macOS and Linux. See what is stuck in your queues, find out why, and fix it.
 
-Status: 0.1, the first release. Downloads for Windows, Linux and Macs with Apple silicon are on the [releases page](https://github.com/sevdalone/peekbus/releases). They aren’t signed yet, so your computer warns you the first time.
+![Dead letters of a subscription, grouped by error, with one message open](docs/workbench.png)
 
-![Peekbus showing dead letters](docs/workbench.png)
+## What it does
 
-## Build
+- **Find problems.** Dead letters are counted for every queue and subscription and grouped by error. Search one queue, or look for an order ID across the whole namespace.
+- **Fix them.** Edit a dead letter and resend it, delete it, or purge the queue. You review every change before it runs.
+- **Send messages.** Write a new one or copy an old one. Send it now, at a set time, or repeatedly.
+- **See the flow.** One map shows topics, subscriptions and the queues they forward to. Trace an ID to where it is waiting.
+- **Say what you want.** Press ⌘K or Ctrl K and type `resend billing where error is Timeout`.
+- **Ask AI, if you like.** Use a model on your own computer or a cloud service with your own key. Claude Code, Codex and other AI apps can read the namespaces you allow, through a built-in MCP server.
 
-Needs the .NET SDK version in `global.json`.
+![Map of topics, subscriptions and queues, with one path highlighted](docs/flow-map.png)
+
+## Install
+
+Get the file for your system from the [releases page](https://github.com/sevdalone/peekbus/releases) and unpack it. There is nothing else to install.
+
+| System | File | First start |
+|---|---|---|
+| Mac with Apple silicon | `Peekbus-osx-arm64.zip` | Open Peekbus once, then choose **Open Anyway** in System Settings, Privacy & Security |
+| Windows (x64) | `Peekbus-win-x64.zip` | Run `Peekbus.exe`, choose **More info**, then **Run anyway** |
+| Linux (x64) | `Peekbus-linux-x64.tar.gz` | Run `./Peekbus` |
+
+The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt` lists their checksums.
+
+## Connect
+
+Choose **Open sample shop** to try everything on made-up data, without Azure.
+
+For your own namespace, paste a connection string or use Microsoft sign-in, through your browser or the Azure CLI. Peekbus then lists your namespaces. You need Manage rights, or the **Azure Service Bus Data Owner** role. The [manual](docs/MANUAL.md) covers the rest.
+
+## Safety and privacy
+
+- Every namespace opens read-only. Changes need an unlock, which ends after 10 minutes.
+- Connection strings, sign-ins and API keys stay in your system's keychain. On Windows, the Microsoft sign-in is in an encrypted file that only your account can read.
+- Message contents are never written to disk, and Peekbus collects no usage data.
+- AI only reads. Nothing goes to a cloud model until you allow it for that namespace.
+
+## Speed
+
+Peekbus is a native program and doesn't need .NET installed. Every change to the code must pass speed limits, including one second to the first screen.
+
+## Build it yourself
+
+You need the .NET SDK version in `global.json`.
 
 ```sh
 dotnet run --project src/Peekbus
@@ -18,20 +56,12 @@ dotnet publish src/Peekbus -c Release -r osx-arm64 -o artifacts/osx-arm64
 scripts/bundle-macos.sh
 ```
 
-The last command makes `artifacts/Peekbus.app` on a Mac. After changing an icon in `design/icon`, run `swift scripts/icons.swift` on a Mac.
+The last command makes `artifacts/Peekbus.app` on a Mac.
 
-Tests: `dotnet run --project tests/Peekbus.UnitTests`, the same for `Peekbus.UiTests`, and `Peekbus.IntegrationTests`, which needs Docker. `scripts/screens.sh` renders every screen to `artifacts/screens`.
+Run the tests with `dotnet run --project tests/Peekbus.UnitTests`, and the same for `Peekbus.UiTests` and `Peekbus.IntegrationTests`. The last one needs Docker. `scripts/screens.sh` renders every screen to `artifacts/screens`.
 
-See the [manual](docs/MANUAL.md) and [release notes](docs/RELEASE_NOTES.md).
-
-## Principles
-
-- **Fast.** Native binary, cached tree, virtualized lists. Performance budgets are enforced in CI.
-- **Intent first.** Say what you want to do; the app finds the place to do it.
-- **Safe by default.** Namespaces open read-only. Secrets stay in the OS keychain. No telemetry, and message bodies are never written to disk.
-
-Peekbus is not affiliated with or endorsed by Microsoft.
+To release, set the version in `Directory.Build.props`, add it to `docs/RELEASE_NOTES.md` and push a tag such as `v0.1.0`. After changing an icon in `design/icon`, run `swift scripts/icons.swift` on a Mac.
 
 ## License
 
-MIT
+[MIT](LICENSE). Peekbus is not affiliated with or endorsed by Microsoft. See the [release notes](docs/RELEASE_NOTES.md) for what's new.
