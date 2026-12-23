@@ -76,7 +76,7 @@ public class NamespaceFinderTests
 
     [Fact]
     public async Task A_refusal_is_reported() =>
-        Assert.Equal(403, (await Assert.ThrowsAsync<RequestFailedException>(() => new NamespaceFinder(new Accounts((Shop, new Account())), () => new Azure((HttpStatusCode.Forbidden, "{}"))).Find([Shop], default))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<RequestFailedException>(() => new NamespaceFinder(new Accounts((Shop, new Account())), () => new Azure((HttpStatusCode.Forbidden, "{}"), (HttpStatusCode.Forbidden, "{}"))).Find([Shop], default))).Status);
 
     [Fact]
     public async Task Every_signed_in_account_is_read_and_an_expired_one_is_named()
@@ -107,11 +107,28 @@ public class NamespaceFinderTests
     {
         var sam = new AzureAccount("", "", "sam") { Home = "sam" };
         var (shop, slow) = (sam with { Tenant = "t1", TenantName = "Shop" }, sam with { Tenant = "t2", TenantName = "Slow" });
-        var answers = new Queue<(HttpStatusCode, string)>([(HttpStatusCode.OK, """{"data":[{"id":"/x","name":"shop-dev"}]}"""), (HttpStatusCode.ServiceUnavailable, "{}")]);
+        var answers = new Queue<(HttpStatusCode, string)[]>([[(HttpStatusCode.OK, """{"data":[{"id":"/x","name":"shop-dev"}]}""")], [(HttpStatusCode.ServiceUnavailable, "{}"), (HttpStatusCode.OK, """{"value":[{"subscriptionId":"s"}]}""")]]);
         var accounts = new Accounts((sam, new Expired()), (shop, new Account()), (slow, new Account())) { Tenants = [shop, slow] };
         var found = await new NamespaceFinder(accounts, () => new Azure(answers.Dequeue())).Find([sam], default);
         Assert.Equal(shop, Assert.Single(found.Namespaces).Account);
-        Assert.Equal([new Unread(slow, false)], found.Unread);
+        Assert.Equal([new Unread(slow, false, 503)], found.Unread);
+    }
+
+    [Fact]
+    public async Task A_tenant_without_subscriptions_is_empty_rather_than_broken()
+    {
+        var found = await new NamespaceFinder(new Accounts((Shop, new Account())), () => new Azure((HttpStatusCode.BadRequest, "{}"), (HttpStatusCode.OK, """{"value":[]}"""))).Find([Shop], default);
+        Assert.Empty(found.Namespaces);
+        Assert.Empty(found.Unread);
+    }
+
+    [Fact]
+    public async Task Tenants_that_share_the_default_name_go_by_their_domain()
+    {
+        var sam = new AzureAccount("", "", "sam") { Home = "sam" };
+        var accounts = new Accounts((sam, new Account()));
+        await Assert.ThrowsAnyAsync<Exception>(() => new NamespaceFinder(accounts, () => new Azure((HttpStatusCode.OK, """{"value":[{"tenantId":"t1","displayName":"Default Directory","defaultDomain":"shop.example"},{"tenantId":"t2","displayName":"Warehouse","defaultDomain":"w.example"}]}"""))).Find([sam], default));
+        Assert.Equal(["shop.example", "Warehouse"], accounts.Tenants.Select(t => t.TenantName));
     }
 
     [Fact]

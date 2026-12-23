@@ -13,7 +13,7 @@ public sealed record FoundNamespace(string Name, string Host, string Subscriptio
     public string Spoken => $"{Name}, {Subscription}, {Region}, {Tier}";
 }
 
-public sealed record Unread(AzureAccount Account, bool NeedsSignIn);
+public sealed record Unread(AzureAccount Account, bool NeedsSignIn, int Status = 0);
 
 public sealed record Discovery(IReadOnlyList<FoundNamespace> Namespaces, IReadOnlyList<Unread> Unread);
 
@@ -28,6 +28,8 @@ public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHan
     private const string Address = "https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01";
     private const string ManagementHost = "management.azure.com";
     private const string TenantsAddress = "https://management.azure.com/tenants?api-version=2022-12-01";
+    private const string SubscriptionsAddress = "https://management.azure.com/subscriptions?api-version=2022-12-01";
+    private const string UnnamedTenant = "Default Directory";
     private const string Query = """
         resources
         | where type =~ 'microsoft.servicebus/namespaces'
@@ -46,7 +48,7 @@ public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHan
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         return new Discovery(
             [.. readings.SelectMany(r => r.Read ?? []).DistinctBy(n => n.Host, StringComparer.OrdinalIgnoreCase).OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)],
-            [.. tenants.Concat<IOutcome>(readings).Where(r => r.Failure is not null).Select(r => new Unread(r.Account, r.Failure is AuthenticationFailedException)).OrderByDescending(u => u.NeedsSignIn)]);
+            [.. tenants.Concat<IOutcome>(readings).Where(r => r.Failure is not null).Select(r => new Unread(r.Account, r.Failure is AuthenticationFailedException, (r.Failure as RequestFailedException)?.Status ?? 0)).OrderByDescending(u => u.NeedsSignIn)]);
     }
 
     private interface IOutcome
@@ -94,10 +96,19 @@ public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHan
             using var response = await client.GetAsync(next, cancel);
             if (!response.IsSuccessStatusCode) throw new RequestFailedException((int)response.StatusCode, "Azure didn’t return a list of tenants.");
             var page = await response.Content.ReadFromJsonAsync(GraphJson.Default.TenantPage, cancel);
-            found.AddRange((page?.Value ?? []).Select(t => account with { Tenant = t.TenantId, TenantName = t.DisplayName ?? "" }));
+            found.AddRange((page?.Value ?? []).Select(t => account with { Tenant = t.TenantId, TenantName = NameOf(t) }));
             next = page?.NextLink is { Length: > 0 } link && new Uri(link).Host == ManagementHost ? link : null;
         }
         return found;
+    }
+
+    private static string NameOf(TenantRow tenant) =>
+        tenant.DisplayName is { Length: > 0 } and not UnnamedTenant ? tenant.DisplayName : tenant.DefaultDomain is { Length: > 0 } domain ? domain : tenant.DisplayName ?? "";
+
+    private static async Task<bool> HasNoSubscriptions(HttpClient client, CancellationToken cancel)
+    {
+        using var response = await client.GetAsync(SubscriptionsAddress, cancel);
+        return response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync(GraphJson.Default.SubscriptionPage, cancel) is { Value.Count: 0 };
     }
 
     private async Task<HttpClient> Client(AzureAccount account, CancellationToken cancel)
@@ -117,7 +128,11 @@ public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHan
         {
             using var body = JsonContent.Create(new GraphRequest(Query, new GraphOptions(next)), GraphJson.Default.GraphRequest);
             using var response = await client.PostAsync(Address, body, cancel);
-            if (!response.IsSuccessStatusCode) throw new RequestFailedException((int)response.StatusCode, "Azure didn’t return a list of namespaces.");
+            if (!response.IsSuccessStatusCode)
+            {
+                if (await HasNoSubscriptions(client, cancel)) return [];
+                throw new RequestFailedException((int)response.StatusCode, "Azure didn’t return a list of namespaces.");
+            }
             var page = await response.Content.ReadFromJsonAsync(GraphJson.Default.GraphPage, cancel);
             found.AddRange((page?.Data ?? []).Select(row => Read(row) with { Account = account }));
             next = page?.SkipToken;
@@ -141,7 +156,11 @@ internal sealed record GraphOptions([property: JsonPropertyName("$skipToken"), J
 
 internal sealed record GraphRow(string Name, string? Location, string? Tier, string? Endpoint, string? Subscription);
 
-internal sealed record TenantRow(string TenantId, string? DisplayName);
+internal sealed record TenantRow(string TenantId, string? DisplayName, string? DefaultDomain);
+
+internal sealed record SubscriptionRow(string? SubscriptionId);
+
+internal sealed record SubscriptionPage(List<SubscriptionRow>? Value);
 
 internal sealed record TenantPage(List<TenantRow>? Value, string? NextLink);
 
@@ -151,4 +170,5 @@ internal sealed record GraphPage(List<GraphRow>? Data, [property: JsonPropertyNa
 [JsonSerializable(typeof(GraphRequest))]
 [JsonSerializable(typeof(GraphPage))]
 [JsonSerializable(typeof(TenantPage))]
+[JsonSerializable(typeof(SubscriptionPage))]
 internal sealed partial class GraphJson : JsonSerializerContext;

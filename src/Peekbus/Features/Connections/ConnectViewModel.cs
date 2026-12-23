@@ -281,11 +281,11 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
             MissingText = "";
             return;
         }
-        var (account, needsSignIn) = _missing;
+        var (account, needsSignIn, status) = _missing;
         var name = account.TenantName.Length > 0 ? account.TenantName : account.User;
         var whose = unread.Count == 1 ? "its namespaces are missing" : "their namespaces are missing";
         var who = unread.Count == 1 ? name : $"{name} and {unread.Count - 1} more";
-        MissingText = !needsSignIn ? $"Azure didn’t answer for {who}, so {whose}."
+        MissingText = !needsSignIn ? $"Azure {(status > 0 ? $"answered with error {status}" : "didn’t answer")} for {who}, so {whose}."
             : $"{who} {(unread.Count == 1 ? "needs" : "need")} a new sign-in, so {whose}.{(account.UsesBrowser ? "" : $" Run az login --tenant {account.Tenant}, then read the list again.")}";
         RenewLabel = !needsSignIn || !account.UsesBrowser ? "Read again" : account.TenantName.Length > 0 ? $"Sign in to {name}" : "Sign in again";
     }
