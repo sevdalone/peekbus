@@ -19,28 +19,34 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
 [JsonSerializable(typeof(List<BusEntity>))]
 internal sealed partial class StoreJson : JsonSerializerContext;
 
+public sealed record Candidate(Connection Connection, string Secret);
+
 public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets)
 {
     private const string FileName = "connections.json";
 
     public List<Connection> Load() => folder.Read(FileName, StoreJson.Default.ListConnection) ?? [];
 
-    public Connection AddConnectionString(string connectionString)
+    public Candidate FromConnectionString(string connectionString)
     {
         var parsed = ServiceBusConnectionStringProperties.Parse(connectionString);
         var host = parsed.FullyQualifiedNamespace;
-        var connection = new Connection(Guid.NewGuid().ToString("N"), host.Split('.')[0], ConnectionKind.ConnectionString, host);
-        secrets.Save(connection.Id, connectionString);
-        Save([.. Load(), connection]);
-        return connection;
+        return new Candidate(new Connection(IdFor(host, ConnectionKind.ConnectionString), host.Split('.')[0], ConnectionKind.ConnectionString, host), connectionString);
     }
 
-    public Connection AddMicrosoftSignIn(string host)
+    public Candidate FromMicrosoftSignIn(string host)
     {
         var full = host.Contains('.') ? host : $"{host}.servicebus.windows.net";
-        var connection = new Connection(Guid.NewGuid().ToString("N"), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full);
-        Save([.. Load(), connection]);
-        return connection;
+        return new Candidate(new Connection(IdFor(full, ConnectionKind.MicrosoftSignIn), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full), "");
+    }
+
+    private string IdFor(string host, ConnectionKind kind) =>
+        Load().Find(c => c.Kind == kind && c.Host.Equals(host, StringComparison.OrdinalIgnoreCase))?.Id ?? Guid.NewGuid().ToString("N");
+
+    public void Keep(Candidate candidate)
+    {
+        if (candidate.Connection.Kind == ConnectionKind.ConnectionString) secrets.Save(candidate.Connection.Id, candidate.Secret);
+        Save([.. Load().Where(c => c.Id != candidate.Connection.Id), candidate.Connection]);
     }
 
     public void Remove(Connection connection)
@@ -50,11 +56,13 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets)
         Save([.. Load().Where(c => c.Id != connection.Id)]);
     }
 
-    public IBus Open(Connection connection) => connection.Kind switch
+    public IBus Open(Connection connection) => Open(new Candidate(connection, connection.Kind == ConnectionKind.ConnectionString ? secrets.Read(connection.Id) : ""));
+
+    public IBus Open(Candidate candidate) => candidate.Connection.Kind switch
     {
         ConnectionKind.Sample => new SampleBus(TimeProvider.System),
-        ConnectionKind.ConnectionString => AzureBus.FromConnectionString(secrets.Read(connection.Id)),
-        _ => AzureBus.FromCredential(connection.Host, new ChainedTokenCredential(new AzureCliCredential(), new InteractiveBrowserCredential())),
+        ConnectionKind.ConnectionString => AzureBus.FromConnectionString(candidate.Secret),
+        _ => AzureBus.FromCredential(candidate.Connection.Host, new ChainedTokenCredential(new AzureCliCredential(), new InteractiveBrowserCredential())),
     };
 
     public List<BusEntity> CachedEntities(Connection connection) => folder.Read(CacheName(connection), StoreJson.Default.ListBusEntity) ?? [];

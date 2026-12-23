@@ -15,17 +15,22 @@ public sealed partial class ConnectViewModel(ConnectionStore store, Action<Conne
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private string _host = "";
 
+    private readonly CancellationTokenSource _checking = new();
+
     [ObservableProperty]
     private string _problem = "";
 
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel))]
+    private bool _isChecking;
+
     public bool CanCancel => canCancel;
     public bool IsSignIn => !UsesConnectionString;
-    public string ConnectLabel => UsesConnectionString ? "Connect" : "Sign in and connect";
+    public string ConnectLabel => IsChecking ? "Checking the connection" : UsesConnectionString ? "Connect" : "Sign in and connect";
 
     partial void OnConnectionStringChanged(string value) => Problem = "";
     partial void OnHostChanged(string value) => Problem = "";
 
-    private bool CanConnect => (UsesConnectionString ? ConnectionString : Host).Trim().Length > 0;
+    private bool CanConnect => !IsChecking && (UsesConnectionString ? ConnectionString : Host).Trim().Length > 0;
 
     [RelayCommand]
     private void UseConnectionString() => UsesConnectionString = true;
@@ -34,11 +39,20 @@ public sealed partial class ConnectViewModel(ConnectionStore store, Action<Conne
     private void UseSignIn() => UsesConnectionString = false;
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
-    private void Connect()
+    private async Task Connect()
     {
+        Problem = "";
+        IsChecking = true;
         try
         {
-            connected(UsesConnectionString ? store.AddConnectionString(ConnectionString.Trim()) : store.AddMicrosoftSignIn(Host.Trim()));
+            var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : store.FromMicrosoftSignIn(Host.Trim());
+            await using (var bus = store.Open(candidate)) await Task.Run(() => bus.ListEntities(_checking.Token), _checking.Token);
+            store.Keep(candidate);
+            ConnectionString = "";
+            connected(candidate.Connection);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception invalid) when (invalid is FormatException or ArgumentException)
         {
@@ -48,11 +62,25 @@ public sealed partial class ConnectViewModel(ConnectionStore store, Action<Conne
         {
             Problem = Friendly.Explain(failure);
         }
+        finally
+        {
+            IsChecking = false;
+        }
     }
 
     [RelayCommand]
-    private void OpenSample() => connected(Connection.Sample);
+    private void OpenSample()
+    {
+        Abandon();
+        connected(Connection.Sample);
+    }
 
     [RelayCommand]
-    private void Cancel() => cancelled();
+    private void Cancel()
+    {
+        Abandon();
+        cancelled();
+    }
+
+    public void Abandon() => _checking.Cancel();
 }

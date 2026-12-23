@@ -2,7 +2,22 @@
 
 A fast, native Azure Service Bus desktop app for Windows, macOS and Linux.
 
-Status: design stage. Nothing to install yet.
+Status: working towards 0.1. No downloads yet, but you can build it.
+
+![Peekbus showing dead letters](docs/workbench.png)
+
+## Build
+
+Needs the .NET SDK version in `global.json`.
+
+```sh
+dotnet run --project src/Peekbus
+dotnet publish src/Peekbus -c Release -r osx-arm64
+```
+
+Tests: `dotnet run --project tests/Peekbus.UnitTests`, the same for `Peekbus.UiTests`, and `Peekbus.IntegrationTests`, which needs Docker. `scripts/screens.sh` renders every screen to `artifacts/screens`.
+
+See the [manual](docs/MANUAL.md) and [release notes](docs/RELEASE_NOTES.md).
 
 ## Principles
 

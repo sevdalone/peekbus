@@ -14,6 +14,7 @@ public sealed partial class MainWindow : Window
 
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
     private TimeSpan _sinceCounts;
+    private bool _mayClose;
 
     public MainWindow()
     {
@@ -35,12 +36,39 @@ public sealed partial class MainWindow : Window
             if (press.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
             else BeginMoveDrag(press);
         };
+        DataContextChanged += (_, _) => Follow();
+        Closing += OnClosing;
         _clock.Tick += OnTick;
         Opened += (_, _) => _clock.Start();
         Closed += (_, _) => _clock.Stop();
     }
 
     private ShellViewModel? Shell => DataContext as ShellViewModel;
+
+    private void Follow()
+    {
+        if (Shell is not { } shell) return;
+        shell.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(ShellViewModel.Plan) && shell.Plan is null) Dispatcher.UIThread.Post(ReturnFocus, DispatcherPriority.Loaded);
+            if (change.PropertyName == nameof(ShellViewModel.Question) && shell.Question is not null) Dispatcher.UIThread.Post(() => StayButton.Focus(), DispatcherPriority.Loaded);
+        };
+    }
+
+    private void ReturnFocus()
+    {
+        if (FocusManager?.GetFocusedElement() is null or Window) Messages.FocusTable();
+    }
+
+    private void OnClosing(object? sender, WindowClosingEventArgs closing)
+    {
+        if (_mayClose || Shell is not { } shell || closing.CloseReason == WindowCloseReason.OSShutdown) return;
+        closing.Cancel = !shell.MayLeave("Quit anyway", () =>
+        {
+            _mayClose = true;
+            Close();
+        });
+    }
 
     private void OnTick(object? sender, EventArgs tick)
     {
@@ -68,6 +96,16 @@ public sealed partial class MainWindow : Window
                 shell.RefreshCommand.Execute(null);
                 break;
             case Key.Escape when shell.Commands.IsOpen:
+                Messages.FocusTable();
+                break;
+            case Key.Escape when shell.IsAsking:
+                shell.DismissQuestionCommand.Execute(null);
+                break;
+            case Key.Escape when shell is { IsConnected: true, Connect: { IsChecking: false } form }:
+                form.CancelCommand.Execute(null);
+                break;
+            case Key.Escape when shell.Everywhere is { } everywhere:
+                everywhere.Close();
                 Messages.FocusTable();
                 break;
             case Key.Escape when shell.Plan is { IsRunning: false } plan:

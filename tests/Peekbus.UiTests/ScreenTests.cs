@@ -53,8 +53,12 @@ public class ScreenTests
         stage.Shoot("6-plan");
         await stage.Until(() => stage.Find<Button>("RunButton").IsFocused);
         await stage.Press(Key.Enter);
-        await stage.Until(() => stage.Shell.Plan is { IsDone: true });
         Assert.True(stage.Shell.IsUnlocked);
+        Assert.False(stage.Shell.Plan.IsRunning || stage.Shell.Plan.IsDone);
+        stage.Shoot("6-plan-unlocked");
+        await Task.Delay(450, TestContext.Current.CancellationToken);
+        await stage.Press(Key.Enter);
+        await stage.Until(() => stage.Shell.Plan is { IsDone: true });
         await stage.Until(() => stage.Shell.Messages.Entity!.DeadLetters == 214 - count);
         stage.Shoot("7-result");
     }
@@ -104,11 +108,13 @@ public class ScreenTests
         await stage.Settle();
         Assert.False(stage.Shell.Plan!.RunCommand.CanExecute(null));
         await stage.Until(() => stage.Find<TextBox>("NameBox").IsFocused);
-        await stage.Type("billin");
+        await stage.Type("Sample shop/billin");
         Assert.False(stage.Shell.Plan.RunCommand.CanExecute(null));
         stage.Shoot("10-purge");
         await stage.Type("g");
         Assert.True(stage.Shell.Plan.RunCommand.CanExecute(null));
+        await stage.Shell.Plan.RunCommand.ExecuteAsync(null);
+        await Task.Delay(450, TestContext.Current.CancellationToken);
         await stage.Shell.Plan.RunCommand.ExecuteAsync(null);
         await stage.Until(() => stage.Shell.Messages.IsEmpty);
         stage.Shoot("11-empty");
@@ -145,5 +151,83 @@ public class ScreenTests
         await stage.Settle();
         Assert.NotEqual("", stage.Shell.Connect.Problem);
         stage.Shoot("14-connect-error");
+        Assert.True(stage.Shell.IsConnecting);
+        Assert.Empty(stage.Shell.Connections);
+    }
+
+    [AvaloniaFact]
+    public async Task An_order_is_found_everywhere()
+    {
+        using var stage = await Stage.Sample();
+        var order = System.Text.Json.JsonDocument.Parse(stage.Shell.Messages.Rows[0].Message.Body).RootElement.GetProperty("orderId").GetString()!;
+        await stage.Press(Key.K, Stage.Command);
+        await stage.Type($"find {order} everywhere");
+        await stage.Press(Key.Enter);
+        await stage.Until(() => stage.Shell.Everywhere is { IsSearching: false });
+        Assert.NotEmpty(stage.Shell.Everywhere!.Hits);
+        Assert.False(stage.Shell.Inspector.IsEditable);
+        stage.Shoot("15-everywhere");
+        await stage.Press(Key.Enter);
+        await stage.Until(() => stage.Shell.Everywhere is null && stage.Shell.Messages.Rows.Count > 0);
+        Assert.Equal(order, stage.Shell.Messages.Search);
+    }
+
+    [AvaloniaFact]
+    public async Task Leaving_with_an_unsent_edit_asks_first()
+    {
+        using var stage = await Stage.Sample();
+        stage.Shell.Inspector.Document.Text += " ";
+        stage.Shell.UseCommand.Execute(Peekbus.Features.Connections.Connection.Sample);
+        await stage.Settle();
+        Assert.True(stage.Shell.IsAsking);
+        Assert.Equal(1, stage.Shell.Messages.EditCount);
+        stage.Shoot("16-question");
+        await stage.Press(Key.Escape);
+        Assert.False(stage.Shell.IsAsking);
+        stage.Shell.Inspector.DiscardEditsCommand.Execute(null);
+    }
+
+    [AvaloniaFact]
+    public async Task Cancelling_a_one_message_review_leaves_no_tick_behind()
+    {
+        using var stage = await Stage.Sample();
+        stage.Find<ListBox>("Table").ContainerFromIndex(0)!.Focus();
+        await stage.Press(Key.R);
+        Assert.Equal(1, stage.Shell.Messages.CheckedCount);
+        await stage.Press(Key.Escape);
+        Assert.Equal(0, stage.Shell.Messages.CheckedCount);
+    }
+
+    [AvaloniaFact]
+    public async Task The_keyboard_still_works_after_a_refresh_and_a_command()
+    {
+        using var stage = await Stage.Sample();
+        await stage.Press(Key.Space);
+        Assert.Equal(1, stage.Shell.Messages.CheckedCount);
+        await stage.Shell.RefreshCommand.ExecuteAsync(null);
+        await stage.Settle();
+        await stage.Press(Key.Down);
+        await stage.Press(Key.Space);
+        Assert.Equal(2, stage.Shell.Messages.CheckedCount);
+        await stage.Press(Key.K, Stage.Command);
+        await stage.Type("payment-capture");
+        await stage.Press(Key.Enter);
+        await stage.Until(() => stage.Shell.Messages.Entity!.Name == "payment-capture" && stage.Shell.Messages.Rows.Count > 0);
+        await stage.Press(Key.Space);
+        Assert.Equal(1, stage.Shell.Messages.CheckedCount);
+    }
+
+    [AvaloniaFact]
+    public async Task The_review_follows_the_ticks()
+    {
+        using var stage = await Stage.Sample();
+        stage.Shell.Messages.Rows[0].IsChecked = true;
+        stage.Shell.Messages.Rows[1].IsChecked = true;
+        stage.Shell.PlanResendCommand.Execute(null);
+        stage.Shell.Messages.Rows[1].IsChecked = false;
+        Assert.Equal([stage.Shell.Messages.Rows[0].Message.Sequence], stage.Shell.Plan!.Sequences);
+        stage.Shell.Messages.Rows[0].IsChecked = false;
+        Assert.Null(stage.Shell.Plan);
+        await stage.Settle();
     }
 }

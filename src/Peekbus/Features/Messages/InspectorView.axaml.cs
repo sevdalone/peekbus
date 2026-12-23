@@ -47,10 +47,7 @@ public sealed partial class InspectorView : UserControl
 
     private void OnResend(object? sender, RoutedEventArgs click)
     {
-        if (DataContext is not ShellViewModel { Messages: { Selected: { } row } messages } shell) return;
-        messages.CheckAll(false);
-        row.IsChecked = true;
-        shell.PlanResend();
+        (DataContext as ShellViewModel)?.PlanResend();
     }
 
     private IBrush Brush(string key) => this.TryFindResource(key, ActualThemeVariant, out var found) && found is IBrush brush ? brush : Brushes.Gray;

@@ -15,7 +15,7 @@
         <Grid ColumnDefinitions="Auto,Auto,*,Auto">
           <Button Classes="tab" Classes.on="{Binding Inspector.IsShowingBody}" Command="{Binding Inspector.ShowBodyCommand}" Content="Body" />
           <Button Grid.Column="1" Classes="tab" Classes.on="{Binding Inspector.IsShowingProperties}" Command="{Binding Inspector.ShowPropertiesCommand}"><StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="Properties" /><TextBlock Text="{Binding Inspector.PropertiesText}" Classes="mono" /></StackPanel></Button>
-          <TextBlock Grid.Column="3" Text="{Binding Inspector.EditText}" Classes="good strong" />
+          <TextBlock Grid.Column="3" Text="{Binding Inspector.EditText}" Classes="good strong" Classes.danger="{Binding Inspector.IsBroken}" />
         </Grid>
       </Border>
       <ae:TextEditor Grid.Row="2" x:Name="Editor" Document="{Binding Inspector.Document}" IsReadOnly="{Binding !Inspector.IsEditable}" IsVisible="{Binding Inspector.IsShowingBody}" ShowLineNumbers="True" FontFamily="{DynamicResource Mono}" FontSize="12.5" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" LineNumbersForeground="{DynamicResource InkMuted}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="0,8" AutomationProperties.Name="Message body" />
@@ -26,11 +26,11 @@
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
-      <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,12" IsVisible="{Binding Messages.CanChange}">
-        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-          <Button Command="{Binding Inspector.DiscardEditsCommand}" Content="Discard edits" IsVisible="{Binding Inspector.HasEdits}" />
-          <TextBlock Text="Edit the body above to fix it first" Classes="muted" IsVisible="{Binding !Inspector.HasEdits}" />
-          <Button Grid.Column="3" Classes.primary="{Binding !Messages.HasChecked}" Click="OnResend"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="send" Size="14" /><TextBlock Text="Resend this" /></StackPanel></Button>
+      <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,12" IsVisible="{Binding CanFix}">
+        <Grid ColumnDefinitions="*,Auto" MinHeight="32">
+          <Button Command="{Binding Inspector.DiscardEditsCommand}" Content="Discard edits" HorizontalAlignment="Left" IsVisible="{Binding Inspector.HasEdits}" />
+          <TextBlock Text="Edit the body above to fix it" Classes="muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Inspector.HasEdits}" />
+          <Button Grid.Column="1" Classes="primary" IsVisible="{Binding !Messages.HasChecked}" Click="OnResend"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="send" Size="14" /><TextBlock Text="Resend this" /></StackPanel></Button>
         </Grid>
       </Border>
     </Grid>

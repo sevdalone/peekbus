@@ -105,7 +105,12 @@ public class EngineTests
         {
             var secrets = new MemorySecrets();
             var store = new ConnectionStore(new AppFolder(root), secrets);
-            var connection = store.AddConnectionString("Endpoint=sb://shop.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=c2VjcmV0LWtleQ==");
+            var candidate = store.FromConnectionString("Endpoint=sb://shop.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=c2VjcmV0LWtleQ==");
+            Assert.Empty(secrets.Values);
+            var connection = candidate.Connection;
+            store.Keep(candidate);
+            store.Keep(store.FromConnectionString("Endpoint=sb://shop.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=c2VjcmV0LXR3bw=="));
+            Assert.Single(secrets.Values);
             store.Cache(connection, [new BusEntity(EntityKind.Queue, "capture") { DeadLetters = 3 }]);
             Assert.All(Directory.GetFiles(root), f => Assert.DoesNotContain("c2VjcmV0", File.ReadAllText(f)));
             Assert.Equal("shop", Assert.Single(store.Load()).Name);

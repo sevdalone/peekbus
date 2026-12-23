@@ -21,10 +21,18 @@ public sealed class AzureBus : IBus
         FromConnectionString(connectionString, EmulatorAdministration(connectionString));
 
     public static AzureBus FromConnectionString(string connectionString, string administrationConnectionString) =>
-        new(new ServiceBusClient(connectionString), new ServiceBusAdministrationClient(administrationConnectionString));
+        new(new ServiceBusClient(connectionString), new ServiceBusAdministrationClient(administrationConnectionString, Administration()));
 
     public static AzureBus FromCredential(string host, TokenCredential credential) =>
-        new(new ServiceBusClient(host, credential), new ServiceBusAdministrationClient(host, credential));
+        new(new ServiceBusClient(host, credential), new ServiceBusAdministrationClient(host, credential, Administration()));
+
+    private static ServiceBusAdministrationClientOptions Administration()
+    {
+        var options = new ServiceBusAdministrationClientOptions();
+        options.Retry.MaxRetries = 2;
+        options.Retry.NetworkTimeout = TimeSpan.FromSeconds(15);
+        return options;
+    }
 
     private static string EmulatorAdministration(string connectionString)
     {

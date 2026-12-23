@@ -17,6 +17,7 @@ public sealed partial class InspectorViewModel : ObservableObject
     private readonly MessagesViewModel _messages;
     private string _original = "";
     private bool _isShowing;
+    private bool _isPreview;
 
     public InspectorViewModel(MessagesViewModel messages)
     {
@@ -25,7 +26,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         Document.TextChanged += (_, _) => OnEdited();
         messages.PropertyChanged += (_, change) =>
         {
-            if (change.PropertyName == nameof(MessagesViewModel.Selected)) Show(messages.Selected?.Message);
+            if (change.PropertyName == nameof(MessagesViewModel.Selected) && !_isPreview) Show(messages.Selected?.Message);
             if (change.PropertyName == nameof(MessagesViewModel.CanChange)) UpdateEditable();
         };
     }
@@ -49,6 +50,9 @@ public sealed partial class InspectorViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasEdits))]
     private string _editText = "";
 
+    [ObservableProperty]
+    private bool _isBroken;
+
     public bool HasMessage => Message is not null;
     public bool HasEdits => EditText.Length > 0;
     public bool IsShowingProperties => !IsShowingBody;
@@ -69,7 +73,23 @@ public sealed partial class InspectorViewModel : ObservableObject
         Document.Text = _original;
     }
 
-    private void UpdateEditable() => IsEditable = Message is { IsEditable: true } && _messages.CanChange;
+    private void UpdateEditable() => IsEditable = !_isPreview && Message is { IsEditable: true } && _messages.CanChange;
+
+    public void Preview(BusMessage message, string entity)
+    {
+        _isPreview = true;
+        Message = null;
+        Show(message);
+        Facts = [new Fact("Found in", entity.Replace("/", " / "), false, false), .. Facts];
+    }
+
+    public void EndPreview()
+    {
+        if (!_isPreview) return;
+        _isPreview = false;
+        Message = null;
+        Show(_messages.Selected?.Message);
+    }
 
     private void Show(BusMessage? message)
     {
@@ -77,7 +97,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         _isShowing = true;
         Message = message;
         _original = message is null ? "" : Format(message);
-        Document.Text = message is not null && _messages.Edits.TryGetValue(message.Sequence, out var edited) ? edited : _original;
+        Document.Text = message is not null && !_isPreview && _messages.Edits.TryGetValue(message.Sequence, out var edited) ? edited : _original;
         Document.UndoStack.ClearAll();
         _isShowing = false;
         Facts = message is null ? [] : [.. Describe(message).Where(f => f.Value.Length > 0)];
@@ -96,10 +116,12 @@ public sealed partial class InspectorViewModel : ObservableObject
     private void CompareLines()
     {
         ChangedLines.Clear();
-        if (Message is not null && _messages.Edits.ContainsKey(Message.Sequence))
+        if (Message is not null && !_isPreview && _messages.Edits.ContainsKey(Message.Sequence))
             foreach (var line in LineChanges.Between(_original, Document.Text)) ChangedLines.Add(line);
-        EditText = Message is null || !_messages.Edits.ContainsKey(Message.Sequence) ? ""
+        EditText = Message is null || _isPreview || !_messages.Edits.ContainsKey(Message.Sequence) ? ""
+            : BrokeJson(_original, Document.Text) ? "Not valid JSON"
             : ChangedLines.Count switch { 0 => "Lines removed", 1 => "1 line changed", var n => $"{n} lines changed" };
+        IsBroken = EditText == "Not valid JSON";
         ChangesShown?.Invoke();
     }
 
@@ -124,6 +146,22 @@ public sealed partial class InspectorViewModel : ObservableObject
     };
 
     private static string Unit(int count, string unit) => $"{count} {unit}{(count == 1 ? "" : "s")} ago";
+
+    internal static bool BrokeJson(string original, string edited) => IsJson(original) && !IsJson(edited);
+
+    private static bool IsJson(string text)
+    {
+        if (text.AsSpan().TrimStart() is not ['{' or '[', ..]) return false;
+        try
+        {
+            using var json = JsonDocument.Parse(text);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     internal static string Format(BusMessage message)
     {

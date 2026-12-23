@@ -1,0 +1,18 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" x:Class="Peekbus.Features.Messages.EverywhereView" x:DataType="vm:EverywhereViewModel">
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <Grid ColumnDefinitions="*,Auto" Height="32" Margin="18,12,12,0"><TextBlock Text="{Binding Title}" Classes="h1" TextTrimming="CharacterEllipsis" /><Button Grid.Column="1" Classes="small quiet" Command="{Binding CloseCommand}" ToolTip.Tip="Close search" AutomationProperties.Name="Close search"><s:Icon Kind="x" /></Button></Grid>
+    <TextBlock Grid.Row="1" Text="{Binding Status}" Classes="muted wrap" Margin="18,2,18,10" AutomationProperties.LiveSetting="Polite" />
+    <ProgressBar Grid.Row="2" IsIndeterminate="True" MinHeight="2" Height="2" IsVisible="{Binding IsSearching}" />
+    <ListBox Grid.Row="3" x:Name="List" Focusable="True" Classes="table tall" ItemsSource="{Binding Hits}" SelectedItem="{Binding Selected}" AutomationProperties.Name="Matches">
+      <ListBox.Styles><Style Selector="ListBoxItem" x:DataType="vm:Hit"><Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" /></Style></ListBox.Styles>
+      <ListBox.ItemTemplate><DataTemplate x:DataType="vm:Hit">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="*,*" Margin="18,5,16,5" Background="Transparent">
+          <StackPanel Orientation="Horizontal" Spacing="9"><TextBlock Text="{Binding Place}" Classes="strong" /><TextBlock Text="{Binding ShelfText}" Classes="muted" Classes.danger="{Binding IsDead}" /></StackPanel>
+          <TextBlock Grid.Column="1" Text="{Binding Row.Enqueued}" Classes="mono muted" />
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="9"><TextBlock Text="{Binding Row.Subject}" /><TextBlock Text="{Binding Row.Error}" Classes="muted" /></StackPanel>
+          <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Row.Id}" Classes="mono muted" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+        </Grid></DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+    <StackPanel Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="360" IsVisible="{Binding FoundNothing}"><TextBlock Text="No matches" Classes="h2" HorizontalAlignment="Center" /><TextBlock Text="{Binding NothingText}" Classes="muted wrap" TextAlignment="Center" /></StackPanel>
+  </Grid>
+</UserControl>

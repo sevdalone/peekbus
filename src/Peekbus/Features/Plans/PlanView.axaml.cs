@@ -11,9 +11,10 @@ public sealed partial class PlanView : UserControl
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not PlanViewModel plan) return;
-            Dispatcher.UIThread.Post(() =>
+            if (plan.TakesFocus) Dispatcher.UIThread.Post(() =>
             {
                 if (plan.Plan.NeedsTypedName) NameBox.Focus();
+                else if (plan.Plan.Action == PlanAction.Delete) CancelButton.Focus();
                 else RunButton.Focus();
             }, DispatcherPriority.Loaded);
             plan.PropertyChanged += (_, change) =>

@@ -23,6 +23,8 @@ internal static class IconPaths
         "download" => "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10L12 15L17 10M12 15L12 3",
         "circle-check" => "M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM9 12l2 2 4-4",
         "arrow-right" => "M5 12h14M12 5l7 7-7 7",
+        "arrow-down" => "M12 5L12 19M19 12l-7 7-7-7",
+        "arrow-up" => "M12 19L12 5M5 12l7-7 7 7",
         "check" => "M20 6 9 17l-5-5",
         "plus" => "M5 12h14M12 5v14",
         "refresh-cw" => "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5",

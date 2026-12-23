@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:shell="using:Peekbus.Features.Shell" xmlns:cmd="using:Peekbus.Features.Commands" xmlns:ent="using:Peekbus.Features.Entities" xmlns:msg="using:Peekbus.Features.Messages" xmlns:plan="using:Peekbus.Features.Plans" xmlns:con="using:Peekbus.Features.Connections"
         x:Class="Peekbus.Features.Shell.MainWindow" x:DataType="shell:ShellViewModel" Title="Peekbus" Width="1440" Height="900" MinWidth="980" MinHeight="560" WindowStartupLocation="CenterScreen" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="48">
-  <Grid RowDefinitions="48,Auto,*,28">
+  <Grid RowDefinitions="48,Auto,*,28" x:Name="Root">
     <Border x:Name="TitleBar" Background="{DynamicResource SurfaceBar}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
       <Grid x:Name="TitleContent" ColumnDefinitions="*,Auto,*">
         <Button x:Name="ConnectionButton" Classes="quiet" IsVisible="{Binding IsConnected}" HorizontalAlignment="Left" ToolTip.Tip="Switch namespace">
@@ -25,21 +25,28 @@
       <Border Width="{Binding #CommandBox.Bounds.Width}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="9" Padding="0,6" BoxShadow="0 10 28 0 #38101820" Margin="16,0,16,24">
         <StackPanel>
           <ListBox x:Name="CommandList" Classes="commands" ItemsSource="{Binding Commands.Suggestions}" SelectedItem="{Binding Commands.Selected}" Focusable="False" AutomationProperties.Name="Suggestions">
-            <ListBox.ItemTemplate><DataTemplate x:DataType="cmd:Suggestion"><Grid ColumnDefinitions="Auto,Auto,*" Margin="10,0" Background="Transparent"><s:Icon Kind="{Binding Icon}" Classes="muted" Margin="0,0,11,0" /><TextBlock Grid.Column="1" Text="{Binding Title}" Classes="strong" /><TextBlock Grid.Column="2" Text="{Binding Detail}" Classes="muted" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" /></Grid></DataTemplate></ListBox.ItemTemplate>
+            <ListBox.ItemTemplate><DataTemplate x:DataType="cmd:Suggestion"><Grid ColumnDefinitions="Auto,*" Margin="10,0" Background="Transparent"><s:Icon Kind="{Binding Icon}" Classes="muted" Margin="0,0,12,0" /><StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1"><TextBlock Text="{Binding Title}" Classes="strong" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Detail}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" /></StackPanel></Grid></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
           <StackPanel Margin="16,8" Spacing="3" IsVisible="{Binding Commands.FoundNothing}"><TextBlock Text="Nothing matches yet" Classes="strong" /><TextBlock Text="Try “resend billing”, “find ORD-1 in billing”, or part of an entity name." Classes="muted" /></StackPanel>
           <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="16,8,16,2"><StackPanel Orientation="Horizontal" Spacing="7"><Border Classes="key"><TextBlock Text="↑↓" /></Border><TextBlock Text="choose" Classes="muted" FontSize="12" Margin="0,0,8,0" /><Border Classes="key"><TextBlock Text="Enter" /></Border><TextBlock Text="run" Classes="muted" FontSize="12" Margin="0,0,8,0" /><Border Classes="key"><TextBlock Text="Esc" /></Border><TextBlock Text="close" Classes="muted" FontSize="12" /></StackPanel></Border>
         </StackPanel>
       </Border>
     </Popup>
-    <Border Grid.Row="1" Classes="note bad" CornerRadius="0" IsVisible="{Binding Problem.Length}">
+    <StackPanel Grid.Row="1">
+    <Border Classes="note" CornerRadius="0" IsVisible="{Binding IsAsking}">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Question.Text}" Classes="wrap" />
+        <Button Grid.Column="2" Classes="small" Content="{Binding Question.Yes}" Command="{Binding AcceptQuestionCommand}" IsVisible="{Binding Question.CanAccept, FallbackValue=False}" Margin="12,0,6,0" /><Button Grid.Column="3" x:Name="StayButton" Classes="small primary" Content="Stay here" Command="{Binding DismissQuestionCommand}" /></Grid>
+    </Border>
+    <Border Classes="note bad" CornerRadius="0" IsVisible="{Binding Problem.Length}">
       <Grid ColumnDefinitions="Auto,*,Auto"><s:Icon Kind="triangle-alert" Classes="danger" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Problem}" Classes="wrap" /><Button Grid.Column="2" Classes="small" Content="Try again" Command="{Binding RefreshCommand}" /></Grid>
     </Border>
+    </StackPanel>
     <Grid Grid.Row="2" x:Name="Columns" ColumnDefinitions="252,1,7*,1,4*" IsVisible="{Binding IsWorking}">
       <Grid.Styles><Style Selector="GridSplitter"><Setter Property="Background" Value="{DynamicResource Line}" /><Setter Property="MinWidth" Value="1" /></Style></Grid.Styles>
       <Border Background="{DynamicResource SurfaceSide}"><ent:EntityTreeView DataContext="{Binding Tree}" /></Border>
       <GridSplitter Grid.Column="1" ResizeDirection="Columns" Focusable="False" />
-      <msg:MessagesView Grid.Column="2" x:Name="Messages" />
+      <msg:MessagesView Grid.Column="2" x:Name="Messages" IsVisible="{Binding IsReadingEntity}" />
+      <ContentControl Grid.Column="2" Content="{Binding Everywhere}" IsVisible="{Binding IsSearchingEverywhere}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><ContentControl.ContentTemplate><DataTemplate x:DataType="msg:EverywhereViewModel"><msg:EverywhereView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>
       <GridSplitter Grid.Column="3" ResizeDirection="Columns" Focusable="False" />
       <Border Grid.Column="4" Background="{DynamicResource SurfacePanel}"><Panel><msg:InspectorView x:Name="Inspector" IsVisible="{Binding IsInspecting}" /><plan:PlanView DataContext="{Binding Plan}" IsVisible="{Binding $parent[Window].((shell:ShellViewModel)DataContext).IsPlanning}" /></Panel></Border>
     </Grid>
@@ -48,9 +55,9 @@
       <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Margin="14,0" IsVisible="{Binding IsWorking}">
         <TextBlock Text="{Binding Status}" Classes="muted" FontSize="12" />
         <Button Grid.Column="1" Classes="quiet" Height="22" Padding="5,0" Margin="4,0,0,0" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh"><s:Icon Kind="refresh-cw" Size="12" Classes="muted" /></Button>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="14,0,0,0"><TextBlock Text="{Binding Messages.ShownText}" Classes="muted" FontSize="12" IsVisible="{Binding Messages.HasEntity}" /><Button Classes="link" FontSize="12" Height="22" Content="Load more" Command="{Binding Messages.LoadMoreCommand}" IsVisible="{Binding Messages.HasMore}" /></StackPanel>
-        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="7" IsVisible="{Binding Messages.CanChange}">
-          <Border Classes="key"><TextBlock Text="Space" /></Border><TextBlock Text="select" Classes="muted" FontSize="12" Margin="0,0,8,0" /><Border Classes="key"><TextBlock Text="E" /></Border><TextBlock Text="edit" Classes="muted" FontSize="12" Margin="0,0,8,0" /><Border Classes="key"><TextBlock Text="R" /></Border><TextBlock Text="resend" Classes="muted" FontSize="12" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="14,0,0,0" IsVisible="{Binding IsReadingEntity}"><TextBlock Text="{Binding Messages.ShownText}" Classes="muted" FontSize="12" IsVisible="{Binding Messages.HoldsMessages}" /><Button Classes="link" FontSize="12" Height="22" Content="Load more" Command="{Binding Messages.LoadMoreCommand}" IsVisible="{Binding Messages.HasMore}" /></StackPanel>
+        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="7" IsVisible="{Binding CanFix}">
+          <Border Classes="key"><TextBlock Text="Space" /></Border><TextBlock Text="select" Classes="muted" FontSize="12" Margin="0,0,8,0" /><Border Classes="key"><TextBlock Text="E" /></Border><TextBlock Text="edit" Classes="muted" FontSize="12" Margin="0,0,8,0" /><Border Classes="key"><TextBlock Text="R" /></Border><TextBlock Text="resend" Classes="muted" FontSize="12" Margin="0,0,8,0" /><Border Classes="key"><TextBlock Text="Del" /></Border><TextBlock Text="delete" Classes="muted" FontSize="12" />
         </StackPanel>
       </Grid>
     </Border>

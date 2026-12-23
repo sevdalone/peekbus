@@ -1,9 +1,13 @@
 using Peekbus.Features.Bus;
+using Peekbus.Features.Connections;
 using Peekbus.Features.Messages;
 
 namespace Peekbus.Features.Commands;
 
-public sealed record CommandContext(IReadOnlyList<BusEntity> Entities, string CurrentKey, bool IsUnlocked);
+public sealed record CommandContext(IReadOnlyList<BusEntity> Entities, string CurrentKey, bool IsUnlocked)
+{
+    public IReadOnlyList<Connection> OtherConnections { get; init; } = [];
+}
 
 public static class IntentParser
 {
@@ -50,7 +54,7 @@ public static class IntentParser
             .Select(e => Open(e, Shelf.DeadLetters));
         var current = Current(context);
         var here = current is { DeadLetters: > 0 } ? [Resend(current, MessageFilter.None)] : Array.Empty<Suggestion>();
-        return [.. here, .. worst, .. AllActions(context)];
+        return [.. worst, .. here, .. AllActions(context)];
     }
 
     private static IEnumerable<Suggestion> AllActions(CommandContext context) =>
@@ -63,7 +67,16 @@ public static class IntentParser
     ];
 
     private static IEnumerable<Suggestion> Actions(string input, CommandContext context) =>
-        input.Length < 2 ? [] : AllActions(context).Where(a => a.Title.StartsWith(input, StringComparison.OrdinalIgnoreCase));
+        input.Length < 2 ? [] : AllActions(context).Where(a => a.Title.StartsWith(input, StringComparison.OrdinalIgnoreCase))
+            .Concat(Switches(input, context));
+
+    private static IEnumerable<Suggestion> Switches(string input, CommandContext context)
+    {
+        var name = input.StartsWith("switch to ", StringComparison.OrdinalIgnoreCase) ? input["switch to ".Length..].Trim() : input;
+        return context.OtherConnections
+            .Where(c => c.Name.Contains(name, StringComparison.OrdinalIgnoreCase) || "switch to".StartsWith(name, StringComparison.OrdinalIgnoreCase))
+            .Select(c => new Suggestion($"Switch to {c.Name}", c.Host, "server", new Intent.Switch(c)));
+    }
 
     private static IEnumerable<Suggestion> Opens(string query, CommandContext context)
     {
@@ -84,13 +97,20 @@ public static class IntentParser
     private static IEnumerable<Suggestion> Finds(string rest, CommandContext context)
     {
         var split = rest.LastIndexOf(" in ", StringComparison.OrdinalIgnoreCase);
+        if (rest.EndsWith(" everywhere", StringComparison.OrdinalIgnoreCase) && split != rest.Length - " in everywhere".Length) return Everywhere(rest[..^" everywhere".Length], context);
         if (split < 0) return FindHere(rest, context);
+        if (rest[(split + 4)..].Trim().ToLowerInvariant() is "all" or "everywhere" or "namespace") return Everywhere(rest[..split], context);
         var text = Unquote(rest[..split]);
         return text.Length == 0 ? [] : Rank(rest[(split + 4)..], context, e => e.HoldsMessages).Select(e => Find(e, text));
     }
 
     private static IEnumerable<Suggestion> FindHere(string text, CommandContext context) =>
-        Current(context) is { HoldsMessages: true } entity && Unquote(text).Length > 0 ? [Find(entity, Unquote(text))] : [];
+        Unquote(text).Length == 0 ? []
+        : Current(context) is { HoldsMessages: true } entity ? [.. Everywhere(text, context), Find(entity, Unquote(text))]
+        : Everywhere(text, context);
+
+    private static IEnumerable<Suggestion> Everywhere(string text, CommandContext context) =>
+        Unquote(text).Length < 2 ? [] : [new($"Find “{Unquote(text)}” everywhere", $"in every queue and subscription, {context.Entities.Count(e => e.HoldsMessages && e.Active + e.DeadLetters > 0):N0} with messages", "search", new Intent.FindEverywhere(Unquote(text)))];
 
     private static Suggestion Find(BusEntity entity, string text) => new(
         $"Find “{text}”", $"in {Display(entity)}", "text-search",

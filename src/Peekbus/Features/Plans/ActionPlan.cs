@@ -39,6 +39,8 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
         [new PlanStep(Path(entity), ShelfName(shelf), $"{entity.Count(shelf):N0} to 0")],
         "Purge deletes everything here, including messages that arrive while it runs. They can’t be recovered.");
 
+    public ActionPlan Including(string note) => note.Length == 0 ? this : this with { Caution = Caution.Length == 0 ? note : $"{note} {Caution}" };
+
     private static PlanStep From(BusEntity entity, Shelf shelf, long count) =>
         new(Path(entity), ShelfName(shelf), $"{entity.Count(shelf):N0} to {Math.Max(0, entity.Count(shelf) - count):N0}");
 

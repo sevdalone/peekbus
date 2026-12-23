@@ -1,13 +1,28 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Peekbus.Features.Bus;
+using Peekbus.Features.Messages;
 using Peekbus.Features.Shell;
 
 namespace Peekbus.Features.Plans;
 
-public sealed partial class PlanViewModel(ActionPlan plan, IReadOnlyList<long> sequences, IReadOnlyDictionary<long, string> edits, IBus bus, WriteLock writeLock, Action unlocked) : ObservableObject
+public sealed record Edit(long Sequence, string Before, string After)
 {
+    public bool IsBroken => InspectorViewModel.BrokeJson(Before, After);
+}
+
+public sealed record EditedLine(string Text, bool IsAdded)
+{
+    public bool IsRemoved => !IsAdded;
+}
+
+public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOnlyList<long> sequences, IReadOnlyList<Edit> edits, IBus bus, WriteLock writeLock) : ObservableObject
+{
+    private const int PreviewLines = 8;
+    private const int RepeatGuard = 400;
+
     private CancellationTokenSource _running = new();
+    private long _ignoreUntil;
 
     [ObservableProperty]
     private bool _keepIds;
@@ -24,7 +39,7 @@ public sealed partial class PlanViewModel(ActionPlan plan, IReadOnlyList<long> s
     [ObservableProperty]
     private string _progressText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShowsCaution))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShowsCaution), nameof(Title))]
     private string _resultTitle = "";
 
     [ObservableProperty]
@@ -34,29 +49,63 @@ public sealed partial class PlanViewModel(ActionPlan plan, IReadOnlyList<long> s
     private bool _isClean;
 
     public ActionPlan Plan => plan;
+    public IReadOnlyList<long> Sequences => sequences;
+    public bool TakesFocus { get; init; } = true;
+    public string Title => IsDone ? ResultTitle : plan.Title;
+    public string Place => $"in {place}";
+    public string ConfirmName => $"{place}/{plan.Entity.Name}";
+    public string NamePrompt => $"Type {ConfirmName} to confirm";
     public bool IsReviewing => !IsRunning && !IsDone;
     public bool IsDone => ResultTitle.Length > 0;
-    public bool IsDangerous => plan.Action != PlanAction.Resend;
+    public bool IsLocked => !writeLock.IsOpen;
+    public bool IsDangerous => plan.Action != PlanAction.Resend && !IsLocked;
     public bool IsSafe => !IsDangerous;
     public bool ShowsCaution => plan.Caution.Length > 0 && !IsDone;
-    public string NamePrompt => $"Type {plan.Entity.Name} to confirm";
-    public int EditedCount => sequences.Count(edits.ContainsKey);
-    public bool HasEdits => plan.Action == PlanAction.Resend && EditedCount > 0;
-    public string EditedText => $"{ActionPlan.Messages(EditedCount)} will go out with your edits.";
-    public string RunLabel => writeLock.IsOpen ? plan.Title : $"Unlock and {char.ToLowerInvariant(plan.Verb[0])}{plan.Title[1..]}";
-    public string RunIcon => writeLock.IsOpen ? plan.Action == PlanAction.Resend ? "send" : "trash-2" : "lock-open";
+    public int EditedCount => edits.Count;
+    public bool HasEdits => edits.Count > 0;
+    public string EditedText => edits.Count == 1 ? "1 message goes out with your edit" : $"{edits.Count:N0} messages go out with your edits";
+    public bool HasBrokenEdits => edits.Any(e => e.IsBroken);
+    public IReadOnlyList<EditedLine> EditedLines { get; } = edits.Count == 1 ? Compare(edits[0]) : [];
+    public string RunLabel => IsLocked ? "Unlock for 10 minutes" : plan.Title;
+    public string RunIcon => IsLocked ? "lock-open" : plan.Action == PlanAction.Resend ? "send" : "trash-2";
 
     public event Action<bool>? Closed;
 
-    private bool CanRun => !IsRunning && (!plan.NeedsTypedName || TypedName.Trim() == plan.Entity.Name);
+    private bool CanRun => !IsRunning && !IsDone && (!plan.NeedsTypedName || TypedName.Trim() == ConfirmName);
+
+    private static IReadOnlyList<EditedLine> Compare(Edit edit)
+    {
+        var (before, after) = (edit.Before.Split('\n'), edit.After.ReplaceLineEndings("\n").Split('\n'));
+        return [.. LineChanges.Between(edit.After, edit.Before).Select(n => new EditedLine(before[n - 1].Trim(), false))
+            .Concat(LineChanges.Between(edit.Before, edit.After).Select(n => new EditedLine(after[n - 1].Trim(), true))).Take(PreviewLines)];
+    }
+
+    public void LockChanged()
+    {
+        OnPropertyChanged(nameof(IsLocked));
+        OnPropertyChanged(nameof(IsDangerous));
+        OnPropertyChanged(nameof(IsSafe));
+        OnPropertyChanged(nameof(RunLabel));
+        OnPropertyChanged(nameof(RunIcon));
+    }
+
+    public event Action? Unlocked;
 
     [RelayCommand(CanExecute = nameof(CanRun))]
     private async Task Run()
     {
-        if (!writeLock.IsOpen)
+        if (Environment.TickCount64 < _ignoreUntil)
         {
+            _ignoreUntil = Environment.TickCount64 + RepeatGuard;
+            return;
+        }
+        if (IsLocked)
+        {
+            _ignoreUntil = Environment.TickCount64 + RepeatGuard;
             writeLock.Open();
-            unlocked();
+            LockChanged();
+            Unlocked?.Invoke();
+            return;
         }
         IsRunning = true;
         _running = new CancellationTokenSource();
@@ -67,10 +116,9 @@ public sealed partial class PlanViewModel(ActionPlan plan, IReadOnlyList<long> s
         });
         try
         {
-            var chosen = edits.Where(e => sequences.Contains(e.Key)).ToDictionary();
             Finish(await (plan.Action switch
             {
-                PlanAction.Resend => bus.ResendDeadLetters(plan.Entity, sequences, new ResendOptions(KeepIds, chosen), progress, _running.Token),
+                PlanAction.Resend => bus.ResendDeadLetters(plan.Entity, sequences, new ResendOptions(KeepIds, edits.ToDictionary(e => e.Sequence, e => e.After)), progress, _running.Token),
                 PlanAction.Delete => bus.DeleteDeadLetters(plan.Entity, sequences, progress, _running.Token),
                 _ => bus.Purge(plan.Entity, plan.Shelf, progress, _running.Token),
             }));
@@ -90,10 +138,10 @@ public sealed partial class PlanViewModel(ActionPlan plan, IReadOnlyList<long> s
         var past = plan.Action switch { PlanAction.Resend => "resent", PlanAction.Delete => "deleted", _ => "purged" };
         IsClean = outcome.IsClean;
         var notes = new List<string>();
-        if (outcome.Problem.Length > 0) notes.Add($"{outcome.Problem} The rest are still in dead letters.");
+        if (outcome.Problem.Length > 0) notes.Add($"{outcome.Problem} The rest are still in {(plan.Shelf == Shelf.Active ? "this queue" : "dead letters")}.");
         if (outcome.NotFound > 0) notes.Add($"{ActionPlan.Messages(outcome.NotFound)} had already gone.");
         if (outcome.SentButNotRemoved > 0) notes.Add($"{ActionPlan.Messages(outcome.SentButNotRemoved)} went out but stayed in dead letters. Delete them so they aren’t sent twice.");
-        if (notes.Count == 0) notes.Add("Counts and messages are up to date.");
+        if (notes.Count == 0) notes.Add(plan.Action == PlanAction.Resend ? $"They went to {plan.Entity.SendTarget}." : $"They are gone from {plan.Entity.Name}.");
         ResultText = string.Join(" ", notes);
         ResultTitle = $"{ActionPlan.Messages(outcome.Done)} {past}";
     }

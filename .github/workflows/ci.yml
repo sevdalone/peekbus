@@ -1,0 +1,58 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, rid: linux-x64, run: xvfb-run -a }
+          - { os: windows-latest, rid: win-x64, run: "" }
+          - { os: macos-latest, rid: osx-arm64, run: "" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.405
+      - name: Unit tests and speed limits
+        run: dotnet run --project tests/Peekbus.UnitTests -c Release
+      - name: Screen tests
+        run: dotnet run --project tests/Peekbus.UiTests -c Release
+        env:
+          PEEKBUS_SHOTS: ${{ github.workspace }}/artifacts/screens
+      - name: Native build
+        run: dotnet publish src/Peekbus -c Release -r ${{ matrix.rid }} -o artifacts/app
+      - name: Startup limit
+        run: ${{ matrix.run }} ./scripts/startup.sh artifacts/app/Peekbus 1000
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screens-${{ matrix.rid }}
+          path: artifacts/screens
+          retention-days: 7
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.405
+      - name: Service Bus emulator tests
+        run: dotnet run --project tests/Peekbus.IntegrationTests -c Release

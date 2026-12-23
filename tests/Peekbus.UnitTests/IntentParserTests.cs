@@ -61,8 +61,19 @@ public class IntentParserTests
     }
 
     [Fact]
-    public void Free_text_falls_back_to_searching_the_open_entity() =>
-        Assert.Equal("ORD-70418", Assert.IsType<Intent.Find>(First("ORD-70418", "orders/billing")).Text);
+    public void Free_text_offers_the_whole_namespace_then_the_open_entity()
+    {
+        var found = IntentParser.Suggest("ORD-70418", Context("orders/billing")).Select(s => s.Intent).ToList();
+        Assert.Equal(new Intent.FindEverywhere("ORD-70418"), found[0]);
+        Assert.Equal(new Intent.Find(Billing, Shelf.DeadLetters, "ORD-70418"), found[1]);
+    }
+
+    [Theory]
+    [InlineData("find ORD-70418 everywhere")]
+    [InlineData("find ORD-70418 in everywhere")]
+    [InlineData("find \"ORD-70418\" in all")]
+    public void Everywhere_searches_the_whole_namespace(string text) =>
+        Assert.Equal("ORD-70418", Assert.IsType<Intent.FindEverywhere>(First(text, "orders/billing")).Text);
 
     [Theory]
     [InlineData("")]
