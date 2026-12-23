@@ -1,4 +1,6 @@
+using Avalonia.Headless;
 using Peekbus.Features.Ai;
+using Peekbus.Features.Flow;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
@@ -635,5 +637,88 @@ public class ScreenTests
         Assert.Single(stage.Ai.Sent[1].OfType<Turn.Asked>());
         await stage.Press(Key.Escape);
         Assert.True(stage.Shell.IsReadingEntity);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task The_flow_map_follows_a_path_and_opens_it(string theme)
+    {
+        using var stage = await Stage.Sample(Theme(theme));
+        await stage.Click(stage.Find<Button>("FlowButton"));
+        await stage.Until(() => stage.Shell.IsMapping);
+        await stage.Settle();
+        stage.Shoot($"42-flow-{theme}");
+        var map = stage.Shell.Flow!;
+        map.Selected = map.Plan.Nodes.Single(n => n.Label == "webhook-out");
+        await stage.Settle();
+        stage.Shoot($"43-flow-path-{theme}");
+        await stage.Press(Key.Left);
+        Assert.Equal(FlowColumn.Subscriptions, map.Selected.Column);
+        await stage.Press(Key.Left);
+        Assert.Equal(FlowColumn.Topics, map.Selected.Column);
+        map.Selected = map.Plan.Nodes.Single(n => n.Label == "billing");
+        await stage.Press(Key.Enter);
+        await stage.Until(() => stage.Shell.IsReadingEntity && stage.Shell.Messages.Entity?.Key == "orders/billing" && stage.Shell.Messages.Shelf == Shelf.DeadLetters);
+    }
+
+    [AvaloniaFact]
+    public async Task A_trace_shows_where_an_order_is_waiting()
+    {
+        using var stage = await Stage.Sample();
+        var body = stage.Shell.Messages.Rows[0].Message.Text;
+        var order = System.Text.RegularExpressions.Regex.Match(body, "ORD-[0-9]+").Value;
+        await stage.Click(stage.Find<Button>("FlowButton"));
+        await stage.Until(() => stage.Shell.IsMapping);
+        var map = stage.Shell.Flow!;
+        map.TraceText = order;
+        await stage.Click(stage.Find<Button>("TraceButton"));
+        await stage.Until(() => map is { IsTracing: false, HasTrace: true });
+        Assert.Contains("orders/billing", map.Traced!.Keys);
+        stage.Shoot("44-flow-trace");
+        map.OpenSelected();
+        await stage.Until(() => stage.Shell.IsReadingEntity && stage.Shell.Messages.Rows.Count > 0);
+        Assert.All(stage.Shell.Messages.Rows, r => Assert.Contains(order, r.Message.Text));
+    }
+
+    [AvaloniaFact]
+    public async Task The_flow_map_works_in_a_narrow_window_and_escape_steps_back()
+    {
+        using var stage = await Stage.Sample(width: 980);
+        await stage.Click(stage.Find<Button>("FlowButton"));
+        await stage.Until(() => stage.Shell.IsMapping);
+        await stage.Press(Key.Down);
+        Assert.NotNull(stage.Shell.Flow!.Selected);
+        stage.Shoot("45-flow-narrow");
+        await stage.Press(Key.Escape);
+        Assert.Null(stage.Shell.Flow!.Selected);
+        stage.Shell.Flow.Filter = "no such thing";
+        await stage.Settle();
+        Assert.True(stage.Shell.Flow.IsEmpty);
+        await stage.Press(Key.Escape);
+        Assert.True(stage.Shell.IsReadingEntity);
+    }
+
+    [AvaloniaFact]
+    public async Task A_huge_flow_map_draws_within_a_frame_or_two()
+    {
+        var many = Enumerable.Range(0, 1_000).SelectMany(t => Enumerable.Range(0, 6).Select(i => new BusEntity(EntityKind.Subscription, $"handler-{i}", $"shop.contracts.events/order-changed-{t}") { ForwardsTo = i % 2 == 0 ? $"shop.queue-{t * 7 % 600}" : "", DeadLetters = i * (t % 3) })
+            .Prepend(new BusEntity(EntityKind.Topic, $"shop.contracts.events/order-changed-{t}"))).Concat(Enumerable.Range(0, 900).Select(q => new BusEntity(EntityKind.Queue, $"shop.queue-{q}"))).ToArray();
+        using var stage = await Stage.Sample();
+        await stage.Click(stage.Find<Button>("FlowButton"));
+        await stage.Until(() => stage.Shell.IsMapping);
+        stage.Shell.Flow!.Show(many);
+        await stage.Settle();
+        stage.Shoot("46-flow-huge");
+        var scroller = stage.Find<FlowMapCanvas>("Map").FindAncestorOfType<ScrollViewer>()!;
+        var samples = new List<double>();
+        for (var i = 1; i <= 15; i++)
+        {
+            scroller.Offset = new Avalonia.Vector(0, i * 9_000);
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            samples.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+        TestContext.Current.TestOutputHelper!.WriteLine($"frames: {string.Join(" ", samples.Order().Select(t => t.ToString("F1")))}");
+        Assert.True(samples.Order().ElementAt(7) < 33, $"median {samples.Order().ElementAt(7):F1} ms");
     }
 }

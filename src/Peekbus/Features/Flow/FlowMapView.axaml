@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Flow" x:Class="Peekbus.Features.Flow.FlowMapView" x:DataType="vm:FlowMapViewModel">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{DynamicResource Surface}">
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="18,12,12,0">
+      <TextBlock Text="Flow map" Classes="h1" />
+      <TextBox Grid.Column="1" x:Name="TraceBox" MaxWidth="360" HorizontalAlignment="Right" Width="{Binding $parent[Grid].Bounds.Width, Converter={x:Static vm:FlowMapView.HalfWidth}}" Margin="16,0,8,0" Text="{Binding TraceText}" PlaceholderText="Find where an order or message ID is" AutomationProperties.Name="Trace an order or message ID"><TextBox.InnerLeftContent><s:Icon Kind="route" Size="14" Classes="muted" Margin="9,0,0,0" /></TextBox.InnerLeftContent></TextBox>
+      <Button Grid.Column="2" x:Name="TraceButton" Height="30" Command="{Binding TraceCommand}" Content="Trace" />
+      <Button Grid.Column="3" Classes="small quiet" Margin="6,0,0,0" Command="{Binding CloseCommand}" ToolTip.Tip="Back to messages" AutomationProperties.Name="Back to messages"><s:Icon Kind="x" /></Button>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*" Margin="18,10,18,12">
+      <TextBox x:Name="FlowFilter" Width="190" Text="{Binding Filter}" PlaceholderText="Filter by name" AutomationProperties.Name="Filter the map by name"><TextBox.InnerLeftContent><s:Icon Kind="search" Size="14" Classes="muted" Margin="9,0,0,0" /></TextBox.InnerLeftContent></TextBox>
+      <CheckBox Grid.Column="1" x:Name="OnlyDead" Margin="16,0" IsChecked="{Binding OnlyDead}" Content="Only paths with dead letters" />
+      <TextBlock Grid.Column="2" Text="{Binding Summary}" Classes="muted" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+    </Grid>
+    <StackPanel Grid.Row="2">
+      <Border Background="{DynamicResource Chosen}" Padding="18,7,12,7" IsVisible="{Binding HasTrace}"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{Binding TraceStatus}" Classes="wrap" AutomationProperties.LiveSetting="Polite" /><Button Grid.Column="1" Classes="small" Command="{Binding ClearTraceCommand}" Content="Show everything" Margin="12,0,0,0" /></Grid></Border>
+      <ProgressBar IsIndeterminate="True" MinHeight="2" Height="2" IsVisible="{Binding IsTracing}" />
+      <Border Height="1" Background="{DynamicResource Line}" />
+    </StackPanel>
+    <ScrollViewer Grid.Row="3" x:Name="Scroller" HorizontalScrollBarVisibility="Disabled"><vm:FlowMapCanvas x:Name="Map" VerticalAlignment="Top" Plan="{Binding Plan}" Selected="{Binding Selected}" Traced="{Binding Traced}" AutomationProperties.Name="Flow map. Use the arrow keys to move along a path." /></ScrollViewer>
+    <StackPanel Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360" Spacing="6" IsVisible="{Binding IsEmpty}"><TextBlock Text="Nothing to show" Classes="h2" HorizontalAlignment="Center" /><TextBlock Text="No topic or queue matches. Clear the filter to see the whole map." Classes="muted wrap" TextAlignment="Center" /></StackPanel>
+    <Border Grid.Row="4" Background="{DynamicResource SurfacePanel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="18,10,12,10" IsVisible="{Binding HasSelection}">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="1"><TextBlock Text="{Binding SelectedName}" Classes="strong" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding SelectedCounts}" Classes="muted" TextTrimming="CharacterEllipsis" /></StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0">
+          <Button x:Name="OpenDead" Classes="primary" Command="{Binding OpenDeadCommand}" IsVisible="{Binding CanOpenDead}" Content="Open dead letters" />
+          <Button Command="{Binding OpenActiveCommand}" IsVisible="{Binding CanOpenActive}" Content="Open active" />
+          <Button Command="{Binding OpenActiveCommand}" IsVisible="{Binding CanOpenTopic}" Content="Open topic" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

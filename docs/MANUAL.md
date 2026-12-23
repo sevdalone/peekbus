@@ -47,8 +47,20 @@ Press ⌘K (Ctrl K on Windows and Linux) and say what you want:
 | `delete billing`, `purge billing` | Opens the review |
 | `find ORD-1 in billing` | Searches one place |
 | `find ORD-1 everywhere` | Searches every queue and subscription, dead letters first |
+| `flow map` | Shows how topics, subscriptions and queues connect |
 | `why is billing failing?` | Asks AI, see below |
 | `switch to shop-dev` | Opens another saved namespace |
+
+## Flow map
+
+Choose **Flow map** under the list, or type `flow map` in the command bar. It shows each topic, its subscriptions and the queues they forward to. A filled red stop has dead letters. Topics that feed the same queue are drawn next to each other. When the map opens, groups with the most dead letters come first, and they stay in place while counts change.
+
+- Click a stop to light up its path. Double-click it, or press `Enter`, to open its messages.
+- The arrow keys move along a path. `Esc` clears the selection, then closes the map.
+- Filter by name, or show only the paths with dead letters. This is the quickest start in a large namespace.
+- **Trace** looks for an order number, message ID or any other text in every queue and subscription, and marks where it is waiting. It works like a search everywhere, with the same limits.
+
+Service Bus doesn't record which apps send or receive, and it doesn't keep messages that were completed. The map can't show either, so a trace that finds nothing doesn't mean the message was never sent.
 
 ## Ask AI
 

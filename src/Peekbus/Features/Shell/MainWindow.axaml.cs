@@ -115,6 +115,15 @@ public sealed partial class MainWindow : Window
                 everywhere.Close();
                 Messages.FocusTable();
                 break;
+            case Key.Escape when shell.Flow is { } map:
+                if (map.Selected is not null) map.Selected = null;
+                else if (map.HasTrace) map.ClearTraceCommand.Execute(null);
+                else
+                {
+                    map.Close();
+                    Messages.FocusTable();
+                }
+                break;
             case Key.Escape when shell.Ask is { } ask:
                 if (ask.IsWorking) ask.Stop();
                 else if (ask.WantsSetup) ask.WantsSetup = false;

@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:shell="using:Peekbus.Features.Shell" xmlns:cmd="using:Peekbus.Features.Commands" xmlns:ent="using:Peekbus.Features.Entities" xmlns:msg="using:Peekbus.Features.Messages" xmlns:plan="using:Peekbus.Features.Plans" xmlns:con="using:Peekbus.Features.Connections" xmlns:about="using:Peekbus.Features.About" xmlns:ai="using:Peekbus.Features.Ai"
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:shell="using:Peekbus.Features.Shell" xmlns:cmd="using:Peekbus.Features.Commands" xmlns:ent="using:Peekbus.Features.Entities" xmlns:msg="using:Peekbus.Features.Messages" xmlns:plan="using:Peekbus.Features.Plans" xmlns:con="using:Peekbus.Features.Connections" xmlns:about="using:Peekbus.Features.About" xmlns:ai="using:Peekbus.Features.Ai" xmlns:flow="using:Peekbus.Features.Flow"
         x:Class="Peekbus.Features.Shell.MainWindow" x:DataType="shell:ShellViewModel" Title="Peekbus" Icon="avares://Peekbus/Assets/Icon/peekbus.png" Width="1440" Height="900" MinWidth="980" MinHeight="560" WindowStartupLocation="CenterScreen" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="48">
   <Grid RowDefinitions="48,Auto,*,28" x:Name="Root">
     <Border x:Name="TitleBar" Background="{DynamicResource SurfaceBar}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
@@ -58,13 +58,18 @@
     </StackPanel>
     <Grid Grid.Row="2" x:Name="Columns" ColumnDefinitions="300,1,7*,1,4*" IsVisible="{Binding IsWorking}">
       <Grid.Styles><Style Selector="GridSplitter"><Setter Property="Background" Value="{DynamicResource Line}" /><Setter Property="MinWidth" Value="1" /></Style></Grid.Styles>
-      <Border Background="{DynamicResource SurfaceSide}"><ent:EntityTreeView DataContext="{Binding Tree}" /></Border>
+      <Border Background="{DynamicResource SurfaceSide}"><DockPanel>
+        <Button DockPanel.Dock="Bottom" x:Name="FlowButton" Classes="quiet" Margin="8,4,8,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding ShowFlowCommand}" ToolTip.Tip="See how topics, subscriptions and queues connect"><StackPanel Orientation="Horizontal" Spacing="9"><s:Icon Kind="route" Size="15" /><TextBlock Text="Flow map" /></StackPanel></Button>
+        <Border DockPanel.Dock="Bottom" Height="1" Background="{DynamicResource Line}" />
+        <ent:EntityTreeView DataContext="{Binding Tree}" />
+      </DockPanel></Border>
       <GridSplitter Grid.Column="1" ResizeDirection="Columns" Focusable="False" />
       <msg:MessagesView Grid.Column="2" x:Name="Messages" IsVisible="{Binding IsReadingEntity}" />
       <ContentControl Grid.Column="2" Content="{Binding Everywhere}" IsVisible="{Binding IsSearchingEverywhere}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><ContentControl.ContentTemplate><DataTemplate x:DataType="msg:EverywhereViewModel"><msg:EverywhereView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>
       <ContentControl Grid.Column="2" Content="{Binding Ask}" IsVisible="{Binding IsAskingAi}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><ContentControl.ContentTemplate><DataTemplate x:DataType="ai:AskViewModel"><ai:AskView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>
-      <GridSplitter Grid.Column="3" ResizeDirection="Columns" Focusable="False" />
-      <Border Grid.Column="4" Background="{DynamicResource SurfacePanel}"><Panel><msg:InspectorView x:Name="Inspector" IsVisible="{Binding IsInspecting}" /><plan:PlanView DataContext="{Binding Plan}" IsVisible="{Binding $parent[Window].((shell:ShellViewModel)DataContext).IsPlanning}" /></Panel></Border>
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns" Focusable="False" IsVisible="{Binding IsNotMapping}" />
+      <Border Grid.Column="4" Background="{DynamicResource SurfacePanel}" IsVisible="{Binding IsNotMapping}"><Panel><msg:InspectorView x:Name="Inspector" IsVisible="{Binding IsInspecting}" /><plan:PlanView DataContext="{Binding Plan}" IsVisible="{Binding $parent[Window].((shell:ShellViewModel)DataContext).IsPlanning}" /></Panel></Border>
+      <ContentControl Grid.Column="2" Grid.ColumnSpan="3" Content="{Binding Flow}" IsVisible="{Binding IsMapping}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"><ContentControl.ContentTemplate><DataTemplate x:DataType="flow:FlowMapViewModel"><flow:FlowMapView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>
     </Grid>
     <ContentControl Grid.Row="2" Content="{Binding Connect}" IsVisible="{Binding IsConnecting}"><ContentControl.ContentTemplate><DataTemplate x:DataType="con:ConnectViewModel"><con:ConnectView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>
     <ContentControl Grid.Row="2" Content="{Binding AiApps}" IsVisible="{Binding IsSettingUpAi}"><ContentControl.ContentTemplate><DataTemplate x:DataType="ai:AiAppsViewModel"><ai:AiAppsView /></DataTemplate></ContentControl.ContentTemplate></ContentControl>

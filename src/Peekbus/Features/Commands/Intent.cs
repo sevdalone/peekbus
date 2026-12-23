@@ -17,6 +17,7 @@ public abstract record Intent
     public sealed record Refresh : Intent;
     public sealed record Connect : Intent;
     public sealed record AiApps : Intent;
+    public sealed record FlowMap : Intent;
     public sealed record Ask(string Question) : Intent;
     public sealed record Switch(Connection Connection) : Intent;
 }

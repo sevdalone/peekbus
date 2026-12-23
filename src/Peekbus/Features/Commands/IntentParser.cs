@@ -73,6 +73,7 @@ public static class IntentParser
             ? new("Make read-only", "Block changes to this namespace", "lock", new Intent.MakeReadOnly())
             : new("Unlock for 10 minutes", "Allow resend, delete and purge", "lock-open", new Intent.Unlock()),
         new("Ask AI", "Ask about queues, errors and messages in plain words", "message-question", new Intent.Ask("")),
+        new("Flow map", "See how topics, subscriptions and queues connect", "route", new Intent.FlowMap()),
         new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
         new("Add a namespace", "Connect with a connection string or Microsoft sign-in", "plus", new Intent.Connect()),
         new("AI apps", "Let Claude Code and other AI apps read this namespace", "plug", new Intent.AiApps()),

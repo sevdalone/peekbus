@@ -5,6 +5,7 @@ using Peekbus.Features.Bus;
 using Peekbus.Features.Commands;
 using Peekbus.Features.Connections;
 using Peekbus.Features.Entities;
+using Peekbus.Features.Flow;
 using Peekbus.Features.Messages;
 using Peekbus.Features.Plans;
 using Peekbus.Platform;
@@ -87,6 +88,9 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSearchingEverywhere), nameof(CanFix), nameof(IsReadingEntity))]
     private EverywhereViewModel? _everywhere;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsMapping), nameof(IsNotMapping), nameof(CanFix), nameof(IsReadingEntity))]
+    private FlowMapViewModel? _flow;
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAskingAi), nameof(CanFix), nameof(IsReadingEntity))]
     private AskViewModel? _ask;
 
@@ -129,7 +133,9 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsInspecting => Plan is null;
     public bool IsSearchingEverywhere => Everywhere is not null;
     public bool IsAskingAi => Ask is not null;
-    public bool IsReadingEntity => Everywhere is null && Ask is null;
+    public bool IsMapping => Flow is not null;
+    public bool IsNotMapping => Flow is null;
+    public bool IsReadingEntity => Everywhere is null && Ask is null && Flow is null;
     public bool CanFix => Messages.CanChange && IsReadingEntity;
     public bool IsAsking => Question is not null;
     public bool IsUnlocked => _writeLock.IsOpen;
@@ -214,6 +220,7 @@ public sealed partial class ShellViewModel : ObservableObject
         var entry = ++_entries;
         LeaveForm();
         Everywhere?.Close();
+        Flow?.Close();
         _conversation?.Stop();
         _conversation = Ask = null;
         Question = null;
@@ -393,6 +400,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         _entities = entities;
         Tree.Show(entities);
+        Flow?.Show(entities);
         if (Messages.Entity is { } open && entities.FirstOrDefault(e => e.Key == open.Key && e.Kind == open.Kind) is { } updated) Messages.Entity = updated;
         ShowSubscriptions();
     }
@@ -442,6 +450,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Plan = null;
         Everywhere?.Close();
         Ask = null;
+        Flow?.Close();
         LeaveForm();
         _isOpeningByIntent = true;
         Tree.Select(entity);
@@ -534,6 +543,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Plan = null;
         LeaveForm();
         Ask = null;
+        Flow?.Close();
         Everywhere?.Close();
         var search = new EverywhereViewModel(text, _bus,
             hit => _ = Open(hit.Entity, hit.Shelf, new MessageFilter("", text)), () => Everywhere = null);
@@ -547,6 +557,20 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void ShowFlow()
+    {
+        if (_bus is not { } bus || Plan is { IsRunning: true }) return;
+        LeaveForm();
+        if (Flow is not null) return;
+        Plan = null;
+        Everywhere?.Close();
+        Ask = null;
+        var map = new FlowMapViewModel(bus, (entity, shelf, text) => _ = Open(entity, shelf, new MessageFilter("", text)), () => Flow = null);
+        map.Show(_entities);
+        Flow = map;
+    }
+
+    [RelayCommand]
     private Task ShowAsk() => AskAi("");
 
     private async Task AskAi(string question)
@@ -554,6 +578,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (_bus is not { } bus || Connection is not { } connection) return;
         LeaveForm();
         Everywhere?.Close();
+        Flow?.Close();
         _conversation ??= new AskViewModel(connection, bus, _entities, _aiModels, _aiSettings, _clock, () => Messages.Entity, name =>
         {
             if (_entities.FirstOrDefault(e => e.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } entity) _ = OpenEntity(entity);
@@ -604,6 +629,9 @@ public sealed partial class ShellViewModel : ObservableObject
                 break;
             case Intent.Ask ask:
                 await AskAi(ask.Question);
+                break;
+            case Intent.FlowMap:
+                ShowFlow();
                 break;
             case Intent.AiApps:
                 ShowAiApps();
