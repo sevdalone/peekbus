@@ -4,6 +4,10 @@ using Peekbus.Features.Flow;
 
 namespace Peekbus.UnitTests;
 
+[CollectionDefinition("Timed alone", DisableParallelization = true)]
+public class TimedAlone;
+
+[Collection("Timed alone")]
 public class FlowLayoutTests
 {
     private static BusEntity Topic(string name) => new(EntityKind.Topic, name);
@@ -83,6 +87,7 @@ public class FlowLayoutTests
             Arrange(many);
             return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         }).Order().ToArray();
+        TestContext.Current.TestOutputHelper!.WriteLine($"layout median {samples[5]:F1} ms");
         Assert.True(samples[5] < 50, $"median {samples[5]:F1} ms");
     }
 }

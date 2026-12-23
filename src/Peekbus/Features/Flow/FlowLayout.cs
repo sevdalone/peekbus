@@ -33,7 +33,9 @@ public static class FlowLayout
 
     public static FlowPlan Arrange(IReadOnlyList<BusEntity> entities, string filter, bool onlyDead, Dictionary<string, int> order)
     {
-        var places = entities.Where(e => e.Kind != EntityKind.Subscription).GroupBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var places = new Dictionary<string, BusEntity>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entity in entities)
+            if (entity.Kind != EntityKind.Subscription) places.TryAdd(entity.Name, entity);
         var subscriptions = entities.Where(e => e.Kind == EntityKind.Subscription).ToLookup(e => e.Topic, StringComparer.OrdinalIgnoreCase);
         var topics = new List<FlowNode>();
         var targets = new Dictionary<string, FlowNode>(StringComparer.OrdinalIgnoreCase);
