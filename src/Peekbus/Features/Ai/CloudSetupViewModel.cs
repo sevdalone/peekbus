@@ -73,6 +73,11 @@ public sealed partial class CloudSetupViewModel : ObservableObject
         (Key, Address, ModelNames, KeyProblem, AddressProblem) = ("", "", "", "", "");
     }
 
+    public void Show(AiProvider provider)
+    {
+        if (Choices.FirstOrDefault(c => c.Service.Provider == provider) is { } choice) choice.IsChosen = true;
+    }
+
     public void Refresh()
     {
         foreach (var choice in Choices) choice.IsSaved = _models.Saved(choice.Service.Provider) is not null;

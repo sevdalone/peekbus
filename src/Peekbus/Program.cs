@@ -14,7 +14,7 @@ internal static class Program
     public static int Main(string[] args)
     {
         FindCommandLineTools();
-        if (args.Contains(McpHost.Switch))
+        if (args.FirstOrDefault() is McpHost.Word or McpHost.EarlierSwitch)
         {
             McpHost.Run().GetAwaiter().GetResult();
             return 0;

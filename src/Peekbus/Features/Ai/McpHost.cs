@@ -8,7 +8,8 @@ namespace Peekbus.Features.Ai;
 
 public static class McpHost
 {
-    public const string Switch = "--mcp";
+    public const string Word = "mcp";
+    public const string EarlierSwitch = "--mcp";
 
     public static async Task Run()
     {

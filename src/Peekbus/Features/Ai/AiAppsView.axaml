@@ -5,22 +5,20 @@
       <StackPanel Spacing="8">
         <CheckBox x:Name="Allow" IsChecked="{Binding IsAllowed}" IsEnabled="{Binding IsReal}"><TextBlock Text="{Binding SwitchLabel}" Classes="strong" TextWrapping="Wrap" /></CheckBox>
         <StackPanel Margin="28,0,0,0" Spacing="6">
-          <TextBlock Text="They can list queues and read messages. They can’t resend, edit or delete." Classes="wrap" />
+          <TextBlock Text="They can list queues and read messages. They can’t send, resend, edit or delete." Classes="wrap" />
           <TextBlock Text="Whatever an app reads, message contents included, goes to the AI service behind it. That may leave this computer." Classes="wrap" IsVisible="{Binding IsReal}" />
           <TextBlock Text="Sample data is always readable, so you can try this safely." Classes="muted wrap" IsVisible="{Binding IsSample}" />
         </StackPanel>
       </StackPanel>
-      <StackPanel Spacing="6">
-        <TextBlock Text="Set up Claude Code" Classes="h2" />
-        <TextBlock Text="Run this once in a terminal. It covers every namespace you allow." Classes="muted wrap" />
+      <StackPanel Spacing="8">
+        <TextBlock Text="Set up the app" Classes="h2" />
+        <ItemsControl x:Name="Apps" ItemsSource="{Binding Apps}" Margin="0,2,0,0" AutomationProperties.Name="AI app">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:AiApp"><RadioButton GroupName="AiApp" Margin="0,0,20,6" Content="{Binding Name}" IsCheckedChanged="OnApp" AttachedToVisualTree="OnAppShown" /></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding App.Where}" Classes="wrap" />
         <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" Background="{DynamicResource SurfacePanel}" Padding="12,8,8,8"><Grid ColumnDefinitions="*,Auto">
-          <SelectableTextBlock Text="{Binding ClaudeCode}" Classes="mono" TextWrapping="Wrap" VerticalAlignment="Center" /><Button Grid.Column="1" x:Name="CopyClaudeCode" Classes="small" Margin="12,0,0,0" VerticalAlignment="Top" Tag="{Binding ClaudeCode}" Click="OnCopy" Content="Copy" AutomationProperties.Name="Copy the Claude Code command" /></Grid></Border>
-      </StackPanel>
-      <StackPanel Spacing="6">
-        <TextBlock Text="Set up another app" Classes="h2" />
-        <TextBlock Text="Add this to the app’s MCP settings. Most use this format." Classes="muted wrap" />
-        <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" Background="{DynamicResource SurfacePanel}" Padding="12,8,8,8"><Grid ColumnDefinitions="*,Auto">
-          <SelectableTextBlock Text="{Binding Other}" Classes="mono" TextWrapping="Wrap" /><Button Grid.Column="1" x:Name="CopyOther" Classes="small" Margin="12,0,0,0" VerticalAlignment="Top" Tag="{Binding Other}" Click="OnCopy" Content="Copy" AutomationProperties.Name="Copy the settings" /></Grid></Border>
+          <SelectableTextBlock Text="{Binding App.Text}" Classes="mono" TextWrapping="Wrap" VerticalAlignment="Center" /><Button Grid.Column="1" x:Name="CopySetup" Classes="small" Margin="12,0,0,0" VerticalAlignment="Top" Tag="{Binding App.Text}" Click="OnCopy" Content="Copy" AutomationProperties.Name="Copy the setup" /></Grid></Border>
       </StackPanel>
       <Border Classes="note"><Grid ColumnDefinitions="Auto,*"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,2,10,0" VerticalAlignment="Top" /><TextBlock Grid.Column="1" Text="A message can contain text written to mislead an AI. Check its advice before you act on it." Classes="wrap" /></Grid></Border>
       <Button x:Name="DoneButton" Classes="primary" Command="{Binding CloseCommand}" Content="Done" />

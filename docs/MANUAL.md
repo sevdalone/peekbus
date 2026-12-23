@@ -87,7 +87,7 @@ A model that runs elsewhere gets nothing until you choose **Allow for this names
 
 A message can contain text written to mislead an AI, so check an answer before you act on it.
 
-To use a Claude subscription instead of an API key, set up Claude Code as described next.
+To use a subscription you already have, such as Claude or ChatGPT, instead of an API key, set up an AI app as described next.
 
 ## Let an AI app read a namespace
 
@@ -95,7 +95,10 @@ Claude Code and other apps that support MCP can look through your queues and ans
 
 1. Open the menu with the namespace name and choose **AI apps**, or type `AI apps` in the command bar.
 2. Tick the box for this namespace. Every namespace is off until you do. Untick it to stop, which works straight away.
-3. Copy the setup command for Claude Code, or the settings for another app. You do this once, for all namespaces.
+3. Choose your app and copy its setup. You do this once, for all namespaces.
+   - **Claude Code**, **Codex** and **Gemini CLI**: run the command in a terminal. The ChatGPT desktop app and Codex in your editor share the Codex setup.
+   - **VS Code** with GitHub Copilot: add the settings to `.copilot/mcp-config.json` in your home folder. If the file already lists servers, add only the `peekbus` part.
+   - **Other** apps that support MCP: add the settings where the app keeps its MCP servers.
 
 AI apps can list queues, topics and subscriptions, sum up dead letters by error, and search and read messages. They can't send, resend, edit or delete, even while Peekbus is unlocked.
 

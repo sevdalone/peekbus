@@ -214,6 +214,18 @@ public sealed class AskTests : IDisposable
     }
 
     [Fact]
+    public void App_setups_survive_spaces_and_windows_paths()
+    {
+        foreach (var app in AiApp.For("/Applications/My Apps/Peekbus").Where(a => !a.Text.StartsWith('{')))
+            Assert.EndsWith("\"/Applications/My Apps/Peekbus\" mcp", app.Text);
+        foreach (var app in AiApp.For(@"C:\Tools\Peekbus.exe").Where(a => a.Text.StartsWith('{')))
+        {
+            using var settings = JsonDocument.Parse(app.Text);
+            Assert.Equal(@"C:\Tools\Peekbus.exe", settings.RootElement.GetProperty("mcpServers").GetProperty("peekbus").GetProperty("command").GetString());
+        }
+    }
+
+    [Fact]
     public async Task A_local_app_that_stopped_is_named()
     {
         var chat = new OllamaChat(new HttpClient(), Nobody, "qwen3:4b");

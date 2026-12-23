@@ -26,13 +26,15 @@
               <Button x:Name="LookAgain" Classes="small" Margin="0,0,6,6" Command="{Binding LookCommand}" Content="Look again" />
             </WrapPanel>
           </StackPanel>
-          <vm:CloudSetupView DataContext="{Binding Cloud}" />
-          <StackPanel Spacing="8">
-            <TextBlock Text="A Claude subscription" Classes="h2" />
-            <TextBlock Text="A subscription works through Claude Code instead. It can read this namespace once you allow it." Classes="wrap" />
-            <Button Classes="small" HorizontalAlignment="Left" Command="{Binding ShowAiAppsCommand}" Content="Set up Claude Code" />
+          <StackPanel Spacing="12">
+            <vm:CloudSetupView DataContext="{Binding Cloud}" />
+            <CheckBox x:Name="Permission" IsChecked="{Binding HasPermission, Mode=OneWay}" Command="{Binding ChangePermissionCommand}" IsVisible="{Binding ShowsPermission}"><TextBlock Text="{Binding PermissionLabel}" TextWrapping="Wrap" /></CheckBox>
           </StackPanel>
-          <CheckBox x:Name="Permission" IsChecked="{Binding HasPermission, Mode=OneWay}" Command="{Binding ChangePermissionCommand}" IsVisible="{Binding IsCloud}"><TextBlock Text="{Binding PermissionLabel}" TextWrapping="Wrap" /></CheckBox>
+          <StackPanel Spacing="8">
+            <TextBlock Text="An AI app you already use" Classes="h2" />
+            <TextBlock Text="Apps such as Claude Code can read this namespace through Peekbus, using their own sign-in or subscription instead of an API key. Nothing is shared until you allow it." Classes="wrap" />
+            <Button Classes="small" HorizontalAlignment="Left" Command="{Binding ShowAiAppsCommand}" Content="Set up an AI app" />
+          </StackPanel>
           <Button x:Name="SetupDone" Classes="primary" HorizontalAlignment="Left" Command="{Binding ToggleSetupCommand}" IsVisible="{Binding WantsSetup}" Content="Done" />
         </StackPanel>
 

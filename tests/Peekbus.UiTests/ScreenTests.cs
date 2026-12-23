@@ -534,6 +534,11 @@ public class ScreenTests
         await ClickInMenu(stage, "AI apps");
         await stage.Settle();
         stage.Shoot($"32-ai-apps-{theme}");
+        var apps = stage.Window.GetVisualDescendants().OfType<RadioButton>().ToList();
+        Assert.Equal("Claude Code", ((AiApp)apps.Single(a => a.IsChecked == true).DataContext!).Name);
+        await stage.Click(apps.Single(a => ((AiApp)a.DataContext!).Name == "VS Code"));
+        Assert.Contains("\"stdio\"", (string)stage.Find<Button>("CopySetup").Tag!);
+        stage.Shoot($"65-ai-apps-vscode-{theme}");
         await stage.Click(stage.Find<CheckBox>("Allow"));
         Assert.True(Assert.Single(stage.Shell.Connections).AiMayRead);
         await stage.Click(stage.Find<CheckBox>("Allow"));
@@ -571,10 +576,11 @@ public class ScreenTests
         var cloud = ask.Cloud;
         CloudChoice Choice(AiProvider provider) => cloud.Choices.Single(c => c.Service.Provider == provider);
         Assert.Equal((AiProvider.Claude, true), (cloud.Service.Provider, cloud.IsSaved));
+        Assert.True(ask.ShowsPermission);
         await stage.Settle();
         stage.Shoot($"60-cloud-saved-{theme}-{width}");
         await stage.Click(stage.Window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.DataContext == Choice(AiProvider.Gemini)));
-        Assert.True(cloud.IsMissing);
+        Assert.Equal((true, false), (cloud.IsMissing, ask.ShowsPermission));
         stage.Shoot($"61-cloud-gemini-{theme}-{width}");
         Choice(AiProvider.AzureOpenAi).IsChosen = true;
         Assert.Single(cloud.Choices, c => c.IsChosen);
@@ -602,6 +608,10 @@ public class ScreenTests
         Assert.Equal(["large", "small"], stage.Ai.Services[AiProvider.Other].Models);
         await stage.Settle();
         stage.Shoot($"64-cloud-other-{theme}-{width}");
+        ask.Chosen = ask.Found.Single(m => m.Provider == AiProvider.Claude);
+        Assert.Equal((AiProvider.Claude, true), (cloud.Service.Provider, ask.ShowsPermission));
+        ask.Chosen = ask.Found.Single(m => m.Provider == AiProvider.Other);
+        await stage.Settle();
         await stage.Click(stage.Find<Button>("ForgetKey"));
         await stage.Until(() => ask.Model?.Provider == AiProvider.Claude);
         Assert.True(cloud.IsMissing);

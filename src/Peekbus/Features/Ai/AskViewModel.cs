@@ -90,6 +90,10 @@ public sealed partial class AskViewModel : ObservableObject
         _lookups = new BusTools(() => [connection], _ => bus, clock);
         (_models, _settings, _current, _open, _showAiApps, _close) = (models, settings, current, open, showAiApps, close);
         Cloud = new CloudSetupViewModel(models, settings.Model is { IsLocal: false } last ? last.Provider : null, ServicesChanged);
+        Cloud.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(CloudSetupViewModel.Service)) OnPropertyChanged(nameof(ShowsPermission));
+        };
         _instructions = $"You answer questions about {connection.Name}, one Azure Service Bus namespace, inside the Peekbus app. {BusTools.Guidance} "
             + "Look things up before you answer, and never guess names or counts. Give the conclusion first, then the evidence: exact queue names, errors and counts. "
             + "Keep it short. Use plain sentences or a short list, no tables. Say so when you could not check something. "
@@ -98,7 +102,7 @@ public sealed partial class AskViewModel : ObservableObject
         Examples = [.. worst is null ? Array.Empty<string>() : [$"Why is {worst.Key} failing?"], "Which queues need attention first?", "What failed most recently?"];
     }
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Chosen), nameof(IsSettingUp), nameof(NeedsPermission), nameof(CanAsk), nameof(IsEmpty), nameof(Privacy), nameof(HasPermission), nameof(IsCloud), nameof(PermissionTitle), nameof(PermissionText), nameof(PermissionLabel), nameof(LocalText)), NotifyCanExecuteChangedFor(nameof(AskCommand))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Chosen), nameof(IsSettingUp), nameof(NeedsPermission), nameof(CanAsk), nameof(IsEmpty), nameof(Privacy), nameof(HasPermission), nameof(ShowsPermission), nameof(PermissionTitle), nameof(PermissionText), nameof(PermissionLabel), nameof(LocalText)), NotifyCanExecuteChangedFor(nameof(AskCommand))]
     private AiModel? _model;
 
     [ObservableProperty]
@@ -122,7 +126,7 @@ public sealed partial class AskViewModel : ObservableObject
     public IReadOnlyList<string> Examples { get; }
     public bool IsSettingUp => WantsSetup || (Model is null && !IsLooking);
     public bool HasModels => Found.Count > 0;
-    public bool IsCloud => Model is { IsLocal: false };
+    public bool ShowsPermission => Model is { IsLocal: false } model && (model.Provider == AiProvider.Ollama || model.Provider == Cloud.Service.Provider);
     public bool HasPermission => Model is { } model && _settings.MaySend(_connection.Id, model);
     public bool NeedsPermission => Model is not null && !HasPermission && !IsSettingUp;
     public bool IsIdle => !IsWorking;
@@ -145,7 +149,9 @@ public sealed partial class AskViewModel : ObservableObject
         get => Model;
         set
         {
-            if (value is not null) Model = value;
+            if (value is null) return;
+            Model = value;
+            Cloud.Show(value.Provider);
         }
     }
 

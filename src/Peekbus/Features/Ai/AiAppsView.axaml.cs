@@ -14,6 +14,16 @@ public sealed partial class AiAppsView : UserControl
         AttachedToVisualTree += (_, _) => DoneButton.Focus();
     }
 
+    private void OnAppShown(object? sender, Avalonia.VisualTreeAttachmentEventArgs shown)
+    {
+        if (sender is RadioButton { DataContext: AiApp app } button && DataContext is AiAppsViewModel apps) button.IsChecked = app == apps.App;
+    }
+
+    private void OnApp(object? sender, RoutedEventArgs change)
+    {
+        if (sender is RadioButton { IsChecked: true, DataContext: AiApp app } && DataContext is AiAppsViewModel apps) apps.App = app;
+    }
+
     private async void OnCopy(object? sender, RoutedEventArgs click)
     {
         if (sender is not Button { Tag: string text } button || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;

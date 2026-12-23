@@ -24,6 +24,6 @@
 - The bar at the bottom says when Peekbus slows down to leave room for your other apps.
 - Flow map: topics, subscriptions and the queues they forward to on one screen, with dead letters marked. Trace an order or message ID to where it is waiting.
 - Ask AI: questions about your queues and messages in plain words, answered by a model on your computer (Ollama or LM Studio) or by Claude, OpenAI, Gemini, Azure OpenAI or any OpenAI-compatible service with your own API key. Read-only, shows every lookup, and nothing goes to a cloud model until you allow it for that namespace.
-- AI apps such as Claude Code can read the namespaces you allow, through a built-in MCP server. Off until you turn it on, and read-only.
+- AI apps such as Claude Code, Codex, Gemini CLI and GitHub Copilot in VS Code can read the namespaces you allow, through a built-in MCP server. Off until you turn it on, and read-only.
 - Light and dark themes.
 - Sample data for trying it without Azure.
