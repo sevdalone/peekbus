@@ -18,7 +18,7 @@ dotnet publish src/Peekbus -c Release -r osx-arm64 -o artifacts/osx-arm64
 scripts/bundle-macos.sh
 ```
 
-The last command makes `artifacts/Peekbus.app` on a Mac.
+The last command makes `artifacts/Peekbus.app` on a Mac. After changing an icon in `design/icon`, run `swift scripts/icons.swift` on a Mac.
 
 Tests: `dotnet run --project tests/Peekbus.UnitTests`, the same for `Peekbus.UiTests`, and `Peekbus.IntegrationTests`, which needs Docker. `scripts/screens.sh` renders every screen to `artifacts/screens`.
 
