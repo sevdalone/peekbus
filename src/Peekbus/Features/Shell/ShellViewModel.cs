@@ -58,7 +58,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Tree = new EntityTreeViewModel(folder);
         Tree.Opened += entity =>
         {
-            if (!_isOpeningByIntent && (Messages.Entity?.Key != entity.Key || !IsReadingEntity))
+            if (!_isOpeningByIntent && Messages.Entity?.Key != entity.Key)
                 _ = Open(entity, BestShelf(entity), MessageFilter.None);
         };
         Tree.Hovered += entity => _ = _bus?.Warm(entity, BestShelf(entity));

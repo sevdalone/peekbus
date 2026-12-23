@@ -676,7 +676,7 @@ public class ScreenTests
         Assert.Contains("orders/billing", map.Traced!.Keys);
         stage.Shoot("44-flow-trace");
         map.OpenSelected();
-        await stage.Until(() => stage.Shell.IsReadingEntity && stage.Shell.Messages.Rows.Count > 0);
+        await stage.Until(() => stage.Shell.IsReadingEntity && stage.Shell.Messages.Search == order && stage.Shell.Messages is { IsLoading: false, Rows.Count: > 0 });
         Assert.All(stage.Shell.Messages.Rows, r => Assert.Contains(order, r.Message.Text));
     }
 
@@ -819,7 +819,7 @@ public class ScreenTests
     public async Task A_copy_starts_from_the_message_and_leaves_it_in_place()
     {
         using var stage = await Stage.Sample();
-        var before = stage.Shell.Messages.Entity!.DeadLetters;
+        var (before, active) = (stage.Shell.Messages.Entity!.DeadLetters, stage.Shell.Messages.Entity.Active);
         var source = stage.Shell.Inspector.Message!;
         await stage.Click(stage.Find<Button>("SendCopyButton"));
         var draft = stage.Shell.Compose!;
@@ -831,6 +831,8 @@ public class ScreenTests
         await draft.RunCommand.ExecuteAsync(null);
         await stage.Settle();
         Assert.Equal("1 message sent", draft.Title);
+        await stage.Until(() => !stage.Shell.IsRefreshing && stage.Shell.Messages.Entity!.Active == active + 1);
+        Assert.Same(draft, stage.Shell.Compose);
         stage.Shoot("55-sent");
         await stage.Press(Key.Escape);
         Assert.False(stage.Shell.IsComposing);
