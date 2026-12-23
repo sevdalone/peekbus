@@ -25,6 +25,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private readonly ConnectionStore _store;
     private readonly INamespaceFinder _finder;
+    private readonly IAzureAccounts _accounts;
     private readonly IAiModels _aiModels;
     private readonly AiSettings _aiSettings;
     private AskViewModel? _conversation;
@@ -41,10 +42,11 @@ public sealed partial class ShellViewModel : ObservableObject
     private bool _isOpeningByIntent;
     private readonly TimeProvider _clock;
 
-    public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, IAiModels aiModels, TimeProvider clock)
+    public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, IAzureAccounts accounts, IAiModels aiModels, TimeProvider clock)
     {
         _store = store;
         _finder = finder;
+        _accounts = accounts;
         _aiModels = aiModels;
         _aiSettings = new AiSettings(folder);
         _clock = clock;
@@ -191,7 +193,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private void ShowConnect()
     {
         AiApps = null;
-        Connect = new ConnectViewModel(_store, _finder, connection =>
+        Connect = new ConnectViewModel(_store, _finder, _accounts, connection =>
         {
             Connect = null;
             Connections = _store.Load();

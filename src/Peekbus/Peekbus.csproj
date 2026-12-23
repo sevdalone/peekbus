@@ -23,6 +23,7 @@
     <PackageReference Include="Avalonia.AvaloniaEdit" />
     <PackageReference Include="Azure.Identity" />
     <PackageReference Include="Azure.Messaging.ServiceBus" />
+    <PackageReference Include="Microsoft.Identity.Client.Extensions.Msal" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="ModelContextProtocol.Core" />
   </ItemGroup>

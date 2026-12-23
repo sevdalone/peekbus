@@ -5,31 +5,57 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Azure.Core;
 using Azure.Identity;
+using Peekbus.Platform;
 
 namespace Peekbus.Features.Connections;
 
 public sealed record AzureAccount(string Subscription, string Tenant, string User)
 {
+    public string Home { get; init; } = "";
+    public string TenantName { get; init; } = "";
+    public bool UsesBrowser => Home.Length > 0;
     public static AzureAccount Default { get; } = new("", "", "");
 }
 
 public interface IAzureAccounts
 {
-    Task<IReadOnlyList<AzureAccount>> List(CancellationToken cancel);
-    TokenCredential For(AzureAccount account);
+    Task<IReadOnlyList<AzureAccount>> InBrowser(CancellationToken cancel);
+    Task<IReadOnlyList<AzureAccount>> InCommandLine(CancellationToken cancel);
+    Task<AzureAccount> SignIn(AzureAccount? again, CancellationToken cancel);
+    Task SignOut(AzureAccount account);
+    TokenCredential For(AzureAccount account, bool mayAsk = true);
 }
 
-public sealed class MicrosoftSignIn : IAzureAccounts
+public sealed class MicrosoftSignIn(AppFolder folder) : IAzureAccounts
 {
     private const string CommandLine = "az";
     private const string ListAccounts = "account list --output json --only-show-errors";
     private static readonly TimeSpan CommandLineWait = TimeSpan.FromSeconds(15);
 
     private readonly ConcurrentDictionary<string, TokenCredential> _accounts = new();
+    private readonly BrowserSignIn _browser = new(folder);
 
-    public TokenCredential For(AzureAccount account) => _accounts.GetOrAdd(account.Subscription, _ => new RememberedSignIn(account));
+    public TokenCredential For(AzureAccount account, bool mayAsk = true) =>
+        _accounts.GetOrAdd($"{account.Subscription} {account.Home} {account.Tenant} {mayAsk}", _ => new RememberedSignIn(Create(account, mayAsk)));
 
-    public async Task<IReadOnlyList<AzureAccount>> List(CancellationToken cancel)
+    private TokenCredential Create(AzureAccount account, bool mayAsk) =>
+        account.UsesBrowser ? new BrowserCredential(_browser, account, mayAsk)
+        : account.Subscription.Length > 0 ? new AzureCliCredential(new AzureCliCredentialOptions { Subscription = account.Subscription })
+        : new ChainedTokenCredential(new AzureCliCredential(), new BrowserCredential(_browser, account, mayAsk));
+
+    public Task<IReadOnlyList<AzureAccount>> InBrowser(CancellationToken cancel) => Task.Run(() => _browser.Accounts(cancel), cancel);
+
+    public Task<AzureAccount> SignIn(AzureAccount? again, CancellationToken cancel) => Task.Run(() => _browser.SignIn(again, cancel), cancel);
+
+    public async Task SignOut(AzureAccount account)
+    {
+        await Task.Run(() => _browser.SignOut(account));
+        foreach (var key in _accounts.Keys.Where(k => k.Contains(account.Home))) _accounts.TryRemove(key, out _);
+    }
+
+    public Task<IReadOnlyList<AzureAccount>> InCommandLine(CancellationToken cancel) => Task.Run(() => ListCommandLine(cancel), cancel);
+
+    private static async Task<IReadOnlyList<AzureAccount>> ListCommandLine(CancellationToken cancel)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(CommandLineWait);
@@ -81,20 +107,17 @@ internal sealed record CommandLineUser(string? Name);
 [JsonSerializable(typeof(List<CommandLineAccount>))]
 internal sealed partial class AccountJson : JsonSerializerContext;
 
-internal sealed class RememberedSignIn(AzureAccount account) : TokenCredential
+internal sealed class RememberedSignIn(TokenCredential account) : TokenCredential
 {
     private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(5);
 
-    private readonly Lazy<TokenCredential> _account = new(() => new ChainedTokenCredential(
-        account.Subscription.Length == 0 ? new AzureCliCredential() : new AzureCliCredential(new AzureCliCredentialOptions { Subscription = account.Subscription }),
-        account.Tenant.Length == 0 ? new InteractiveBrowserCredential() : new InteractiveBrowserCredential(new InteractiveBrowserCredentialOptions { TenantId = account.Tenant })));
     private readonly ConcurrentDictionary<string, AccessToken> _tokens = new();
 
     public override AccessToken GetToken(TokenRequestContext request, CancellationToken cancel) =>
-        Known(request) ?? Remember(request, _account.Value.GetToken(request, cancel));
+        Known(request) ?? Remember(request, account.GetToken(request, cancel));
 
     public override async ValueTask<AccessToken> GetTokenAsync(TokenRequestContext request, CancellationToken cancel) =>
-        Known(request) ?? Remember(request, await _account.Value.GetTokenAsync(request, cancel));
+        Known(request) ?? Remember(request, await account.GetTokenAsync(request, cancel));
 
     private AccessToken? Known(TokenRequestContext request) =>
         request.Claims is null && _tokens.TryGetValue(KeyFor(request), out var token) && token.ExpiresOn - RenewBefore > DateTimeOffset.UtcNow ? token : null;

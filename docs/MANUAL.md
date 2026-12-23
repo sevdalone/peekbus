@@ -7,7 +7,11 @@
 
 Listing queues and topics needs Manage rights. With Microsoft sign-in, use the **Azure Service Bus Data Owner** role.
 
-Sign-in uses your Azure CLI session if there is one, otherwise your browser. Peekbus then asks Azure Resource Graph, read-only, for the Service Bus namespaces in every account and tenant the Azure CLI is signed in to, or in the one you used in the browser. Each row shows its subscription, and you can filter by it. If an account needs a new sign-in, Peekbus names it and lists the rest. A namespace in the list may still refuse to show its messages if you don't have the role above. If one is missing, choose **Enter a name instead**. Press Esc or **Stop** to give up on a sign-in.
+**Sign in with your browser** opens Microsoft's own page, where you choose the account. Peekbus remembers that account in the system keychain until you choose **Sign out** (on Windows, in a file only your Windows account can read). If the Azure CLI is signed in, **Use Azure CLI** uses its accounts instead. **Add an account** adds another one to the same list.
+
+Peekbus then asks Azure, read-only, for the Service Bus namespaces in every tenant and subscription those accounts can read. Choose a subscription next to the filter to shorten the list. If a tenant needs its own sign-in, Peekbus names it and lists the rest. Some companies block apps they haven't approved. If yours does, use the Azure CLI or a connection string.
+
+A namespace in the list may still refuse to show its messages if you don't have the role above. If one is missing, choose **Enter a name instead**. Press Esc or **Stop** to give up on a sign-in.
 
 **Open sample shop** opens made-up data, so you can try every action without Azure. **Connect a namespace** at the top takes you back.
 

@@ -10,6 +10,8 @@ public sealed class AppFolder(string root)
             ? home
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Peekbus"));
 
+    public string Root => root;
+
     public T? Read<T>(string name, JsonTypeInfo<T> type) where T : class
     {
         try

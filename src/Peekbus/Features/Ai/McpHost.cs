@@ -13,7 +13,8 @@ public static class McpHost
 
     public static async Task Run()
     {
-        var store = new ConnectionStore(AppFolder.Default(), SecretStore.ForThisSystem(), ConnectionStore.Using(new MicrosoftSignIn()));
+        var folder = AppFolder.Default();
+        var store = new ConnectionStore(folder, SecretStore.ForThisSystem(), ConnectionStore.Using(new MicrosoftSignIn(folder)));
         await using var tools = new BusTools(store.ReadableByAi, store.Open, TimeProvider.System);
         var options = Options(tools);
         await using var transport = new StdioServerTransport(options);

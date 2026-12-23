@@ -9,6 +9,8 @@ namespace Peekbus.UnitTests;
 
 public class NamespaceFinderTests
 {
+    private static readonly AzureAccount Shop = new("s", "t", "shop");
+
     private sealed class Account : TokenCredential
     {
         public List<string> Scopes { get; } = [];
@@ -22,9 +24,16 @@ public class NamespaceFinderTests
 
     private sealed class Accounts(params (AzureAccount Account, TokenCredential Pass)[] known) : IAzureAccounts
     {
-        public TokenCredential Usual { get; init; } = new Account();
-        public Task<IReadOnlyList<AzureAccount>> List(CancellationToken cancel) => Task.FromResult<IReadOnlyList<AzureAccount>>([.. known.Select(k => k.Account)]);
-        public TokenCredential For(AzureAccount account) => account == AzureAccount.Default ? Usual : known.Single(k => k.Account == account).Pass;
+        public IReadOnlyList<AzureAccount> All => [.. known.Select(k => k.Account)];
+        public Task<IReadOnlyList<AzureAccount>> InBrowser(CancellationToken cancel) => throw new NotSupportedException();
+        public Task<IReadOnlyList<AzureAccount>> InCommandLine(CancellationToken cancel) => throw new NotSupportedException();
+        public Task<AzureAccount> SignIn(AzureAccount? again, CancellationToken cancel) => throw new NotSupportedException();
+        public Task SignOut(AzureAccount account) => throw new NotSupportedException();
+        public TokenCredential For(AzureAccount account, bool mayAsk)
+        {
+            Assert.False(mayAsk);
+            return known.Single(k => k.Account == account).Pass;
+        }
     }
 
     private sealed class Expired : TokenCredential
@@ -40,7 +49,7 @@ public class NamespaceFinderTests
         {
             Assert.Equal("management.azure.com", request.RequestUri!.Host);
             Assert.Equal("Bearer pass", request.Headers.Authorization!.ToString());
-            Requests.Add(await request.Content!.ReadAsStringAsync(cancel));
+            Requests.Add(request.Content is null ? request.RequestUri.PathAndQuery : await request.Content.ReadAsStringAsync(cancel));
             var (status, body) = answers[Requests.Count - 1];
             return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
@@ -53,8 +62,8 @@ public class NamespaceFinderTests
             (HttpStatusCode.OK, """{"count":1,"data":[{"id":"/x","name":"shop-dev","location":"westeurope","tier":"Standard","endpoint":"https://shop-dev.servicebus.windows.net:443/","subscription":"Shop"}],"$skipToken":"more"}"""),
             (HttpStatusCode.OK, """{"count":1,"data":[{"id":"/y","name":"shop-cn","location":"chinaeast","tier":"Premium","endpoint":"https://shop-cn.servicebus.chinacloudapi.cn:443/","subscription":null}]}"""));
         var account = new Account();
-        var found = (await new NamespaceFinder(new Accounts { Usual = account }, () => azure).Find(default)).Namespaces;
-        Assert.Equal([new("shop-dev", "shop-dev.servicebus.windows.net", "Shop", "westeurope", "Standard"), new("shop-cn", "shop-cn.servicebus.chinacloudapi.cn", "", "chinaeast", "Premium")], found);
+        var found = (await new NamespaceFinder(new Accounts((Shop, account)), () => azure).Find([Shop], default)).Namespaces;
+        Assert.Equal([new("shop-cn", "shop-cn.servicebus.chinacloudapi.cn", "", "chinaeast", "Premium") { Account = Shop }, new("shop-dev", "shop-dev.servicebus.windows.net", "Shop", "westeurope", "Standard") { Account = Shop }], found);
         Assert.DoesNotContain("skipToken", azure.Requests[0]);
         Assert.Contains("\"$skipToken\":\"more\"", azure.Requests[1]);
         Assert.Contains("\"resultFormat\":\"objectArray\"", azure.Requests[0]);
@@ -63,7 +72,7 @@ public class NamespaceFinderTests
 
     [Fact]
     public async Task A_refusal_is_reported() =>
-        Assert.Equal(403, (await Assert.ThrowsAsync<RequestFailedException>(() => new NamespaceFinder(new Accounts(), () => new Azure((HttpStatusCode.Forbidden, "{}"))).Find(default))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<RequestFailedException>(() => new NamespaceFinder(new Accounts((Shop, new Account())), () => new Azure((HttpStatusCode.Forbidden, "{}"))).Find([Shop], default))).Status);
 
     [Fact]
     public async Task Every_signed_in_account_is_read_and_an_expired_one_is_named()
@@ -71,10 +80,20 @@ public class NamespaceFinderTests
         var (work, old, home) = (new AzureAccount("s1", "t1", "work"), new AzureAccount("s2", "t2", "old"), new AzureAccount("s3", "t3", "home"));
         var accounts = new Accounts((work, new Account()), (old, new Expired()), (home, new Account()));
         const string row = """{"data":[{"id":"/x","name":"shop-dev","endpoint":"https://shop-dev.servicebus.windows.net:443/"}]}""";
-        var found = await new NamespaceFinder(accounts, () => new Azure((HttpStatusCode.OK, row))).Find(default);
+        var found = await new NamespaceFinder(accounts, () => new Azure((HttpStatusCode.OK, row))).Find(accounts.All, default);
         Assert.Equal(work, Assert.Single(found.Namespaces).Account);
         Assert.Equal([old], found.Unread);
-        await Assert.ThrowsAsync<AuthenticationFailedException>(() => new NamespaceFinder(new Accounts((old, new Expired())), () => new Azure()).Find(default));
+    }
+
+    [Fact]
+    public async Task A_browser_account_is_read_in_every_tenant()
+    {
+        var sam = new AzureAccount("", "", "sam") { Home = "sam" };
+        var (shop, warehouse) = (sam with { Tenant = "t1", TenantName = "Shop" }, sam with { Tenant = "t2", TenantName = "Warehouse" });
+        var answers = new Queue<string>(["""{"value":[{"tenantId":"t1","displayName":"Shop"},{"tenantId":"t2","displayName":"Warehouse"}],"nextLink":"https://elsewhere.example/tenants"}""", """{"data":[{"id":"/x","name":"shop-dev"}]}"""]);
+        var found = await new NamespaceFinder(new Accounts((sam, new Account()), (shop, new Account()), (warehouse, new Expired())), () => new Azure((HttpStatusCode.OK, answers.Dequeue()))).Find([sam], default);
+        Assert.Equal(shop, Assert.Single(found.Namespaces).Account);
+        Assert.Equal([warehouse], found.Unread);
     }
 
     [Fact]

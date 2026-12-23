@@ -5,18 +5,29 @@ using Peekbus.Features.Shell;
 
 namespace Peekbus.Features.Connections;
 
-public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFinder finder, Action<Connection> connected, Action cancelled, bool canCancel) : ObservableObject
+public sealed record SignedIn(AzureAccount Account)
 {
+    public string Text => Account.UsesBrowser ? Account.User : $"{Account.User}, through Azure CLI";
+    public bool MaySignOut => Account.UsesBrowser;
+    public string SignOutName => $"Sign out {Account.User}";
+}
+
+public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFinder finder, IAzureAccounts accounts, Action<Connection> connected, Action cancelled, bool canCancel) : ObservableObject
+{
+    private const string EverySubscription = "All subscriptions";
     private IReadOnlyList<FoundNamespace> _all = [];
+    private IReadOnlyList<AzureAccount> _commandLine = [];
+    private bool _usesCommandLine;
+    private bool _isPrepared;
     private CancellationTokenSource _checking = new();
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine))]
     private bool _usesConnectionString = true;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine))]
     private bool _typesName;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(ConnectLabel))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine))]
     private bool _hasList;
 
     [ObservableProperty]
@@ -34,6 +45,26 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty]
     private FoundNamespace? _chosen;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSubscriptions))]
+    private IReadOnlyList<string> _subscriptions = [];
+
+    [ObservableProperty]
+    private string? _subscription = EverySubscription;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowsPeople))]
+    private IReadOnlyList<SignedIn> _people = [];
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(OffersCommandLine))]
+    private string _commandLineText = "";
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowsMissing))]
+    private string _missingText = "";
+
+    [ObservableProperty]
+    private string _renewLabel = "";
+
+    private AzureAccount? _missing;
+
     [ObservableProperty]
     private bool _foundNothing;
 
@@ -43,7 +74,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty]
     private string _activity = "";
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(UseCommandLineCommand), nameof(AddAccountCommand), nameof(RenewCommand), nameof(SignOutCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel))]
     private bool _isChecking;
 
     public bool MayCancel => canCancel && !IsChecking;
@@ -51,9 +82,13 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     public bool IsNaming => IsSignIn && TypesName;
     public bool IsChoosing => IsSignIn && !TypesName && HasList;
     public bool IsWelcoming => IsSignIn && !TypesName && !HasList;
-    public string CountText => _all.Count == 1 ? "1 namespace" : $"{_all.Count:N0} namespaces";
+    public bool HasSubscriptions => Subscriptions.Count > 2;
+    public bool ShowsPeople => IsSignIn && !IsWelcoming && People.Count > 0;
+    public bool ShowsMissing => IsChoosing && MissingText.Length > 0;
+    public bool OffersCommandLine => IsWelcoming && CommandLineText.Length > 0;
+    public string CountText => Namespaces.Count < _all.Count ? $"{Namespaces.Count:N0} of {_all.Count:N0} namespaces" : _all.Count == 1 ? "1 namespace" : $"{_all.Count:N0} namespaces";
     public string ConnectLabel => IsChecking ? IsWelcoming ? "Signing in" : "Connecting"
-        : IsWelcoming ? "Sign in"
+        : IsWelcoming ? "Sign in with your browser"
         : IsNaming ? "Sign in and connect"
         : "Connect";
 
@@ -61,6 +96,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     partial void OnHostChanged(string value) => Problem = "";
     partial void OnChosenChanged(FoundNamespace? value) => Problem = "";
     partial void OnFilterChanged(string value) => ShowMatches();
+    partial void OnSubscriptionChanged(string? value) => ShowMatches();
 
     private bool CanConnect => !IsChecking;
 
@@ -68,7 +104,75 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private void UseConnectionString() => Turn(() => UsesConnectionString = true);
 
     [RelayCommand]
-    private void UseSignIn() => Turn(() => (HasList, UsesConnectionString) = (HasList && UsesConnectionString, false));
+    private void UseSignIn()
+    {
+        if (IsSignIn) return;
+        Turn(() => UsesConnectionString = false);
+        _ = Prepare();
+    }
+
+    private async Task Prepare()
+    {
+        if (_isPrepared) return;
+        _isPrepared = true;
+        var inCommandLine = Quietly(accounts.InCommandLine);
+        People = [.. (await Quietly(accounts.InBrowser)).Select(a => new SignedIn(a))];
+        var reading = People.Count > 0 && IsWelcoming && !IsChecking ? Attempt(Discover) : Task.CompletedTask;
+        _commandLine = await inCommandLine;
+        var users = _commandLine.Select(a => a.User).Distinct().ToList();
+        CommandLineText = users.Count switch
+        {
+            0 => "",
+            1 => $"Azure CLI is signed in as {users[0]}.",
+            _ => $"Azure CLI is signed in with {users.Count} accounts.",
+        };
+        await reading;
+    }
+
+    private static async Task<IReadOnlyList<AzureAccount>> Quietly(Func<CancellationToken, Task<IReadOnlyList<AzureAccount>>> list)
+    {
+        try
+        {
+            return await list(CancellationToken.None);
+        }
+        catch (Exception unavailable) when (Friendly.Expected(unavailable))
+        {
+            return [];
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private Task UseCommandLine()
+    {
+        _usesCommandLine = true;
+        return Attempt(Discover);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private Task AddAccount() => Attempt(cancel => SignIn(null, cancel));
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private Task Renew() => _missing is { UsesBrowser: true } missing ? Attempt(cancel => SignIn(missing, cancel)) : Attempt(Discover);
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private Task SignOut(SignedIn person) => Attempt(async cancel =>
+    {
+        Activity = $"Signing out {person.Account.User}";
+        await accounts.SignOut(person.Account);
+        People = [.. People.Where(p => p != person)];
+        if (_missing?.Home == person.Account.Home) ShowMissing([]);
+        Show([.. _all.Where(n => n.Account.Home != person.Account.Home)]);
+        if (People.Count == 0) (HasList, TypesName) = (false, false);
+    });
+
+    private async Task SignIn(AzureAccount? again, CancellationToken cancel)
+    {
+        Activity = "Finish signing in in your browser";
+        var account = await accounts.SignIn(again, cancel);
+        cancel.ThrowIfCancellationRequested();
+        if (People.All(p => p.Account.Home != account.Home)) People = [.. People, new SignedIn(account)];
+        await Discover(cancel);
+    }
 
     [RelayCommand]
     private void TypeName() => Turn(() => TypesName = true);
@@ -84,7 +188,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     }
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
-    private Task Connect() => IsWelcoming ? Attempt(Discover) : Missing() is { Length: > 0 } missing ? Refuse(missing) : Attempt(Check);
+    private Task Connect() => IsWelcoming ? Attempt(cancel => SignIn(null, cancel)) : Missing() is { Length: > 0 } missing ? Refuse(missing) : Attempt(Check);
 
     private string Missing() =>
         UsesConnectionString ? ConnectionString.Trim().Length == 0 ? "Paste a connection string first." : ""
@@ -125,30 +229,54 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     private async Task Discover(CancellationToken cancel)
     {
-        Activity = "Waiting for Azure CLI or your browser, then reading your namespaces";
+        Activity = "Reading your namespaces";
+        IReadOnlyList<SignedIn> people = [.. People.Where(p => p.Account.UsesBrowser), .. _usesCommandLine ? _commandLine.DistinctBy(a => a.User).Select(a => new SignedIn(a)) : []];
+        IReadOnlyList<AzureAccount> all = [.. people.Select(p => p.Account).Where(a => a.UsesBrowser), .. _usesCommandLine ? _commandLine : []];
         Discovery discovery;
         try
         {
-            discovery = await Task.Run(() => finder.Find(cancel), cancel);
+            discovery = await Task.Run(() => finder.Find(all, cancel), cancel);
         }
         catch (RequestFailedException refused) when (refused.Status is 401 or 403)
         {
+            People = people;
             AskForName("Azure doesn’t let this account list namespaces. If you know the name, type it here.");
             return;
         }
         cancel.ThrowIfCancellationRequested();
-        var found = discovery.Namespaces;
-        var expired = discovery.Unread is [var first, ..] ? $"Azure needs a new sign-in for {first.User}, so its namespaces are missing. Run az login --tenant {first.Tenant}, then choose Microsoft sign-in above again." : "";
-        if (found.Count == 0)
+        People = people;
+        ShowMissing(discovery.Unread);
+        if (discovery.Namespaces.Count == 0 && discovery.Unread.Count == 0)
         {
-            AskForName(expired.Length > 0 ? expired : "Azure shows this account no Service Bus namespaces. If you know the name, type it here.");
+            AskForName("Azure shows this account no Service Bus namespaces. If you know the name, type it here.");
             return;
         }
+        Show(discovery.Namespaces);
+        (HasList, TypesName) = (true, false);
+    }
+
+    private void Show(IReadOnlyList<FoundNamespace> found)
+    {
         _all = found;
-        OnPropertyChanged(nameof(CountText));
+        var kept = Subscription;
+        Subscriptions = [EverySubscription, .. found.Select(n => n.Subscription).Where(n => n.Length > 0).Distinct().Order(StringComparer.CurrentCultureIgnoreCase)];
+        Subscription = null;
+        Subscription = kept is not null && Subscriptions.Contains(kept) ? kept : EverySubscription;
         ShowMatches();
-        HasList = true;
-        Problem = expired;
+    }
+
+    private void ShowMissing(IReadOnlyList<AzureAccount> unread)
+    {
+        _missing = unread.FirstOrDefault();
+        if (_missing is null)
+        {
+            MissingText = "";
+            return;
+        }
+        var name = _missing.TenantName.Length > 0 ? _missing.TenantName : _missing.User;
+        var more = unread.Count == 1 ? " needs a new sign-in, so its namespaces are missing." : $" and {unread.Count - 1} more need a new sign-in, so their namespaces are missing.";
+        MissingText = name + more + (_missing.UsesBrowser ? "" : $" Run az login --tenant {_missing.Tenant}, then read the list again.");
+        RenewLabel = _missing.UsesBrowser ? $"Sign in to {name}" : "Read again";
     }
 
     private void AskForName(string why)
@@ -161,10 +289,12 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     {
         var text = Filter.Trim();
         var chosen = Chosen;
-        Namespaces = text.Length == 0 ? _all : [.. _all.Where(n =>
+        var isEvery = Subscription is null or EverySubscription;
+        Namespaces = text.Length == 0 && isEvery ? _all : [.. _all.Where(n => isEvery || n.Subscription == Subscription).Where(n =>
             n.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || n.Subscription.Contains(text, StringComparison.OrdinalIgnoreCase))];
         Chosen = chosen is not null && Namespaces.Contains(chosen) ? chosen : Namespaces.FirstOrDefault();
         FoundNothing = Namespaces.Count == 0;
+        OnPropertyChanged(nameof(CountText));
     }
 
     public void Move(int step)
@@ -176,7 +306,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     private async Task Check(CancellationToken cancel)
     {
-        var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : IsNaming ? store.FromMicrosoftSignIn(Host.Trim()) : store.FromMicrosoftSignIn(Chosen!.Host, Chosen.Account);
+        var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim()) : IsNaming ? store.FromMicrosoftSignIn(Host.Trim(), People.FirstOrDefault()?.Account) : store.FromMicrosoftSignIn(Chosen!.Host, Chosen.Account);
         Activity = $"Connecting to {candidate.Connection.Host}";
         await using (var bus = store.Open(candidate)) await Task.Run(() => bus.Check(cancel), cancel);
         cancel.ThrowIfCancellationRequested();

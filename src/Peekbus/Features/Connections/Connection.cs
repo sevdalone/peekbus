@@ -16,7 +16,8 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
     public bool AiMayRead { get; init; }
     public string Subscription { get; init; } = "";
     public string Tenant { get; init; } = "";
-    public AzureAccount Account => new(Subscription, Tenant, "");
+    public string Home { get; init; } = "";
+    public AzureAccount Account => new(Subscription, Tenant, "") { Home = Home };
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
@@ -43,7 +44,7 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     public Candidate FromMicrosoftSignIn(string host, AzureAccount? account = null)
     {
         var full = host.Contains('.') ? host : $"{host}.servicebus.windows.net";
-        return new Candidate(new Connection(IdFor(full, ConnectionKind.MicrosoftSignIn), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full) { Subscription = account?.Subscription ?? "", Tenant = account?.Tenant ?? "" }, "");
+        return new Candidate(new Connection(IdFor(full, ConnectionKind.MicrosoftSignIn), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full) { Subscription = account?.Subscription ?? "", Tenant = account?.Tenant ?? "", Home = account?.Home ?? "" }, "");
     }
 
     private string IdFor(string host, ConnectionKind kind) =>

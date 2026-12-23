@@ -17,13 +17,15 @@ public sealed record Discovery(IReadOnlyList<FoundNamespace> Namespaces, IReadOn
 
 public interface INamespaceFinder
 {
-    Task<Discovery> Find(CancellationToken cancel);
+    Task<Discovery> Find(IReadOnlyList<AzureAccount> signedIn, CancellationToken cancel);
 }
 
 public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHandler> transport) : INamespaceFinder
 {
-    private const string Scope = "https://management.azure.com/.default";
+    internal const string Scope = "https://management.azure.com/.default";
     private const string Address = "https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01";
+    private const string ManagementHost = "management.azure.com";
+    private const string TenantsAddress = "https://management.azure.com/tenants?api-version=2022-12-01";
     private const string Query = """
         resources
         | where type =~ 'microsoft.servicebus/namespaces'
@@ -33,25 +35,65 @@ public sealed class NamespaceFinder(IAzureAccounts accounts, Func<HttpMessageHan
         | order by name asc
         """;
 
-    public async Task<Discovery> Find(CancellationToken cancel)
+    public async Task<Discovery> Find(IReadOnlyList<AzureAccount> signedIn, CancellationToken cancel)
     {
-        var known = await accounts.List(cancel);
-        if (known.Count == 0) return new Discovery(await Read(AzureAccount.Default, cancel), []);
-        var readings = known.Select(account => Read(account, cancel)).ToArray();
-        await Task.WhenAll(readings.Select(r => r.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default)));
-        cancel.ThrowIfCancellationRequested();
-        var read = readings.Where(r => r.IsCompletedSuccessfully).SelectMany(r => r.Result).DistinctBy(n => n.Host, StringComparer.OrdinalIgnoreCase);
-        if (!readings.Any(r => r.IsCompletedSuccessfully)) await readings[0];
+        var tenants = await Settle(signedIn, account => account.UsesBrowser ? Tenants(account, cancel) : Task.FromResult<List<AzureAccount>>([account]), cancel);
+        var places = tenants.SelectMany(t => t.Read ?? []).ToList();
+        var readings = await Settle(places, account => Read(account, cancel), cancel);
+        if (readings.All(r => r.Read is null) && (readings.Concat<IOutcome>(tenants).FirstOrDefault(r => r.Failure is not null)?.Failure) is { } failure && failure is not AuthenticationFailedException)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         return new Discovery(
-            [.. read.OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)],
-            [.. known.Where((_, i) => readings[i].Exception?.InnerException is AuthenticationFailedException)]);
+            [.. readings.SelectMany(r => r.Read ?? []).DistinctBy(n => n.Host, StringComparer.OrdinalIgnoreCase).OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)],
+            [.. tenants.Concat<IOutcome>(readings).Where(r => r.Failure is AuthenticationFailedException).Select(r => r.Account)]);
+    }
+
+    private interface IOutcome
+    {
+        AzureAccount Account { get; }
+        Exception? Failure { get; }
+    }
+
+    private sealed record Outcome<T>(AzureAccount Account, T? Read, Exception? Failure) : IOutcome;
+
+    private static async Task<Outcome<T>[]> Settle<T>(IReadOnlyList<AzureAccount> accounts, Func<AzureAccount, Task<T>> read, CancellationToken cancel) where T : class =>
+        await Task.WhenAll(accounts.Select(async account =>
+        {
+            try
+            {
+                return new Outcome<T>(account, await read(account), null);
+            }
+            catch (Exception failure) when (!cancel.IsCancellationRequested && failure is AuthenticationFailedException or RequestFailedException or HttpRequestException or OperationCanceledException)
+            {
+                return new Outcome<T>(account, null, failure);
+            }
+        }));
+
+    private async Task<List<AzureAccount>> Tenants(AzureAccount account, CancellationToken cancel)
+    {
+        using var client = await Client(account, cancel);
+        var found = new List<AzureAccount>();
+        for (string? next = TenantsAddress; next is not null;)
+        {
+            using var response = await client.GetAsync(next, cancel);
+            if (!response.IsSuccessStatusCode) throw new RequestFailedException((int)response.StatusCode, "Azure didn’t return a list of tenants.");
+            var page = await response.Content.ReadFromJsonAsync(GraphJson.Default.TenantPage, cancel);
+            found.AddRange((page?.Value ?? []).Select(t => account with { Tenant = t.TenantId, TenantName = t.DisplayName ?? "" }));
+            next = page?.NextLink is { Length: > 0 } link && new Uri(link).Host == ManagementHost ? link : null;
+        }
+        return found;
+    }
+
+    private async Task<HttpClient> Client(AzureAccount account, CancellationToken cancel)
+    {
+        var token = await accounts.For(account, mayAsk: false).GetTokenAsync(new TokenRequestContext([Scope]), cancel);
+        var client = new HttpClient(transport()) { Timeout = TimeSpan.FromSeconds(30) };
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        return client;
     }
 
     private async Task<List<FoundNamespace>> Read(AzureAccount account, CancellationToken cancel)
     {
-        var token = await accounts.For(account).GetTokenAsync(new TokenRequestContext([Scope]), cancel);
-        using var client = new HttpClient(transport()) { Timeout = TimeSpan.FromSeconds(30) };
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        using var client = await Client(account, cancel);
         var found = new List<FoundNamespace>();
         string? next = null;
         do
@@ -82,9 +124,14 @@ internal sealed record GraphOptions([property: JsonPropertyName("$skipToken"), J
 
 internal sealed record GraphRow(string Name, string? Location, string? Tier, string? Endpoint, string? Subscription);
 
+internal sealed record TenantRow(string TenantId, string? DisplayName);
+
+internal sealed record TenantPage(List<TenantRow>? Value, string? NextLink);
+
 internal sealed record GraphPage(List<GraphRow>? Data, [property: JsonPropertyName("$skipToken")] string? SkipToken);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(GraphRequest))]
 [JsonSerializable(typeof(GraphPage))]
+[JsonSerializable(typeof(TenantPage))]
 internal sealed partial class GraphJson : JsonSerializerContext;

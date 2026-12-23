@@ -25,11 +25,25 @@ internal sealed class NoSecrets : ISecretStore
     public void Delete(string id) { }
 }
 
-internal sealed class FakeAzure : INamespaceFinder
+internal sealed class FakeAzure : INamespaceFinder, IAzureAccounts
 {
     public Func<CancellationToken, Task<IReadOnlyList<FoundNamespace>>> Answer { get; set; } = _ => Task.FromResult<IReadOnlyList<FoundNamespace>>([]);
     public IReadOnlyList<AzureAccount> Unread { get; set; } = [];
-    public async Task<Discovery> Find(CancellationToken cancel) => new(await Answer(cancel), Unread);
+    public static readonly AzureAccount Sam = new("", "", "sam@shop.example") { Home = "sam" };
+    public List<AzureAccount> Browser { get; } = [];
+    public List<AzureAccount> CommandLine { get; } = [];
+    public IReadOnlyList<AzureAccount> Asked { get; private set; } = [];
+    public Func<AzureAccount?, AzureAccount> Page { get; set; } = again => again ?? Sam;
+    public Task<IReadOnlyList<AzureAccount>> InBrowser(CancellationToken cancel) => Task.FromResult<IReadOnlyList<AzureAccount>>([.. Browser]);
+    public Task<IReadOnlyList<AzureAccount>> InCommandLine(CancellationToken cancel) => Task.FromResult<IReadOnlyList<AzureAccount>>([.. CommandLine]);
+    public Task<AzureAccount> SignIn(AzureAccount? again, CancellationToken cancel) => Task.FromResult(Page(again));
+    public Task SignOut(AzureAccount account) { Browser.RemoveAll(a => a.Home == account.Home); return Task.CompletedTask; }
+    public Azure.Core.TokenCredential For(AzureAccount account, bool mayAsk) => throw new NotSupportedException();
+    public async Task<Discovery> Find(IReadOnlyList<AzureAccount> signedIn, CancellationToken cancel)
+    {
+        Asked = signedIn;
+        return new([.. (await Answer(cancel)).Select(n => n with { Account = signedIn[0] })], Unread);
+    }
 }
 
 internal sealed class FakeAi : IAiModels, IChatModel
@@ -138,7 +152,7 @@ internal sealed class Stage : IDisposable
     {
         Application.Current!.RequestedThemeVariant = theme;
         var folder = new AppFolder(_home);
-        Shell = new ShellViewModel(new ConnectionStore(folder, new NoSecrets(), candidate => Connector(candidate)), folder, Azure, Ai, TimeProvider.System);
+        Shell = new ShellViewModel(new ConnectionStore(folder, new NoSecrets(), candidate => Connector(candidate)), folder, Azure, Azure, Ai, TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
     }

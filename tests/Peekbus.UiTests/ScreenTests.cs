@@ -255,6 +255,8 @@ public class ScreenTests
         await stage.Press(Key.Enter);
         await stage.Until(() => form.IsChoosing && stage.Find<TextBox>("NamespaceFilter").IsFocused);
         Assert.Equal("shop-dev", form.Chosen!.Name);
+        await stage.Settle();
+        Assert.Equal("All subscriptions", stage.Find<ComboBox>("SubscriptionBox").SelectedItem);
         stage.Shoot($"18-namespaces-{theme}");
         await stage.Type("ware");
         await stage.Press(Key.Down);
@@ -263,15 +265,56 @@ public class ScreenTests
         await stage.Type("zzz");
         Assert.True(form.FoundNothing);
         stage.Shoot($"19-namespaces-none-{theme}");
-        stage.Azure.Unread = [new AzureAccount("s", "shop.example", "sam@shop.example")];
-        (form.HasList, form.Filter) = (false, "");
-        await form.ConnectCommand.ExecuteAsync(null);
-        Assert.True(form.IsChoosing);
-        Assert.Contains("az login --tenant shop.example", form.Problem);
+        form.Filter = "";
+        form.Subscription = "Warehouse";
+        Assert.Equal((3, "3 of 7 namespaces"), (form.Namespaces.Count, form.CountText));
         await stage.Settle();
-        stage.Shoot($"66-namespaces-missing-{theme}");
+        stage.Shoot($"67-subscription-{theme}");
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task A_browser_sign_in_is_remembered_and_can_be_ended(string theme)
+    {
+        using var stage = await Stage.Welcome(Theme(theme));
+        stage.Azure.Answer = _ => Task.FromResult(Shops);
+        stage.Azure.Browser.Add(FakeAzure.Sam);
+        stage.Azure.Unread = [FakeAzure.Sam with { Tenant = "w", TenantName = "Warehouse Ltd" }];
+        var form = stage.Shell.Connect!;
         form.UseSignInCommand.Execute(null);
+        await stage.Until(() => form.IsChoosing && !form.IsChecking);
+        await stage.Settle();
+        Assert.Equal("Sign in to Warehouse Ltd", form.RenewLabel);
+        stage.Shoot($"66-namespaces-missing-{theme}");
+        stage.Azure.Unread = [];
+        await stage.Click(stage.Find<Button>("RenewButton"));
+        await stage.Until(() => !form.IsChecking && !form.ShowsMissing);
+        await form.SignOutCommand.ExecuteAsync(form.People.Single());
         Assert.True(form.IsWelcoming);
+        Assert.Empty(stage.Azure.Browser);
+        Assert.Empty(form.Namespaces);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task The_command_line_is_offered_but_the_browser_comes_first(string theme)
+    {
+        using var stage = await Stage.Welcome(Theme(theme));
+        stage.Azure.Answer = _ => Task.FromResult(Shops);
+        stage.Azure.CommandLine.Add(new AzureAccount("s", "shop.example", "ops@shop.example"));
+        var form = stage.Shell.Connect!;
+        form.UseSignInCommand.Execute(null);
+        await stage.Settle();
+        stage.Shoot($"68-sign-in-both-{theme}");
+        stage.Azure.Unread = [new AzureAccount("t", "old.example", "old@shop.example")];
+        await stage.Click(stage.Find<Button>("CommandLineButton"));
+        await stage.Until(() => form.IsChoosing && !form.IsChecking);
+        Assert.Equal("s", Assert.Single(stage.Azure.Asked).Subscription);
+        Assert.Contains("az login --tenant old.example", form.MissingText);
+        stage.Azure.Unread = [];
+        await stage.Click(stage.Find<Button>("AddAccountButton"));
+        await stage.Until(() => form.People.Count == 2 && !form.IsChecking);
+        Assert.Equal(["sam", ""], stage.Azure.Asked.Select(a => a.Home));
+        await stage.Settle();
+        stage.Shoot($"69-two-accounts-{theme}");
     }
 
     [AvaloniaFact]
