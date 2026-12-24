@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- Export messages to a JSON or CSV file: the ones you select, or all in the list. Active messages can now be selected for this too.
+- If Peekbus closes because of an error, it keeps an error file on your computer and tells you at the next start. The file has no message contents and is sent nowhere.
+
 ## 0.5.0 (2026-12-24)
 
 - Find connections in a project: choose the folder with your code, and Peekbus lists the Service Bus and RabbitMQ addresses in its settings files. It reads them on your computer and never shows a password.

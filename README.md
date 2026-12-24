@@ -11,6 +11,7 @@ A fast desktop app for Azure Service Bus and RabbitMQ, on Windows, macOS and Lin
 - **Find problems.** Dead letters are counted for every queue and subscription and grouped by error. Search one queue, or look for an order ID in all of them.
 - **Hear about new ones.** Peekbus tells you when dead letters pile up, also while you work in another app.
 - **Fix them.** Edit a dead letter and resend it, delete it, or purge the queue. You review every change before it runs.
+- **Export them.** Save the messages you pick to a JSON or CSV file.
 - **Send messages.** Write a new one or copy an old one. On Service Bus, send it now, at a set time, or repeatedly. On RabbitMQ, send it to a queue or an exchange and see which queues get it.
 - **See the flow.** One map shows how messages travel: topics, subscriptions and queues on Service Bus, exchanges and queues on RabbitMQ. Trace an ID to where it is waiting.
 - **Say what you want.** Press ⌘K or Ctrl K and type `resend billing where error is Timeout`.
@@ -55,7 +56,7 @@ The [manual](docs/MANUAL.md) covers the rest.
 
 - Every connection opens read-only. Changes need an unlock, which ends after 10 minutes. You can also turn changes off for a connection in Settings.
 - Connection strings, passwords, sign-ins and API keys stay in your system's keychain. On Windows, the Microsoft sign-in is in an encrypted file that only your account can read.
-- Message contents are never written to disk, and Peekbus collects no usage data.
+- Message contents are written to disk only when you export them, and Peekbus collects no usage data.
 - AI only reads. Nothing goes to a cloud model until you allow it for that namespace. For RabbitMQ, AI sees the names and counts of queues, never messages.
 
 ## Speed

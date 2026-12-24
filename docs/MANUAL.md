@@ -115,6 +115,7 @@ Press ⌘K (Ctrl K on Windows and Linux) and say what you want:
 | `find ORD-1 in billing` | Searches one place |
 | `find ORD-1 everywhere` | Searches every queue and subscription, dead letters first |
 | `send to refunds` | Starts a new message |
+| `export` | Saves the selected messages, or all in the list, to a file |
 | `flow map` | Shows how topics, subscriptions and queues connect |
 | `why is billing failing?` | Asks AI, see below |
 | `switch to shop-dev` | Opens another saved namespace |
@@ -207,6 +208,17 @@ Service Bus holds scheduled messages and delivers them on time, so Peekbus can b
 
 Scheduled messages waiting in a queue show in its **Active** tab, marked **Scheduled**. Those waiting in a topic don't show until they are delivered.
 
+## Export messages
+
+Choose **Export**, press ⌘E (Ctrl E), or type `export` in the command bar. It takes the messages you selected or, with nothing selected, all messages in the list. You can select active messages too, but only to export them.
+
+- **JSON** has everything Peekbus read. A JSON body stays as it was, other text is a string, and a binary body is base64 with `bodyEncoding` set.
+- **CSV** has one row per message. A text that a spreadsheet would run as a formula gets a `'` in front. Use JSON when every character matters.
+
+The panel says when something is missing: messages that aren't loaded yet, edits you haven't sent, or bodies too long for Peekbus to read whole. Exporting reads nothing again from the server.
+
+The file isn't encrypted. On a Mac and Linux, only your user account can open it at first. Delete it when you no longer need it.
+
 ## Purge
 
 Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the number of messages to confirm, and Enter runs it. It can't be undone. Live messages can only be purged together; to delete single messages, use the dead letters. If another app is working on some of the messages, Peekbus says that messages are left.
@@ -222,6 +234,7 @@ Purge deletes everything in the tab, including messages hidden by a filter and m
 | Shift ↑ ↓, Shift click | Select a range |
 | ⌘A / Ctrl A | Select all shown |
 | E, R, Delete | Edit, resend, delete |
+| ⌘E / Ctrl E | Export messages |
 | ⌘N / Ctrl N | New message |
 | ⌘, / Ctrl , | Settings |
 | ⌘Enter / Ctrl Enter | Send the message you are writing |
@@ -250,5 +263,7 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 - Which model you chose, and which namespaces may use a cloud model: a settings file in the same folder.
 - The theme and how long an unlock lasts: `settings.json` in the same folder. Whether a connection allows changes is kept with the connection.
 - The names of the tenants your browser accounts can read, never their tokens: a file in the same folder. **Sign out** removes them.
-- Message bodies, edits, questions and answers: never written to disk.
+- After a crash: `last-crash.txt` in the same folder, with the version, the system, the kind of error and where in Peekbus it happened. It has no error messages, because those can hold names or message contents. Peekbus mentions it once at the next start and sends it nowhere. A crash inside the operating system's own code may leave no file.
+- Message bodies: written to disk only when you export them.
+- Edits, questions and answers: never written to disk.
 - No telemetry.
