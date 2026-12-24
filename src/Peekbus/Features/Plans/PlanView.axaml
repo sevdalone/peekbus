@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Plans" x:Class="Peekbus.Features.Plans.PlanView" x:DataType="vm:PlanViewModel">
   <Grid RowDefinitions="Auto,*,Auto">
     <Grid ColumnDefinitions="*,Auto" Margin="16,14,12,8">
-      <StackPanel><TextBlock Text="{Binding Title}" Classes="h2" /><TextBlock Text="{Binding Place}" Classes="muted strong" Margin="0,3,0,0" /></StackPanel><Button Grid.Column="1" Classes="small quiet" Command="{Binding CloseCommand}" IsEnabled="{Binding !IsRunning}" ToolTip.Tip="Close" AutomationProperties.Name="Close"><s:Icon Kind="x" /></Button>
+      <StackPanel><TextBlock Text="{Binding Title}" Classes="h2" /><TextBlock Text="{Binding Place}" Classes="muted strong" Margin="0,3,0,0" IsVisible="{Binding !IsPurge}" /><TextBlock Text="{Binding Place}" Classes="strong wrap" FontSize="14" Margin="0,3,0,0" IsVisible="{Binding IsPurge}" /></StackPanel><Button Grid.Column="1" Classes="small quiet" Command="{Binding CloseCommand}" IsEnabled="{Binding !IsRunning}" ToolTip.Tip="Close" AutomationProperties.Name="Close"><s:Icon Kind="x" /></Button>
     </Grid>
     <ScrollViewer Grid.Row="1">
       <StackPanel Margin="16,6,16,16" Spacing="16">
@@ -24,7 +24,7 @@
               <Border Background="{DynamicResource DangerSoft}" Padding="8,3" IsVisible="{Binding IsRemoved}"><TextBlock Text="{Binding Text, StringFormat='− {0}'}" Classes="mono" TextTrimming="CharacterEllipsis" /></Border>
               <Border Background="{DynamicResource GoodSoft}" Padding="8,3" IsVisible="{Binding IsAdded}"><TextBlock Text="{Binding Text, StringFormat='+ {0}'}" Classes="mono" TextTrimming="CharacterEllipsis" /></Border></Panel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel>
           <CheckBox IsChecked="{Binding KeepIds}" IsVisible="{Binding Plan.CanKeepIds}" Content="Keep the original message IDs" ToolTip.Tip="Off by default: each copy gets a new ID" />
-          <StackPanel Spacing="6" IsVisible="{Binding Plan.NeedsTypedName}"><TextBlock Text="{Binding NamePrompt}" Classes="strong" /><TextBox x:Name="NameBox" Text="{Binding TypedName}" AutomationProperties.Name="{Binding NamePrompt}" /></StackPanel>
+          <StackPanel Spacing="6" IsVisible="{Binding Plan.NeedsTypedCount}"><TextBlock Text="{Binding CountPrompt}" Classes="strong" /><TextBox x:Name="CountBox" Width="140" HorizontalAlignment="Left" Text="{Binding TypedCount}" AutomationProperties.Name="{Binding CountPrompt}"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding RunCommand}" /></TextBox.KeyBindings></TextBox></StackPanel>
         </StackPanel>
         <StackPanel Spacing="8" IsVisible="{Binding IsRunning}"><ProgressBar Value="{Binding Progress}" /><TextBlock Text="{Binding ProgressText}" Classes="mono muted" /></StackPanel>
         <Border Classes="note" Classes.good="{Binding IsClean}" IsVisible="{Binding IsDone}"><TextBlock Text="{Binding ResultText}" Classes="wrap" /></Border>

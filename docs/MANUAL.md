@@ -189,7 +189,7 @@ Scheduled messages waiting in a queue show in its **Active** tab, marked **Sched
 
 ## Purge
 
-Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the namespace and name to confirm. It can't be undone. If another app is working on some of the messages, Peekbus says that messages are left.
+Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the number of messages to confirm, and Enter runs it. It can't be undone. Live messages can only be purged together; to delete single messages, use the dead letters. If another app is working on some of the messages, Peekbus says that messages are left.
 
 ## Keys
 

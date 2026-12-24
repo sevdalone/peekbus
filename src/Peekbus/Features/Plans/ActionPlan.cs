@@ -10,7 +10,7 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
 {
     private const int MostPlaces = 4;
 
-    public bool NeedsTypedName => Action == PlanAction.Purge;
+    public bool NeedsTypedCount => Action == PlanAction.Purge;
     public bool CanKeepIds => Action == PlanAction.Resend && !Entity.DetectsDuplicates && !Entity.IsRabbit;
     public string Destination { get; init; } = Entity.SendTarget;
     public string Verb => Action switch { PlanAction.Resend => "Resend", PlanAction.Delete => "Delete", _ => "Purge" };

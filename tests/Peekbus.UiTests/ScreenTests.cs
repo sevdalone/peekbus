@@ -109,23 +109,36 @@ public class ScreenTests
     }
 
     [AvaloniaFact]
-    public async Task Purge_needs_the_name_typed()
+    public async Task Purge_needs_the_count_typed()
     {
         using var stage = await Stage.Sample();
         stage.Shell.PlanPurgeCommand.Execute(null);
         await stage.Settle();
+        await stage.Until(() => stage.Find<TextBox>("CountBox").IsFocused);
+        await stage.Press(Key.Enter);
+        Assert.True(stage.Shell.IsUnlocked);
+        await stage.Type("21");
         Assert.False(stage.Shell.Plan!.RunCommand.CanExecute(null));
-        await stage.Until(() => stage.Find<TextBox>("NameBox").IsFocused);
-        await stage.Type("Sample shop/billin");
-        Assert.False(stage.Shell.Plan.RunCommand.CanExecute(null));
         stage.Shoot("10-purge");
-        await stage.Type("g");
+        await stage.Type("4");
         Assert.True(stage.Shell.Plan.RunCommand.CanExecute(null));
-        await stage.Shell.Plan.RunCommand.ExecuteAsync(null);
+        stage.Shoot("10-purge-typed");
         await Task.Delay(450, TestContext.Current.CancellationToken);
-        await stage.Shell.Plan.RunCommand.ExecuteAsync(null);
+        await stage.Press(Key.Enter);
         await stage.Until(() => stage.Shell.Messages.IsEmpty);
         stage.Shoot("11-empty");
+    }
+
+    [AvaloniaTheory, InlineData("light", 1440), InlineData("dark", 1440), InlineData("narrow", 980)]
+    public async Task Live_messages_say_why_there_is_no_delete(string name, int width)
+    {
+        using var stage = await Stage.Sample(name == "dark" ? ThemeVariant.Dark : ThemeVariant.Light, width, width < 1000 ? 560 : 900);
+        Assert.False(stage.Find<TextBlock>("LiveNote").IsEffectivelyVisible);
+        stage.Shell.ShowActiveCommand.Execute(null);
+        await stage.Settle();
+        await stage.Until(() => stage.Shell.Inspector.HasMessage);
+        Assert.True(stage.Find<TextBlock>("LiveNote").IsEffectivelyVisible);
+        stage.Shoot($"live-note-{name}");
     }
 
     [AvaloniaFact]

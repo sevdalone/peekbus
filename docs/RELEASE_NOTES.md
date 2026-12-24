@@ -4,6 +4,8 @@
 
 - A settings page: theme, how long an unlock lasts, AI, and what each connection allows. Open it with the button next to Flow map, ⌘, or Ctrl , or by typing `settings` in the command bar.
 - Turn changes off for a connection, and Peekbus can't be unlocked there.
+- Confirm a purge with the number of messages instead of the full name. You can unlock first and type after.
+- A live message now says why it can't be deleted on its own.
 - RabbitMQ: send a message to a queue or an exchange, with a routing key and headers. The review shows which queues get it, and Peekbus says so when none does.
 - RabbitMQ: resend dead letters to the queue they came from, with edits, delete the messages you pick, and purge a queue.
 - RabbitMQ: quorum queues from version 4.3 on show their first 1,000 messages without using up deliveries.

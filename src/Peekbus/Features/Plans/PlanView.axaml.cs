@@ -13,7 +13,7 @@ public sealed partial class PlanView : UserControl
             if (DataContext is not PlanViewModel plan) return;
             if (plan.TakesFocus) Dispatcher.UIThread.Post(() =>
             {
-                if (plan.Plan.NeedsTypedName) NameBox.Focus();
+                if (plan.Plan.NeedsTypedCount) CountBox.Focus();
                 else if (plan.Plan.Action == PlanAction.Delete) CancelButton.Focus();
                 else RunButton.Focus();
             }, DispatcherPriority.Loaded);

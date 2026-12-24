@@ -2,6 +2,7 @@ using Peekbus.Features.Ai;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Commands;
 using Peekbus.Features.Connections;
+using Peekbus.Features.Plans;
 using Peekbus.Features.Settings;
 using Peekbus.Platform;
 
@@ -82,6 +83,27 @@ public sealed class SettingsTests : IDisposable
         gate.Last(TimeSpan.FromMinutes(15));
         Assert.InRange(gate.Remaining, TimeSpan.FromMinutes(4.9), TimeSpan.FromMinutes(5));
         Assert.Equal("Unlock for 15 minutes", gate.UnlockLabel);
+    }
+
+    [Theory]
+    [InlineData("6000", true)]
+    [InlineData("6,000", true)]
+    [InlineData("6.000", true)]
+    [InlineData(" 6 000 ", true)]
+    [InlineData("", false)]
+    [InlineData("600", false)]
+    [InlineData("60000", false)]
+    [InlineData("-6000", false)]
+    [InlineData("6000x", false)]
+    public void APurgeRunsOnlyWithItsCountTyped(string typed, bool runs)
+    {
+        var gate = new WriteLock(TimeProvider.System);
+        var queue = new BusEntity(EntityKind.Queue, "refunds") { Active = 6000 };
+        var plan = new PlanViewModel("shop", ActionPlan.Purge(queue, Shelf.Active), [], [], new SampleBus(TimeProvider.System), gate) { TypedCount = typed };
+        Assert.True(plan.RunCommand.CanExecute(null));
+        gate.Open();
+        plan.LockChanged();
+        Assert.Equal(runs, plan.RunCommand.CanExecute(null));
     }
 
     [Fact]

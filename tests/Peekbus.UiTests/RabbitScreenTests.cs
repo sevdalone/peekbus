@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Styling;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Commands;
@@ -216,17 +217,23 @@ public class RabbitScreenTests
     }
 
     [AvaloniaTheory, InlineData("light", 1440), InlineData("dark", 1440), InlineData("light", 980)]
-    public async Task Purging_needs_the_typed_name_and_no_read(string theme, int width)
+    public async Task Purging_needs_the_typed_count_and_no_read(string theme, int width)
     {
         var server = new FakeRabbit().WithFailures();
         using var stage = await Connected(server, theme, width, width < 1000 ? 560 : 900);
         Assert.True(stage.Shell.Messages.AsksFirst && stage.Shell.Messages.CanPurge);
         stage.Shell.PlanPurgeCommand.Execute(null);
         await stage.Settle();
-        Assert.False(stage.Shell.Plan!.RunCommand.CanExecute(null));
+        Assert.True(stage.Shell.Plan!.RunCommand.CanExecute(null));
+        await stage.Press(Key.Enter);
+        Assert.True(stage.Shell.IsUnlocked);
+        Assert.False(stage.Shell.Plan.RunCommand.CanExecute(null));
         stage.Shoot($"r17-purge-{theme}-{width}");
-        stage.Shell.Plan.TypedName = stage.Shell.Plan.ConfirmName;
-        await Confirm(stage);
+        await stage.Type("9");
+        stage.Shoot($"r18-purge-typed-{theme}-{width}");
+        await Task.Delay(450);
+        await stage.Press(Key.Enter);
+        await stage.Until(() => stage.Shell.Plan.IsDone);
         Assert.Equal("9 messages purged", stage.Shell.Plan.ResultTitle);
         Assert.Empty(server.Reads);
     }

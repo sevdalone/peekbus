@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Peekbus.Features.Bus;
@@ -28,7 +29,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     private bool _keepIds;
 
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCommand))]
-    private string _typedName = "";
+    private string _typedCount = "";
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsReviewing)), NotifyCanExecuteChangedFor(nameof(RunCommand))]
     private bool _isRunning;
@@ -53,8 +54,9 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public bool TakesFocus { get; init; } = true;
     public string Title => IsDone ? ResultTitle : plan.Title;
     public string Place => $"in {place}";
-    public string ConfirmName => $"{place}/{plan.Entity.Name}";
-    public string NamePrompt => $"Type {ConfirmName} to confirm";
+    public bool IsPurge => plan.Action == PlanAction.Purge;
+    public string CountPrompt => $"Type {plan.Count:N0} to confirm";
+    private bool IsCountTyped => new string([.. TypedCount.Where(c => !char.IsWhiteSpace(c) && c is not (',' or '.' or '’' or '\''))]) == plan.Count.ToString(CultureInfo.InvariantCulture);
     public bool IsReviewing => !IsRunning && !IsDone;
     public bool IsDone => ResultTitle.Length > 0;
     public bool IsLocked => !writeLock.IsOpen;
@@ -72,7 +74,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
 
     public event Action<bool>? Closed;
 
-    private bool CanRun => plan.Count > 0 && !IsRunning && !IsDone && (writeLock.IsBarred || !plan.NeedsTypedName || TypedName.Trim() == ConfirmName);
+    private bool CanRun => plan.Count > 0 && !IsRunning && !IsDone && (IsLocked || !plan.NeedsTypedCount || IsCountTyped);
 
     private static IReadOnlyList<EditedLine> Compare(Edit edit)
     {
