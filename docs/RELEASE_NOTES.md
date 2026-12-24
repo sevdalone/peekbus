@@ -1,6 +1,6 @@
 # Release notes
 
-## 0.2.0 (not released yet)
+## 0.2.0 (2026-12-24)
 
 - Connect to RabbitMQ and browse its queues, exchanges and bindings with live counts, in the list and on the flow map.
 - Read and search RabbitMQ messages, with the reason and origin of dead letters. Peekbus asks first, because RabbitMQ marks what it reads as redelivered.
