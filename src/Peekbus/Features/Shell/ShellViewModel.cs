@@ -163,7 +163,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool HasProgress => Loading is { Topics: > 0 };
     public bool HasNoProgress => Loading is { Topics: 0 };
 
-    public string ConnectionName => Connection?.Name ?? "No namespace";
+    public string ConnectionName => Connection?.Name ?? "No connection";
     public IReadOnlyList<Connection> OtherConnections => [.. Connections.Where(c => c.Id != Connection?.Id)];
     public bool IsConnected => Connection is not null;
     public bool CanRemove => Connection is { Kind: not ConnectionKind.Sample };

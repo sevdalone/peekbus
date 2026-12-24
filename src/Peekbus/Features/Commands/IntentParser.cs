@@ -73,13 +73,13 @@ public static class IntentParser
 
     private static IEnumerable<Suggestion> AllActions(CommandContext context) =>
     [
-        .. context.IsUnlocked ? [new("Make read-only", "Block changes to this namespace", "lock", new Intent.MakeReadOnly())]
+        .. context.IsUnlocked ? [new("Make read-only", "Block changes to this connection", "lock", new Intent.MakeReadOnly())]
             : context.UnlockLabel.Length > 0 ? new Suggestion[] { new(context.UnlockLabel, "Allow send, resend, delete and purge", "lock-open", new Intent.Unlock()) } : [],
         .. context.CanExport ? new Suggestion[] { new("Export messages", "Save these messages to a JSON or CSV file", "download", new Intent.Export()) } : [],
         new("Ask AI", "Ask about queues, errors and messages in plain words", "message-question", new Intent.Ask("")),
         new("Flow map", "See how topics, subscriptions and queues connect", "route", new Intent.FlowMap()),
         new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
-        new("Add a namespace", "Azure Service Bus or RabbitMQ", "plus", new Intent.Connect()),
+        new("Add a connection", "Azure Service Bus or RabbitMQ", "plus", new Intent.Connect()),
         new("AI apps", "Let Claude Code and other AI apps read this namespace", "plug", new Intent.AiApps()),
         new("Settings", "Theme, unlock time, AI and what each connection allows", "settings", new Intent.Settings()),
     ];

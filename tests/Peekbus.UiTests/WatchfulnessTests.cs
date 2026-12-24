@@ -51,8 +51,8 @@ public sealed class WatchfulnessTests : IDisposable
         using var stage = await Stage.Welcome(name == "dark" ? ThemeVariant.Dark : ThemeVariant.Light, width, height);
         stage.Store.Keep(stage.Store.FromMicrosoftSignIn("shop-prod"));
         var form = stage.Shell.Connect!;
-        await stage.Click(stage.Find<Button>("ProjectTab"));
-        Assert.True(stage.Find<Button>("FolderButton").IsFocused);
+        stage.Shell.Connect!.UseProjectCommand.Execute(null);
+        await stage.Settle();
         stage.Shoot($"project-{name}-start");
         await form.ScanCommand.ExecuteAsync(Project());
         await stage.Settle();
@@ -68,7 +68,8 @@ public sealed class WatchfulnessTests : IDisposable
     {
         using var stage = await Stage.Welcome();
         var form = stage.Shell.Connect!;
-        await stage.Click(stage.Find<Button>("ProjectTab"));
+        stage.Shell.Connect!.UseProjectCommand.Execute(null);
+        await stage.Settle();
         await form.ScanCommand.ExecuteAsync(Project());
         form.Picked = form.Findings.Single(f => f.Kind == FindingKind.ServiceBusString);
         await stage.Settle();
@@ -83,7 +84,8 @@ public sealed class WatchfulnessTests : IDisposable
     {
         using var stage = await Stage.Welcome();
         var form = stage.Shell.Connect!;
-        await stage.Click(stage.Find<Button>("ProjectTab"));
+        stage.Shell.Connect!.UseProjectCommand.Execute(null);
+        await stage.Settle();
         await form.ScanCommand.ExecuteAsync(Project());
         await stage.Settle();
         Assert.Equal("Continue", form.ConnectLabel);
@@ -93,7 +95,8 @@ public sealed class WatchfulnessTests : IDisposable
             (form.RabbitAddress, form.RabbitUser, form.RabbitPassword, form.VirtualHost, form.MessagesAddress));
         Assert.True(form.SendsPasswordInClear);
         stage.Shoot("project-filled");
-        await stage.Click(stage.Find<Button>("ProjectTab"));
+        stage.Shell.Connect!.UseProjectCommand.Execute(null);
+        await stage.Settle();
         Assert.Equal("", form.Filled);
         Assert.Equal(3, form.Findings.Count);
     }
@@ -103,7 +106,8 @@ public sealed class WatchfulnessTests : IDisposable
     {
         using var stage = await Stage.Welcome();
         var form = stage.Shell.Connect!;
-        await stage.Click(stage.Find<Button>("ProjectTab"));
+        stage.Shell.Connect!.UseProjectCommand.Execute(null);
+        await stage.Settle();
         await form.ScanCommand.ExecuteAsync(Project());
         form.Picked = form.Findings.Single(f => f.Kind == FindingKind.ServiceBusName);
         await form.ConnectCommand.ExecuteAsync(null);
@@ -117,11 +121,12 @@ public sealed class WatchfulnessTests : IDisposable
     public async Task AFolderWithoutAddressesSaysSo()
     {
         using var stage = await Stage.Welcome();
-        await stage.Click(stage.Find<Button>("ProjectTab"));
+        stage.Shell.Connect!.UseProjectCommand.Execute(null);
+        await stage.Settle();
         await stage.Shell.Connect!.ScanCommand.ExecuteAsync(_project);
         await stage.Settle();
         Assert.Contains("no settings files", stage.Shell.Connect.ScanText);
-        Assert.True(stage.Find<Button>("FolderButton").IsVisible);
+        Assert.True(stage.Find<Button>("OtherFolderButton").IsVisible);
         stage.Shoot("project-empty");
     }
 

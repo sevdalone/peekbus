@@ -33,11 +33,11 @@ The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt
 
 ## Connect
 
-Choose **Open sample shop** to try everything on made-up data, without Azure. Or choose **Project folder** and pick your code: Peekbus lists the addresses in its settings files.
+Choose **Open sample shop** to try everything on made-up data, without Azure. Or choose **Choose a folder** and pick your code: Peekbus lists the addresses in its settings files.
 
 ### Azure Service Bus
 
-Paste a connection string, or use Microsoft sign-in through your browser or the Azure CLI and pick a namespace from the list. You need Manage rights, or the **Azure Service Bus Data Owner** role.
+Paste a connection string, or sign in with a Microsoft account through your browser or the Azure CLI and pick a namespace from the list. You need Manage rights, or the **Azure Service Bus Data Owner** role.
 
 ### RabbitMQ
 

@@ -502,7 +502,7 @@ public class ScreenTests
         using var stage = await Stage.Welcome();
         foreach (var name in new[] { "shop-dev", "shop-prod" })
         {
-            if (!stage.Shell.IsConnecting) await ClickInMenu(stage, "Add a namespace");
+            if (!stage.Shell.IsConnecting) await ClickInMenu(stage, "Add a connection");
             var form = stage.Shell.Connect!;
             form.UseSignInCommand.Execute(null);
             form.TypeNameCommand.Execute(null);
@@ -512,7 +512,7 @@ public class ScreenTests
         }
         await ClickInMenu(stage, "shop-dev");
         await stage.Until(() => stage.Shell.ConnectionName == "shop-dev");
-        await ClickInMenu(stage, "Forget this namespace");
+        await ClickInMenu(stage, "Forget this connection");
         Assert.True(stage.Shell.IsAsking);
         stage.Shell.AcceptQuestionCommand.Execute(null);
         await stage.Until(() => stage.Shell.ConnectionName == "shop-prod");

@@ -21,6 +21,8 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private IReadOnlyList<AzureAccount> _commandLine = [];
     private bool _usesCommandLine;
     private bool _isPrepared;
+    private bool _signsIn;
+    private bool _cameFromRabbit;
     private CancellationTokenSource _checking = new();
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
@@ -32,13 +34,13 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
     private bool _hasList;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(Title), nameof(Promise))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(UsesServiceBus))]
     private bool _usesRabbit;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(Title), nameof(Promise), nameof(HasFindings), nameof(AsksFolder))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(UsesServiceBus), nameof(HasFindings))]
     private bool _usesProject;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasFindings), nameof(AsksFolder), nameof(MayConnect))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasFindings), nameof(MayConnect))]
     private IReadOnlyList<Finding> _findings = [];
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectLabel))]
@@ -116,8 +118,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private bool _isChecking;
 
     public bool MayCancel => canCancel && !IsChecking;
-    public string Title => UsesProject ? "Find connections in a project" : UsesRabbit ? "Connect to RabbitMQ" : "Connect to a namespace";
-    public string Promise => UsesProject ? "Choose the folder with your code. Peekbus reads its settings files on this computer and lists the Service Bus and RabbitMQ addresses in them." : UsesRabbit ? "Peekbus opens it read-only, and asks before it reads messages, because RabbitMQ marks them as redelivered." : "Peekbus opens it read-only. Nothing changes until you unlock it.";
+    public bool UsesServiceBus => !UsesRabbit && !UsesProject;
     public bool SendsPasswordInClear => Rabbit.RabbitAddress.SendsPasswordInClear(RabbitAddress, MessagesAddress);
     public bool IsSignIn => !UsesConnectionString && !UsesRabbit && !UsesProject;
     public bool IsNaming => IsSignIn && TypesName;
@@ -128,7 +129,6 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     public bool IsEmpty => IsChoosing && !HasNamespaces;
     public bool MayConnect => UsesProject ? HasFindings : !IsEmpty;
     public bool HasFindings => UsesProject && Findings.Count > 0;
-    public bool AsksFolder => UsesProject && Findings.Count == 0;
     public bool HasSubscriptions => Subscriptions.Count > 2;
     public bool ShowsPeople => IsSignIn && !IsWelcoming && People.Count > 0;
     public bool ShowsMissing => IsChoosing && MissingText.Length > 0;
@@ -155,13 +155,34 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private bool CanConnect => !IsChecking;
 
     [RelayCommand]
-    private void UseConnectionString() => Turn(() => (UsesRabbit, UsesProject, UsesConnectionString) = (false, false, true));
+    private void UseConnectionString() => Turn(() => (_signsIn, UsesRabbit, UsesProject, UsesConnectionString) = (false, false, false, true));
 
     [RelayCommand]
     private void UseRabbit() => Turn(() => (UsesConnectionString, UsesProject, UsesRabbit) = (false, false, true));
 
     [RelayCommand]
-    private void UseProject() => Turn(() => (UsesConnectionString, UsesRabbit, UsesProject) = (false, false, true));
+    private void UseServiceBus()
+    {
+        if (UsesServiceBus) return;
+        if (_signsIn) UseSignIn();
+        else UseConnectionString();
+    }
+
+    [RelayCommand]
+    private void LeaveProject()
+    {
+        if (_cameFromRabbit) UseRabbit();
+        else UseServiceBus();
+    }
+
+    public void LookIn(string folder)
+    {
+        if (!UsesProject) UseProject();
+        ScanCommand.Execute(folder);
+    }
+
+    [RelayCommand]
+    private void UseProject() => Turn(() => (_cameFromRabbit, UsesConnectionString, UsesRabbit, UsesProject) = (UsesRabbit, false, false, true));
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private Task Scan(string folder) => Attempt(async cancel =>
@@ -207,7 +228,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private void UseSignIn()
     {
         if (IsSignIn) return;
-        Turn(() => (UsesConnectionString, UsesRabbit, UsesProject) = (false, false, false));
+        Turn(() => (_signsIn, UsesConnectionString, UsesRabbit, UsesProject) = (true, false, false, false));
         _ = Prepare();
     }
 

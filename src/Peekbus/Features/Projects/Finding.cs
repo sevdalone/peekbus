@@ -15,7 +15,7 @@ public sealed record Finding(FindingKind Kind, string Host, string Secret)
     public string Way => Kind switch
     {
         FindingKind.ServiceBusString => "Connection string",
-        FindingKind.ServiceBusName => "Microsoft sign-in",
+        FindingKind.ServiceBusName => "Microsoft account",
         _ => User.Length > 0 ? $"RabbitMQ, user {User}" : "RabbitMQ",
     };
     public string Place => Files.Count switch { 0 => "", 1 => Files[0], 2 => $"{Files[0]} and 1 more file", _ => $"{Files[0]} and {Files.Count - 1} more files" };

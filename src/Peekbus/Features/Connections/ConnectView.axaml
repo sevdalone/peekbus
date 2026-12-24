@@ -1,40 +1,40 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Connections" xmlns:prj="using:Peekbus.Features.Projects" x:Class="Peekbus.Features.Connections.ConnectView" x:DataType="vm:ConnectViewModel">
   <ScrollViewer>
-    <StackPanel MaxWidth="520" Margin="24,64" Spacing="18">
-      <StackPanel Spacing="6"><TextBlock Text="{Binding Title}" FontSize="24" FontWeight="SemiBold" /><TextBlock Text="{Binding Promise}" Classes="muted wrap" /></StackPanel>
-      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"><StackPanel Orientation="Horizontal">
-        <Button Classes="tab" Classes.on="{Binding UsesConnectionString}" Command="{Binding UseConnectionStringCommand}" Content="Connection string" />
-        <Button Classes="tab" Classes.on="{Binding IsSignIn}" Command="{Binding UseSignInCommand}" Content="Microsoft sign-in" />
-        <Button x:Name="RabbitTab" Classes="tab" Classes.on="{Binding UsesRabbit}" Command="{Binding UseRabbitCommand}" Content="RabbitMQ" />
-        <Button x:Name="ProjectTab" Classes="tab" Classes.on="{Binding UsesProject}" Command="{Binding UseProjectCommand}" Content="Project folder" /></StackPanel></Border>
+    <StackPanel MaxWidth="520" Margin="24,48" Spacing="18">
+      <StackPanel Spacing="6"><TextBlock Text="Add a connection" FontSize="24" FontWeight="SemiBold" /><TextBlock Text="It opens read-only. Passwords and keys stay in your system’s keychain." Classes="muted wrap" /></StackPanel>
+      <StackPanel x:Name="Form" MinHeight="340" Spacing="18">
+      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" IsVisible="{Binding !UsesProject}"><StackPanel Orientation="Horizontal">
+        <Button x:Name="ServiceBusTab" Classes="tab" Classes.on="{Binding UsesServiceBus}" Command="{Binding UseServiceBusCommand}" Content="Azure Service Bus" />
+        <Button x:Name="RabbitTab" Classes="tab" Classes.on="{Binding UsesRabbit}" Command="{Binding UseRabbitCommand}" Content="RabbitMQ" /></StackPanel></Border>
+      <StackPanel Orientation="Horizontal" Spacing="24" XYFocus.NavigationModes="Enabled" IsVisible="{Binding UsesServiceBus}">
+        <RadioButton x:Name="StringWay" GroupName="Way" IsChecked="{Binding UsesConnectionString, Mode=OneWay}" Command="{Binding UseConnectionStringCommand}" Content="Connection string" />
+        <RadioButton x:Name="AccountWay" GroupName="Way" IsChecked="{Binding IsSignIn, Mode=OneWay}" Command="{Binding UseSignInCommand}" Content="Microsoft account" />
+      </StackPanel>
       <TextBlock x:Name="Filled" Text="{Binding Filled}" Classes="wrap" IsVisible="{Binding Filled.Length}" AutomationProperties.LiveSetting="Polite" />
       <StackPanel Spacing="8" IsVisible="{Binding UsesProject}">
         <TextBlock Text="{Binding ScanText}" Classes="strong wrap" IsVisible="{Binding ScanText.Length}" AutomationProperties.LiveSetting="Polite" />
         <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" ClipToBounds="True" IsVisible="{Binding HasFindings}">
-          <ListBox x:Name="Findings" Classes="table tall" MaxHeight="324" ItemsSource="{Binding Findings}" SelectedItem="{Binding Picked}" DoubleTapped="OnFindingOpened" AutomationProperties.Name="Connections in this project">
+          <ListBox x:Name="Findings" Classes="table tall" MaxHeight="274" ItemsSource="{Binding Findings}" SelectedItem="{Binding Picked}" DoubleTapped="OnFindingOpened" AutomationProperties.Name="Connections in this project">
             <ListBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></ListBox.KeyBindings>
             <ListBox.ItemTemplate><DataTemplate x:DataType="prj:Finding"><Grid ColumnDefinitions="*,Auto" Margin="12,0" Background="Transparent" AutomationProperties.Name="{Binding Spoken}" ToolTip.Tip="{Binding AllFiles}">
               <StackPanel VerticalAlignment="Center" Spacing="1"><TextBlock Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Place}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" /></StackPanel>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1" Margin="16,0,0,0"><TextBlock Text="{Binding Way}" HorizontalAlignment="Right" /><TextBlock Text="Already saved" Classes="muted" FontSize="12" HorizontalAlignment="Right" IsVisible="{Binding IsSaved}" /></StackPanel></Grid></DataTemplate></ListBox.ItemTemplate>
           </ListBox></Border>
         <TextBlock Text="{Binding ScanNote}" Classes="muted wrap" IsVisible="{Binding ScanNote.Length}" />
-        <TextBlock Text="It looks in JSON, YAML, XML, .env and similar files, and skips build output and downloaded packages. Passwords stay hidden." Classes="muted wrap" IsVisible="{Binding AsksFolder}" />
       </StackPanel>
       <StackPanel Spacing="6" IsVisible="{Binding UsesConnectionString}">
-        <TextBlock Text="Connection string" Classes="strong" />
-        <TextBox x:Name="ConnectionBox" Text="{Binding ConnectionString}" PasswordChar="•" RevealPassword="{Binding #Reveal.IsChecked}" PlaceholderText="Endpoint=sb://" AutomationProperties.Name="Connection string"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
-        <CheckBox x:Name="Reveal" Content="Show it" />
-        <TextBlock Text="Stored in your system keychain, never in a file. It needs Manage rights to list entities." Classes="muted wrap" />
+        <TextBox x:Name="ConnectionBox" Text="{Binding ConnectionString}" PasswordChar="•" PlaceholderText="Endpoint=sb://" AutomationProperties.Name="Connection string"><TextBox.InnerRightContent><Button Classes="link" Click="OnReveal" Content="Show" /></TextBox.InnerRightContent><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
+        <TextBlock Text="It needs Manage rights, so that Peekbus can list your queues and topics." Classes="muted wrap" Margin="0,4,0,0" />
       </StackPanel>
       <StackPanel Spacing="14" IsVisible="{Binding UsesRabbit}">
         <StackPanel Spacing="6"><TextBlock Text="Management address" Classes="strong" /><TextBox x:Name="RabbitAddressBox" Text="{Binding RabbitAddress}" PlaceholderText="http://localhost:15672" AutomationProperties.Name="Management address"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel>
-        <Border Classes="note" IsVisible="{Binding SendsPasswordInClear}"><Grid ColumnDefinitions="Auto,*"><s:Icon Kind="triangle-alert" Classes="warn" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="This connection isn’t encrypted, so others on the network could read your password. Use https and amqps if the server has them." Classes="wrap" /></Grid></Border>
-        <Grid ColumnDefinitions="*,12,*"><StackPanel Spacing="6"><TextBlock Text="User name" Classes="strong" /><TextBox x:Name="RabbitUserBox" Text="{Binding RabbitUser}"  AutomationProperties.Name="User name"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel><StackPanel Spacing="6" Grid.Column="2"><TextBlock Text="Password" Classes="strong" /><TextBox x:Name="RabbitPasswordBox" Text="{Binding RabbitPassword}" PasswordChar="•" AutomationProperties.Name="Password"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel></Grid>
+        <Grid ColumnDefinitions="*,12,*"><StackPanel Spacing="6"><TextBlock Text="User name" Classes="strong" /><TextBox x:Name="RabbitUserBox" Text="{Binding RabbitUser}"  AutomationProperties.Name="User name"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel><StackPanel Spacing="6" Grid.Column="2"><TextBlock Text="Password" Classes="strong" /><TextBox x:Name="RabbitPasswordBox" Text="{Binding RabbitPassword}" PasswordChar="•" AutomationProperties.Name="Password"><TextBox.InnerRightContent><Button Classes="link" Click="OnReveal" Content="Show" /></TextBox.InnerRightContent><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel></Grid>
         <Grid ColumnDefinitions="*,12,*"><StackPanel Spacing="6"><TextBlock Text="Virtual host" Classes="strong" /><TextBox x:Name="VirtualHostBox" Text="{Binding VirtualHost}" AutomationProperties.Name="Virtual host"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel><StackPanel Spacing="6" Grid.Column="2"><TextBlock Text="Messages address" Classes="strong" /><TextBox x:Name="MessagesAddressBox" Text="{Binding MessagesAddress}" PlaceholderText="Found automatically" AutomationProperties.Name="Messages address, optional"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox></StackPanel></Grid>
-        <TextBlock Text="The user needs the management tag. Type a messages address only if your apps use another host or port. The password is stored in your system keychain, never in a file." Classes="muted wrap" />
+        <TextBlock Text="The user needs the management tag. Type a messages address only if your apps use another host or port." Classes="muted wrap" />
+        <Border Classes="note" IsVisible="{Binding SendsPasswordInClear}"><Grid ColumnDefinitions="Auto,*"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="This connection isn’t encrypted, so others on the network could read your password. Use https and amqps if the server has them." Classes="wrap" /></Grid></Border>
       </StackPanel>
       <StackPanel Spacing="6" IsVisible="{Binding IsWelcoming}">
-        <TextBlock Text="Sign in to see your Service Bus namespaces from every subscription you can read. Your browser opens Microsoft’s own page, so your company’s single sign-on applies." Classes="wrap" />
+        <TextBlock Text="Sign in to pick from the namespaces in every subscription you can read. Your browser opens Microsoft’s own page, so your company’s single sign-on applies." Classes="wrap" />
         <TextBlock Text="{Binding CommandLineText}" IsVisible="{Binding OffersCommandLine}" Classes="muted wrap" />
       </StackPanel>
       <StackPanel Spacing="8" IsVisible="{Binding IsChoosing}">
@@ -47,7 +47,7 @@
           </ComboBox>
         </Grid>
         <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" ClipToBounds="True" IsVisible="{Binding HasNamespaces}"><Panel>
-          <ListBox x:Name="Found" Classes="table tall" MaxHeight="324" ItemsSource="{Binding Namespaces}" SelectedItem="{Binding Chosen}" DoubleTapped="OnNamespaceOpened" IsVisible="{Binding !FoundNothing}" AutomationProperties.Name="Namespaces">
+          <ListBox x:Name="Found" Classes="table tall" MaxHeight="274" ItemsSource="{Binding Namespaces}" SelectedItem="{Binding Chosen}" DoubleTapped="OnNamespaceOpened" IsVisible="{Binding !FoundNothing}" AutomationProperties.Name="Namespaces">
             <ListBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></ListBox.KeyBindings>
             <ListBox.ItemTemplate><DataTemplate x:DataType="vm:FoundNamespace"><Grid ColumnDefinitions="*,Auto" Margin="12,0" Background="Transparent" AutomationProperties.Name="{Binding Spoken}">
               <StackPanel VerticalAlignment="Center" Spacing="1"><TextBlock Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Subscription}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" /></StackPanel>
@@ -63,18 +63,20 @@
       <Border Classes="note" IsVisible="{Binding ShowsMissing}"><Grid ColumnDefinitions="Auto,*"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,2,10,0" VerticalAlignment="Top" />
         <StackPanel Grid.Column="1" Spacing="8"><TextBlock Text="{Binding MissingText}" Classes="wrap" /><Button x:Name="RenewButton" Classes="small" HorizontalAlignment="Left" Command="{Binding RenewCommand}" Content="{Binding RenewLabel}" /></StackPanel></Grid></Border>
       <Border Classes="note bad" IsVisible="{Binding Problem.Length}"><TextBlock Text="{Binding Problem}" Classes="wrap" /></Border>
-      <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="FolderButton" Classes="primary" Click="OnChooseFolder" Content="Choose a folder" IsVisible="{Binding AsksFolder}" IsEnabled="{Binding !IsChecking}" /><Button x:Name="ConnectButton" Classes="primary" Command="{Binding ConnectCommand}" Content="{Binding ConnectLabel}" IsVisible="{Binding MayConnect}" /><Button x:Name="CommandLineButton" Command="{Binding UseCommandLineCommand}" Content="Use Azure CLI" IsVisible="{Binding OffersCommandLine}" /><Button x:Name="OtherFolderButton" Click="OnChooseFolder" Content="Choose another folder" IsVisible="{Binding HasFindings}" IsEnabled="{Binding !IsChecking}" /><Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsChecking}" /><Button Command="{Binding CancelCommand}" Content="Cancel" IsVisible="{Binding MayCancel}" />
+      <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="ConnectButton" Classes="primary" Command="{Binding ConnectCommand}" Content="{Binding ConnectLabel}" IsVisible="{Binding MayConnect}" /><Button x:Name="CommandLineButton" Command="{Binding UseCommandLineCommand}" Content="Use Azure CLI" IsVisible="{Binding OffersCommandLine}" /><Button x:Name="OtherFolderButton" Click="OnChooseFolder" Content="Choose another folder" IsVisible="{Binding UsesProject}" IsEnabled="{Binding !IsChecking}" /><Button x:Name="BackButton" Command="{Binding LeaveProjectCommand}" Content="Back" IsVisible="{Binding UsesProject}" /><Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsChecking}" /><Button Command="{Binding CancelCommand}" Content="Cancel" IsVisible="{Binding MayCancel}" />
         <Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsWelcoming}" /><Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsListing}" /><Button Classes="link" Margin="-4,0,0,0" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsEmpty}" /><Button Classes="link" Command="{Binding ShowListCommand}" Content="Choose from a list instead" IsVisible="{Binding IsNaming}" /></StackPanel>
       <StackPanel Spacing="8" IsVisible="{Binding IsChecking}"><ProgressBar IsIndeterminate="{Binding IsChecking}" MinHeight="3" Height="3" /><TextBlock Text="{Binding Activity}" Classes="muted wrap" AutomationProperties.LiveSetting="Polite" /></StackPanel>
       <StackPanel Spacing="4" IsVisible="{Binding ShowsPeople}">
         <TextBlock Text="Signed in" Classes="strong" />
         <ItemsControl x:Name="People" ItemsSource="{Binding People}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:SignedIn"><Grid ColumnDefinitions="*,Auto" MinHeight="28">
           <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-          <Button Grid.Column="1" Classes="link" Margin="0,0,-4,0" Command="{Binding $parent[ItemsControl].((vm:ConnectViewModel)DataContext).SignOutCommand}" CommandParameter="{Binding}" Content="Sign out" IsVisible="{Binding MaySignOut}" ToolTip.Tip="Saved namespaces that use this account will ask you to sign in again." AutomationProperties.Name="{Binding SignOutName}" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <Button Grid.Column="1" Classes="link" Margin="0,0,-4,0" Command="{Binding $parent[ItemsControl].((vm:ConnectViewModel)DataContext).SignOutCommand}" CommandParameter="{Binding}" Content="Sign out" IsVisible="{Binding MaySignOut}" ToolTip.Tip="Saved connections that use this account will ask you to sign in again." AutomationProperties.Name="{Binding SignOutName}" /></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
         <Button x:Name="AddAccountButton" Classes="link" Margin="-4,0,0,0" HorizontalAlignment="Left" Command="{Binding AddAccountCommand}" Content="Add an account" />
       </StackPanel>
-      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,16,0,0">
-        <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Just looking?" Classes="strong" /><TextBlock Text="Try everything on a made-up shop. No account needed." Classes="muted" /></StackPanel><Button Grid.Column="1" Command="{Binding OpenSampleCommand}" Content="Open sample shop" /></Grid></Border>
+      </StackPanel>
+      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,16,0,0" IsVisible="{Binding !UsesProject}"><StackPanel Spacing="14">
+        <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Don’t have the address at hand?" Classes="strong" /><TextBlock Text="Peekbus can find it in the settings files of your project." Classes="muted wrap" /></StackPanel><Button Grid.Column="1" x:Name="FolderButton" Width="150" HorizontalContentAlignment="Center" Margin="16,0,0,0" Click="OnChooseFolder" Content="Choose a folder" /></Grid>
+        <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Just looking?" Classes="strong" /><TextBlock Text="Try everything on a made-up shop. No account needed." Classes="muted wrap" /></StackPanel><Button Grid.Column="1" x:Name="SampleButton" Width="150" HorizontalContentAlignment="Center" Margin="16,0,0,0" Command="{Binding OpenSampleCommand}" Content="Open sample shop" /></Grid></StackPanel></Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

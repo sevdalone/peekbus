@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A clearer connect screen: choose Azure Service Bus or RabbitMQ, then how to connect. The choices and buttons stay in place when you switch, and finding connections in a project has its own button.
 - Export messages to a JSON or CSV file: the ones you select, or all in the list. Active messages can now be selected for this too.
 - If Peekbus closes because of an error, it keeps an error file on your computer and tells you at the next start. The file has no message contents and is sent nowhere.
 

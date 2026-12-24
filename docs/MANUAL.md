@@ -2,10 +2,11 @@
 
 ## Connect
 
-1. Paste a connection string from **Shared access policies** in the Azure portal, or choose **Microsoft sign-in**, sign in, and pick a namespace from the list.
-2. Peekbus checks the connection before it saves anything.
+1. Choose **Azure Service Bus** or **RabbitMQ**. The steps below are for Service Bus; see [RabbitMQ](#rabbitmq) for the other.
+2. Paste a connection string from **Shared access policies** in the Azure portal, or choose **Microsoft account**, sign in, and pick a namespace from the list.
+3. Peekbus checks the connection before it saves anything.
 
-Listing queues and topics needs Manage rights. With Microsoft sign-in, use the **Azure Service Bus Data Owner** role.
+Listing queues and topics needs Manage rights. With a Microsoft account, use the **Azure Service Bus Data Owner** role.
 
 **Sign in with your browser** opens Microsoft's own page, where you choose the account. Peekbus remembers that account in the system keychain until you choose **Sign out** (on Windows, in a file only your Windows account can read). If the Azure CLI is signed in, **Use Azure CLI** uses its accounts instead. **Add an account** adds another one to the same list.
 
@@ -13,18 +14,18 @@ Peekbus then asks Azure, read-only, for the Service Bus namespaces in every tena
 
 A namespace in the list may still refuse to show its messages if you don't have the role above. If one is missing, choose **Enter a name instead**. Press Esc or **Stop** to give up on a sign-in.
 
-**Open sample shop** opens made-up data, so you can try every action without Azure. **Connect a namespace** at the top takes you back.
+**Open sample shop** opens made-up data, so you can try every action without Azure. **Add a connection** at the top takes you back.
 
 Peekbus opens the namespace after one quick check. Large namespaces fill in while you work: the screen shows how many topics have been read, and you can open anything already on the left. Counts refresh every 20 seconds, or less often on namespaces that take long to read.
 
-The menu with the namespace name, at the top left, switches to another namespace, adds one or forgets the current one. The Peekbus icon next to it shows the version and links to this manual, the release notes and the page for reporting a problem.
+The menu with the connection name, at the top left, switches to another connection, adds one or forgets the current one. The Peekbus icon next to it shows the version and links to this manual, the release notes and the page for reporting a problem.
 
 ### Find connections in a project
 
-Choose **Project folder** on the connect screen, then **Choose a folder** and pick the folder with your code. Peekbus lists the Service Bus and RabbitMQ addresses it finds, with the file each one is in. Hover a row to see every file.
+Choose **Choose a folder** at the bottom of the connect screen and pick the folder with your code. Peekbus lists the Service Bus and RabbitMQ addresses it finds, with the file each one is in. Hover a row to see every file.
 
 - A connection string connects straight away.
-- A namespace without a key takes you to Microsoft sign-in with the name filled in.
+- A namespace without a key takes you to **Microsoft account** with the name filled in.
 - A RabbitMQ server takes you to the RabbitMQ form with what the file says filled in. Files hold the address for messages, so check the management address, which Peekbus fills in with the usual port.
 
 Peekbus reads JSON, YAML, XML, `.config`, `.env`, TOML, INI and similar files up to 1 MB. It skips links, build output and downloaded packages such as `node_modules`. It reads only the folder you choose, only when you choose it, and sends nothing. A password is saved, in the system keychain, only when you connect.
@@ -172,7 +173,7 @@ AI apps can list queues, topics and subscriptions, sum up dead letters by error,
 
 What an app reads, message contents included, goes to the AI service behind it. A message can also contain text written to mislead an AI, so check its advice before you act on it.
 
-If you connect with Microsoft sign-in and have no Azure CLI session, the browser may open when an AI app first reads a namespace. The sample shop is always readable, so you can try this without Azure.
+If you connect with a Microsoft account and have no Azure CLI session, the browser may open when an AI app first reads a namespace. The sample shop is always readable, so you can try this without Azure.
 
 ## Fix and resend a message
 

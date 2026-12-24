@@ -53,7 +53,7 @@
             </ItemsControl>
             <TextBlock Text="AI only reads. What it reads, message contents included, is sent to the service in the column title, or to the one behind your AI app. From RabbitMQ it gets only names and counts." Classes="muted wrap" Margin="0,10,0,0" />
           </StackPanel>
-          <TextBlock Text="Connect to a namespace or a RabbitMQ server and it appears here." Classes="muted wrap" IsVisible="{Binding HasNoConnections}" />
+          <TextBlock Text="Add a connection and it appears here." Classes="muted wrap" IsVisible="{Binding HasNoConnections}" />
         </StackPanel>
 
         <StackPanel Spacing="8">

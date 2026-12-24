@@ -160,7 +160,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         var place = !connection.IsRabbit ? connection.Host : $"RabbitMQ, {new Uri(connection.Host).Authority}{(connection.VirtualHost is "" or "/" ? "" : $", {connection.VirtualHost}")}";
         var isDouble = !connection.IsRabbit && all.Count(c => !c.IsRabbit && c.Host.Equals(connection.Host, StringComparison.OrdinalIgnoreCase)) > 1;
-        return new ConnectionRules(connection.Name, isDouble ? $"{place}, {(connection.Kind == ConnectionKind.MicrosoftSignIn ? "Microsoft sign-in" : "connection string")}" : place,
+        return new ConnectionRules(connection.Name, isDouble ? $"{place}, {(connection.Kind == ConnectionKind.MicrosoftSignIn ? "Microsoft account" : "connection string")}" : place,
             new Permission($"Mark {connection.Name} as production", connection.IsProduction, isMarked => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { IsProduction = isMarked }))),
             new Permission($"Allow changes in {connection.Name}", !connection.IsKeptReadOnly, isAllowed => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { IsKeptReadOnly = !isAllowed }))),
             [.. Recipients.Select(r => new Permission($"Let Ask AI send what it reads in {connection.Name} to {r}", _ai.MaySend(connection.Id, r), isAllowed => Rule(connection.Id, () => _ai.LetSend(connection.Id, r, isAllowed))))],
