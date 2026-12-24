@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Peekbus.Features.Bus;
 
@@ -176,6 +178,43 @@ public sealed class SampleBus : IBus
         return Task.FromResult(new BatchOutcome(taken.Count, sequences.Count - taken.Count, 0, ""));
     }
 
+    public async Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)
+    {
+        await Keep(entity, Shelf.DeadLetters, m => sequences.Contains(m.Sequence), keep);
+        return await DeleteDeadLetters(entity, sequences, progress, cancel);
+    }
+
+    public async Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)
+    {
+        await Keep(entity, shelf, m => m.ScheduledFor is null, keep);
+        return await Purge(entity, shelf, progress, cancel);
+    }
+
+    private Task Keep(BusEntity entity, Shelf shelf, Func<BusMessage, bool> isChosen, KeepCopies keep)
+    {
+        List<ReadOnlyMemory<byte>> copies;
+        lock (_gate) copies = [.. _messages[(entity.Key, shelf)].Where(isChosen).Select(m => (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(
+            new SampleCopy(m.Body.ToArray(), m.Subject, m.CorrelationId, m.SessionId, m.ContentType, m.Properties.ToDictionary(p => p.Name, p => p.Value)), SampleJson.Default.SampleCopy))];
+        return copies.Count == 0 ? Task.CompletedTask : keep(copies);
+    }
+
+    public Task<SentAgain> SendAgain(BusEntity entity, IReadOnlyList<ReadOnlyMemory<byte>> copies, IProgress<int> progress, CancellationToken cancel)
+    {
+        lock (_gate)
+            foreach (var copy in copies)
+            {
+                var message = JsonSerializer.Deserialize(copy.Span, SampleJson.Default.SampleCopy)!;
+                foreach (var receiver in Receivers(entity))
+                    _messages[(receiver, Shelf.Active)].Add(new BusMessage
+                    {
+                        Sequence = _nextSequence++, Enqueued = _clock.GetUtcNow(), Body = message.Body, Subject = message.Subject, MessageId = Guid.NewGuid().ToString("N"),
+                        CorrelationId = message.CorrelationId, SessionId = message.SessionId, ContentType = message.ContentType, Properties = [.. message.Properties.Select(p => new MessageProperty(p.Key, p.Value))],
+                    });
+            }
+        progress.Report(copies.Count);
+        return Task.FromResult(new SentAgain([.. Enumerable.Range(0, copies.Count)], ""));
+    }
+
     private List<BusMessage> Take(BusEntity entity, IReadOnlyCollection<long> sequences)
     {
         var wanted = sequences.ToHashSet();
@@ -279,3 +318,8 @@ public sealed class SampleBus : IBus
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
+
+internal sealed record SampleCopy(byte[] Body, string Subject, string CorrelationId, string SessionId, string ContentType, Dictionary<string, string> Properties);
+
+[JsonSerializable(typeof(SampleCopy))]
+internal sealed partial class SampleJson : JsonSerializerContext;

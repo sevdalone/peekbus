@@ -223,6 +223,73 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task Deleted_messages_with_a_copy_can_be_sent_again_whole()
+    {
+        var queue = await DeadQueue(120);
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 200, default);
+        var copies = new List<ReadOnlyMemory<byte>>();
+        KeepCopies keep = messages => { lock (copies) copies.AddRange(messages); return Task.CompletedTask; };
+        Assert.Equal(new BatchOutcome(20, 0, 0, ""), await bus.DeleteDeadLetters(queue, [.. dead.Take(20).Select(m => m.Sequence)], keep, Quiet, default));
+        Assert.Equal((20, 100), (copies.Count, (await bus.Peek(queue, Shelf.DeadLetters, 0, 200, default)).Count));
+        Assert.Equal(new BatchOutcome(100, 0, 0, ""), await bus.Purge(queue, Shelf.DeadLetters, keep, Quiet, default));
+        Assert.Equal(120, copies.Count);
+        Assert.Empty(await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default));
+        var sent = await bus.SendAgain(queue, copies, Quiet, default);
+        Assert.Equal((120, ""), (sent.Sent.Count, sent.Problem));
+        var back = await bus.Peek(queue, Shelf.Active, 0, 200, default);
+        Assert.Equal(dead.Select(m => (m.Text, m.Subject, m.CorrelationId)).Order(), back.Select(m => (m.Text, m.Subject, m.CorrelationId)).Order());
+        Assert.All(back, m => Assert.Equal((0, "test", ""), (m.DeliveryCount, Assert.Single(m.Properties).Value, m.DeadLetterReason)));
+    }
+
+    [Fact]
+    public async Task Nothing_is_removed_when_its_copy_cannot_be_kept()
+    {
+        var queue = await DeadQueue(8);
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default);
+        KeepCopies broken = _ => throw new CopyFailedException("The disk is full.");
+        var deleted = await bus.DeleteDeadLetters(queue, [.. dead.Select(m => m.Sequence)], broken, Quiet, default);
+        Assert.Equal((0, "The disk is full."), (deleted.Done, deleted.Problem));
+        var purged = await bus.Purge(queue, Shelf.DeadLetters, broken, Quiet, default);
+        Assert.Equal((0, "The disk is full."), (purged.Done, purged.Problem));
+        Assert.Equal(8, (await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default)).Count);
+        Assert.Equal(8, (await bus.Purge(queue, Shelf.DeadLetters, Quiet, default)).Done);
+    }
+
+    [Fact]
+    public async Task Purging_sessions_with_a_copy_keeps_every_session()
+    {
+        var name = Name("q");
+        await _admin.CreateQueueAsync(new CreateQueueOptions(name) { RequiresSession = true });
+        await using (var client = new ServiceBusClient(emulator.Messaging))
+            await client.CreateSender(name).SendMessagesAsync(Enumerable.Range(0, 12).Select(i => new ServiceBusMessage($"{i}") { SessionId = $"s{i % 3}" }));
+        var queue = new BusEntity(EntityKind.Queue, name) { RequiresSession = true };
+        await using var bus = Bus();
+        var copies = new List<ReadOnlyMemory<byte>>();
+        Assert.Equal(new BatchOutcome(12, 0, 0, ""), await bus.Purge(queue, Shelf.Active, messages => { copies.AddRange(messages); return Task.CompletedTask; }, Quiet, default));
+        Assert.Equal(12, copies.Count);
+        Assert.Equal(12, (await bus.SendAgain(queue, copies, Quiet, default)).Sent.Count);
+        Assert.Equal(["s0", "s1", "s2"], (await bus.Peek(queue, Shelf.Active, 0, 20, default)).Select(m => m.SessionId).Distinct().Order());
+    }
+
+    [Fact]
+    public async Task Describes_settings_and_rules_without_reading_messages()
+    {
+        var (queue, topic) = (Name("q"), Name("t"));
+        await _admin.CreateQueueAsync(new CreateQueueOptions(queue) { MaxDeliveryCount = 3, LockDuration = TimeSpan.FromSeconds(30) });
+        await _admin.CreateTopicAsync(topic);
+        await _admin.CreateSubscriptionAsync(new CreateSubscriptionOptions(topic, "billing"), new CreateRuleOptions("paid", new SqlRuleFilter("Amount > 0")));
+        await using var bus = Bus();
+        var all = await bus.Describe(default);
+        var described = all.Single(d => d.What == "Queue" && d.Name == queue);
+        Assert.Contains(new Setting("Tries before dead letter", "3"), described.Settings);
+        Assert.Contains(new Setting("Lock lasts", "30 seconds"), described.Settings);
+        Assert.Contains(all, d => d.What == "Topic" && d.Name == topic);
+        Assert.Contains(new Setting("Rule paid", "Amount > 0"), all.Single(d => d.Name == $"{topic}/billing").Settings);
+    }
+
+    [Fact]
     public async Task Resending_from_a_partitioned_queue_keeps_each_partition_key()
     {
         Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator has no partitioned queues.");

@@ -13,7 +13,10 @@ internal enum Delivery { Taken, NoQueue, Refused }
 
 internal sealed record Parcel(string Queue, IReadOnlyBasicProperties Properties, ReadOnlyMemory<byte> Body);
 
-internal sealed record HeldMessage(ulong Tag, BusMessage Message, IReadOnlyBasicProperties Properties, ReadOnlyMemory<byte> Body, string Look, string Whole);
+internal sealed record HeldMessage(ulong Tag, BusMessage Message, IReadOnlyBasicProperties Properties, ReadOnlyMemory<byte> Body, string Look, string Whole)
+{
+    public bool IsWhole => !Body.IsEmpty || Message.FullSize == 0;
+}
 
 internal interface IRabbitHold : IAsyncDisposable
 {
@@ -24,7 +27,7 @@ internal interface IRabbitHold : IAsyncDisposable
 
 internal interface IRabbitLine
 {
-    Task<IRabbitHold> Hold(BusEntity queue, int most, IReadOnlyCollection<long> wanted, CancellationToken cancel);
+    Task<IRabbitHold> Hold(BusEntity queue, int most, IReadOnlyCollection<long>? wanted, CancellationToken cancel);
     Task<IReadOnlyList<Delivery>> Publish(IReadOnlyList<Parcel> parcels);
     Task<long> Count(BusEntity queue, CancellationToken cancel);
 }
@@ -41,12 +44,12 @@ internal sealed class RabbitLine(Func<CancellationToken, Task<AmqpPlace>> find, 
     private IConnection? _connection;
     private bool _isDisposed;
 
-    public async Task<IRabbitHold> Hold(BusEntity queue, int most, IReadOnlyCollection<long> wanted, CancellationToken cancel)
+    public async Task<IRabbitHold> Hold(BusEntity queue, int most, IReadOnlyCollection<long>? wanted, CancellationToken cancel)
     {
         var connection = await Open(cancel);
         try
         {
-            return await RabbitHold.Take(connection, queue, most, wanted.ToHashSet(), cancel);
+            return await RabbitHold.Take(connection, queue, most, wanted?.ToHashSet(), cancel);
         }
         catch (Exception failure) when (Explain(failure) is { } explained)
         {
@@ -169,7 +172,7 @@ internal sealed class RabbitHold : IRabbitHold
 
     public IReadOnlyList<HeldMessage> Messages { get; }
 
-    public static async Task<RabbitHold> Take(IConnection connection, BusEntity queue, int most, HashSet<long> wanted, CancellationToken cancel)
+    public static async Task<RabbitHold> Take(IConnection connection, BusEntity queue, int most, HashSet<long>? wanted, CancellationToken cancel)
     {
         var channel = await connection.CreateChannelAsync(cancellationToken: cancel);
         List<HeldMessage> taken = [];
@@ -230,7 +233,7 @@ internal sealed class RabbitHold : IRabbitHold
         }
     }
 
-    private static HeldMessage Read(BasicDeliverEventArgs delivery, string queue, int position, RabbitMarks marks, HashSet<long> wanted, ref long kept)
+    private static HeldMessage Read(BasicDeliverEventArgs delivery, string queue, int position, RabbitMarks marks, HashSet<long>? wanted, ref long kept)
     {
         var body = delivery.Body;
         var properties = new BasicProperties(delivery.BasicProperties);
@@ -241,7 +244,7 @@ internal sealed class RabbitHold : IRabbitHold
         var isCut = body.Length > shown.Length;
         var whole = isCut ? Convert.ToHexString(SHA256.HashData(body.Span)) : "";
         ReadOnlyMemory<byte> full = !isCut ? shown : default;
-        if (isCut && wanted.Contains(key) && (kept += body.Length) <= MostBytes) full = body.ToArray();
+        if (isCut && wanted?.Contains(key) != false && (kept += body.Length) <= MostBytes) full = body.ToArray();
         return new HeldMessage(delivery.DeliveryTag, RabbitMessages.ToBusMessage(message, position, queue, key, shown), properties, full, look, whole);
     }
 

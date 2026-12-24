@@ -1,0 +1,86 @@
+using Azure.Messaging.ServiceBus.Administration;
+using Peekbus.Features.Bus;
+using Peekbus.Features.Compare;
+using Peekbus.Features.Trends;
+
+namespace Peekbus.UnitTests;
+
+public class ComparisonTests
+{
+    private static Described Queue(string name, string tries = "10") => new("Queue", "inbox", name, [new("Tries before dead letter", tries)]);
+    private static Described Topic(string name) => new("Topic", "waypoints", name, []);
+    private static Described Subscription(string topic, string name, params Setting[] settings) => new("Subscription", "git-branch", $"{topic}/{name}", settings) { Parent = $"Topic\n{topic}" };
+
+    [Fact]
+    public void Finds_what_is_missing_and_what_differs()
+    {
+        var found = Comparison.Between(
+            [Queue("Payments", "3"), Queue("returns"), Topic("orders"), Subscription("orders", "billing", new Setting("Rule paid", "Amount > 0"))],
+            [Queue("payments"), Topic("orders"), Subscription("orders", "billing"), Queue("invoices")], StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(["returns", "invoices"], found.Missing.Select(d => d.Name));
+        Assert.True(found.Missing[0].IsMissingRight && found.Missing[1].IsMissingLeft);
+        Assert.Equal([("orders/billing", "Rule paid", "Amount > 0", "Not set"), ("Payments", "Tries before dead letter", "3", "10")], found.Changed.Select(d => (d.Name, d.What, d.Left, d.Right)));
+        Assert.Equal((4, 1, "4 differences, 1 the same"), (found.Count, found.Same, found.Summary));
+        Assert.Equal(["Set differently", "Payments"], found.Rows("pay").Select(r => r.Name));
+    }
+
+    [Fact]
+    public void A_missing_topic_counts_once_with_its_subscriptions()
+    {
+        var found = Comparison.Between([Topic("orders"), Subscription("orders", "billing"), Subscription("orders", "stock")], [], StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(("orders", "Topic with 2 subscriptions"), (Assert.Single(found.Missing).Name, found.Missing[0].What));
+    }
+
+    [Fact]
+    public void Rabbit_names_keep_their_case() =>
+        Assert.Equal(2, Comparison.Between([Queue("Payments")], [Queue("payments")], StringComparer.Ordinal).Missing.Count);
+
+    [Theory]
+    [InlineData(30, "30 seconds"), InlineData(60, "1 minute"), InlineData(90, "1 minute 30 seconds"), InlineData(1_209_600, "14 days"), InlineData(0, "0 seconds")]
+    public void Spells_times(int seconds, string text) => Assert.Equal(text, AzureSettings.Spell(TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
+    public void Unlimited_times_are_never() => Assert.Equal("Never", AzureSettings.Spell(TimeSpan.MaxValue));
+
+    [Fact]
+    public void Spells_rules()
+    {
+        Assert.Equal("Every message", AzureSettings.Rule(ServiceBusModelFactory(new TrueRuleFilter())));
+        Assert.Equal("Subject = paid and region = north", AzureSettings.Rule(ServiceBusModelFactory(new CorrelationRuleFilter { Subject = "paid", ApplicationProperties = { ["region"] = "north" } })));
+        Assert.Equal("Amount > 0, then SET x = 1", AzureSettings.Rule(ServiceBusModelFactory(new SqlRuleFilter("Amount > 0"), new SqlRuleAction("SET x = 1"))));
+    }
+
+    private static RuleProperties ServiceBusModelFactory(RuleFilter filter, RuleAction? action = null) => Azure.Messaging.ServiceBus.ServiceBusModelFactory.RuleProperties("paid", filter, action);
+
+    private static BusEntity Counted(long dead, long active, string name = "payments") => new(EntityKind.Queue, name) { DeadLetters = dead, Active = active };
+
+    [Fact]
+    public void Trends_need_four_readings_and_say_where_counts_go()
+    {
+        var log = new TrendLog();
+        var now = new DateTimeOffset(2026, 12, 24, 14, 0, 0, TimeSpan.Zero);
+        for (var i = 0; i < 3; i++) log.Read([Counted(100 + i * 10, 500 - i * 100)], now.AddSeconds(20 * i));
+        Assert.False(log.Of(Counted(0, 0), Shelf.DeadLetters)!.HasEnough);
+        log.Read([Counted(130, 200)], now.AddSeconds(60));
+        var trend = log.Of(Counted(0, 0), Shelf.DeadLetters)!;
+        Assert.True(trend.HasEnough);
+        Assert.Equal(("Growing, 30 more", "Draining, 300 fewer", "130", "last 1 min"), (trend.DeadText, trend.ActiveText, trend.DeadNow, trend.SpanText));
+        log.Read([Counted(1, 1, "stock")], now.AddSeconds(80));
+        Assert.Null(log.Of(Counted(0, 0), Shelf.DeadLetters));
+        log.Forget();
+        Assert.Null(log.Of(Counted(0, 0, "stock"), Shelf.DeadLetters));
+    }
+
+    [Fact]
+    public void Trends_stay_small()
+    {
+        var log = new TrendLog();
+        var now = new DateTimeOffset(2026, 12, 24, 14, 0, 0, TimeSpan.Zero);
+        for (var i = 0; i < 5_000; i++) log.Read([Counted(i, 7)], now.AddSeconds(20 * i));
+        var readings = log.Of(Counted(0, 0), Shelf.DeadLetters)!.Readings;
+        Assert.InRange(readings.Count, 60, TrendLog.Most);
+        Assert.Equal((now, 4_999), (readings[0].Time, readings[^1].DeadLetters));
+        for (var i = 0; i < 500; i++) log.Read([Counted(4_999, 7)], now.AddDays(2).AddSeconds(20 * i));
+        Assert.InRange(log.Of(Counted(0, 0), Shelf.DeadLetters)!.Readings.Count, readings.Count, readings.Count + 2);
+    }
+}

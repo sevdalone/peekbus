@@ -2,10 +2,13 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Peekbus.Features.Ai;
 using Peekbus.Features.Connections;
+using Peekbus.Features.Docker;
 using Peekbus.Features.Settings;
 using Peekbus.Features.Shell;
+using Peekbus.Features.Terminal;
 using Peekbus.Platform;
 
 namespace Peekbus;
@@ -23,15 +26,27 @@ public sealed class App : Application
             var account = new MicrosoftSignIn(folder);
             var secrets = SecretStore.ForThisSystem();
             var store = new ConnectionStore(folder, secrets, ConnectionStore.Using(account));
-            var shell = new ShellViewModel(store, folder, new NamespaceFinder(account, () => new SocketsHttpHandler()), account, new AiModels(secrets, folder, AiAddresses.Real), TimeProvider.System) { CrashPath = new CrashFile(folder).Take() };
+            var shell = new ShellViewModel(store, folder, new NamespaceFinder(account, () => new SocketsHttpHandler()), account, new AiModels(secrets, folder, AiAddresses.Real), new Containers(), TimeProvider.System) { CrashPath = new CrashFile(folder).Take() };
             shell.LookChosen += Show;
             var window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
             if (desktop.Args?.Contains(Program.MeasureStartup) == true) ExitAfterFirstFrame(window, desktop);
-            _ = shell.Start();
+            else window.Opened += (_, _) => Listen(folder, window, shell);
+            _ = shell.Start(TerminalStart.Request);
             _ = Task.Run(store.DeleteLeftovers);
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void Listen(AppFolder folder, MainWindow window, ShellViewModel shell)
+    {
+        var closed = new CancellationTokenSource();
+        window.Closed += (_, _) => closed.Cancel();
+        _ = Task.Run(() => OpenWindow.Listen(folder.Root, request => Dispatcher.UIThread.Post(() =>
+        {
+            window.ComeForward();
+            _ = shell.Follow(request);
+        }), closed.Token));
     }
 
     private void OnAbout(object? sender, EventArgs click)

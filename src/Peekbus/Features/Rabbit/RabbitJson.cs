@@ -11,9 +11,9 @@ internal sealed record RabbitRouted(bool Routed);
 
 internal sealed record RabbitPage<T>(List<T> Items, int PageCount);
 
-internal sealed record RabbitQueue(string Name, string? Type, long? MessagesReady, Dictionary<string, JsonElement>? Arguments, JsonElement DeliveryLimit = default, JsonElement EffectivePolicyDefinition = default);
+internal sealed record RabbitQueue(string Name, string? Type, long? MessagesReady, Dictionary<string, JsonElement>? Arguments, JsonElement DeliveryLimit = default, JsonElement EffectivePolicyDefinition = default, bool? Durable = null, bool? AutoDelete = null);
 
-internal sealed record RabbitExchange(string Name, string Type, bool Internal);
+internal sealed record RabbitExchange(string Name, string Type, bool Internal, bool? Durable = null, bool? AutoDelete = null, Dictionary<string, JsonElement>? Arguments = null);
 
 internal sealed record RabbitBinding(string Source, string Destination, string DestinationType, string RoutingKey, Dictionary<string, JsonElement>? Arguments);
 

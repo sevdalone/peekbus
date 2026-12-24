@@ -4,6 +4,7 @@ using Azure.Messaging.ServiceBus;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Compose;
 using Peekbus.Features.Rabbit;
+using Peekbus.Features.Removed;
 using Peekbus.Platform;
 
 namespace Peekbus.Features.Connections;
@@ -36,11 +37,13 @@ internal sealed partial class StoreJson : JsonSerializerContext;
 
 public sealed record Candidate(Connection Connection, string Secret);
 
-public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func<Candidate, IBus> connect)
+public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func<Candidate, IBus> connect, TimeProvider? clock = null)
 {
     private const string FileName = "connections.json";
 
-    public List<Connection> Load() => folder.Read(FileName, StoreJson.Default.ListConnection) ?? [];
+    public List<Connection> Load() => Saved(folder);
+
+    public static List<Connection> Saved(AppFolder folder) => folder.Read(FileName, StoreJson.Default.ListConnection) ?? [];
 
     public Candidate FromConnectionString(string connectionString)
     {
@@ -79,6 +82,7 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         if (connection.HasSecret) secrets.Delete(connection.Id);
         folder.Delete(CacheName(connection));
         folder.Delete(ScheduledName(connection));
+        CopiesOf(connection).DeleteAll();
         Save([.. Load().Where(c => c.Id != connection.Id)]);
     }
 
@@ -114,8 +118,14 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         if (IsKept(connection)) folder.Write(ScheduledName(connection), runs, StoreJson.Default.ListScheduledRun);
     }
 
+    public Copies CopiesOf(Connection connection) => new(folder, secrets, clock ?? TimeProvider.System, connection.Id);
+
+    public void DeleteOldCopies() =>
+        Copies.DeleteOld(folder, folder.Read(FileName, StoreJson.Default.ListConnection)?.Append(Connection.Sample).Select(c => c.Id), (clock ?? TimeProvider.System).GetUtcNow());
+
     public void DeleteLeftovers()
     {
+        DeleteOldCopies();
         if (folder.Read(FileName, StoreJson.Default.ListConnection) is not { } kept) return;
         foreach (var name in folder.Find("entities-*.json").Except(kept.Append(Connection.Sample).Select(CacheName))) folder.Delete(name);
     }

@@ -58,6 +58,12 @@ public sealed partial class MainWindow : Window
         };
     }
 
+    public void ComeForward()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
     public void ShowAbout() => AboutButton.Flyout?.ShowAt(AboutButton);
 
     public void ShowSettings()
@@ -159,6 +165,17 @@ public sealed partial class MainWindow : Window
                 everywhere.Close();
                 Messages.FocusTable();
                 break;
+            case Key.Escape when shell is { Removed: not null, Plan: { IsRunning: false } sending }:
+                sending.Close();
+                break;
+            case Key.Escape when shell is { Removed: { } removed, Plan: null }:
+                removed.Close();
+                Messages.FocusTable();
+                break;
+            case Key.Escape when shell.Compare is { } comparison:
+                comparison.Close();
+                Messages.FocusTable();
+                break;
             case Key.Escape when shell.Flow is { } map:
                 if (map.Selected is not null) map.Selected = null;
                 else if (map.HasTrace) map.ClearTraceCommand.Execute(null);
@@ -242,6 +259,8 @@ public sealed partial class MainWindow : Window
     private void OnAddNamespace(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ShowConnectCommand.Execute(null));
 
     private void OnAiApps(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ShowAiAppsCommand.Execute(null));
+
+    private void OnCompare(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ShowCompareCommand.Execute(null));
 
     private void OnMarkProduction(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ToggleProductionCommand.Execute(null));
 

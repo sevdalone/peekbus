@@ -15,6 +15,9 @@ internal static class RabbitMessages
     public static bool IsAdded(string header) => header is Deaths or "x-dotnet-pub-seq-no" or "CC" or "BCC" || Counted.Contains(header)
         || header.StartsWith("x-first-death-", StringComparison.Ordinal) || header.StartsWith("x-last-death-", StringComparison.Ordinal);
 
+    public static bool IsHistory(string header) => header is Deaths
+        || header.StartsWith("x-first-death-", StringComparison.Ordinal) || header.StartsWith("x-last-death-", StringComparison.Ordinal);
+
     internal static JsonElement Death(JsonElement headers) => Part(headers, Deaths) is { ValueKind: JsonValueKind.Array } deaths && deaths.GetArrayLength() > 0 ? deaths[0] : default;
 
     public static IReadOnlyList<BusMessage> ToBusMessages(IReadOnlyList<RabbitMessage> messages, string queue)

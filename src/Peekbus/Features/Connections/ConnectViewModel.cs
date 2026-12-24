@@ -1,6 +1,7 @@
 using Azure;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Peekbus.Features.Docker;
 using Peekbus.Features.Projects;
 using Peekbus.Features.Rabbit;
 using Peekbus.Features.Shell;
@@ -14,7 +15,7 @@ public sealed record SignedIn(AzureAccount Account)
     public string SignOutName => $"Sign out {Account.User}";
 }
 
-public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFinder finder, IAzureAccounts accounts, Action<Connection> connected, Action cancelled, bool canCancel) : ObservableObject
+public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFinder finder, IAzureAccounts accounts, IContainers containers, Action<Connection> connected, Action cancelled, bool canCancel) : ObservableObject
 {
     private const string EverySubscription = "All subscriptions";
     private IReadOnlyList<FoundNamespace> _all = [];
@@ -114,7 +115,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty]
     private string _activity = "";
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(UseCommandLineCommand), nameof(AddAccountCommand), nameof(RenewCommand), nameof(SignOutCommand), nameof(ScanCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel), nameof(InvitesSignIn), nameof(HasNews))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(UseCommandLineCommand), nameof(AddAccountCommand), nameof(RenewCommand), nameof(SignOutCommand), nameof(ScanCommand), nameof(LookInDockerCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel), nameof(InvitesSignIn), nameof(HasNews))]
     private bool _isChecking;
 
     public bool MayCancel => canCancel && !IsChecking;
@@ -137,7 +138,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     public bool OffersCommandLine => IsWelcoming && CommandLineText.Length > 0;
     public string CountText => Namespaces.Count < _all.Count ? $"{Namespaces.Count:N0} of {_all.Count:N0} namespaces" : _all.Count == 1 ? "1 namespace" : $"{_all.Count:N0} namespaces";
     public string ConnectLabel => IsChecking ? IsWelcoming ? "Signing in" : "Connecting"
-        : UsesProject && Picked is { Kind: not FindingKind.ServiceBusString } ? "Continue"
+        : UsesProject && Picked is { IsReady: false } ? "Continue"
         : IsWelcoming ? "Sign in with your browser"
         : IsNaming ? "Sign in and connect"
         : "Connect";
@@ -202,7 +203,33 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
         ScanNote = result.IsPartial ? "This folder is very large, so Peekbus stopped early. Choose a folder deeper inside it to see the rest." : "";
     });
 
-    private static bool IsSame(Connection saved, Finding found) => found.Kind != FindingKind.Rabbit
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private Task LookInDocker()
+    {
+        if (!UsesProject) UseProject();
+        return Attempt(async cancel =>
+        {
+            Activity = "Looking in Docker";
+            (Findings, Picked, ScanText, ScanNote) = ([], null, "", "");
+            var (state, found, note) = await Task.Run(() => containers.Find(cancel), cancel);
+            cancel.ThrowIfCancellationRequested();
+            var saved = store.Load();
+            Findings = [.. found.Select(f => f with { IsSaved = saved.Exists(c => IsSame(c, f)) })];
+            Picked = Findings.FirstOrDefault(f => !f.IsSaved) ?? Findings.FirstOrDefault();
+            ScanText = state switch
+            {
+                DockerState.Missing => "Peekbus can’t find Docker on this computer.",
+                DockerState.Stopped => "Docker isn’t running. Start it, then look again.",
+                _ when Findings.Count == 0 => "No RabbitMQ or Service Bus emulator that Peekbus can open is running in Docker.",
+                _ => "Running in Docker on this computer",
+            };
+            ScanNote = note;
+        });
+    }
+
+    private static bool IsSame(Connection saved, Finding found) => found.Address.Length > 0
+        ? saved.IsRabbit && saved.VirtualHost == found.VirtualHost && new Uri(saved.Host) == new Uri(found.Address)
+        : found.Kind != FindingKind.Rabbit
         ? !saved.IsRabbit && saved.Host.Equals(found.Host, StringComparison.OrdinalIgnoreCase)
         : saved.IsRabbit && saved.VirtualHost == found.VirtualHost && new Uri(saved.Host).Host.Trim('[', ']').Equals(found.Host, StringComparison.OrdinalIgnoreCase);
 
@@ -217,6 +244,12 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
             return Task.CompletedTask;
         }
         UseRabbit();
+        if (found.IsContainer)
+        {
+            (RabbitAddress, RabbitUser, RabbitPassword, VirtualHost, MessagesAddress) = (found.Address, found.User, "", found.VirtualHost, found.Messages);
+            Filled = $"Filled in from the container {found.Label}. Type its password to connect.";
+            return Task.CompletedTask;
+        }
         var place = new AmqpPlace(found.Host, found.Port, found.IsEncrypted);
         var host = found.Host.Contains(':') ? $"[{found.Host}]" : found.Host;
         RabbitAddress = found.IsEncrypted ? $"https://{host}:15671" : $"http://{host}:15672";
@@ -312,7 +345,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     }
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
-    private Task Connect() => IsWelcoming ? Attempt(cancel => SignIn(null, cancel)) : Missing() is { Length: > 0 } missing ? Refuse(missing) : UsesProject && Picked is { Kind: not FindingKind.ServiceBusString } found ? FillIn(found) : Attempt(Check);
+    private Task Connect() => IsWelcoming ? Attempt(cancel => SignIn(null, cancel)) : Missing() is { Length: > 0 } missing ? Refuse(missing) : UsesProject && Picked is { IsReady: false } found ? FillIn(found) : Attempt(Check);
 
     private string Missing() =>
         UsesConnectionString ? ConnectionString.Trim().Length == 0 ? "Paste a connection string first." : ""
@@ -437,10 +470,16 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
         Chosen = Namespaces[Math.Clamp(at + step, 0, Namespaces.Count - 1)];
     }
 
+    private Candidate FromFinding(Finding found)
+    {
+        var candidate = found.Address.Length > 0 ? store.FromRabbit(found.Address, found.User, found.Secret, found.VirtualHost, found.Messages) : store.FromConnectionString(found.Secret);
+        return found.IsContainer ? candidate with { Connection = candidate.Connection with { Name = found.Label } } : candidate;
+    }
+
     private async Task Check(CancellationToken cancel)
     {
         var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim())
-            : UsesProject ? store.FromConnectionString(Picked!.Secret)
+            : UsesProject ? FromFinding(Picked!)
             : UsesRabbit ? store.FromRabbit(RabbitAddress, RabbitUser, RabbitPassword, VirtualHost, MessagesAddress)
             : IsNaming ? store.FromMicrosoftSignIn(Host.Trim(), People.FirstOrDefault()?.Account) : store.FromMicrosoftSignIn(Chosen!.Host, Chosen.Account);
         Activity = $"Connecting to {candidate.Connection.Host}";

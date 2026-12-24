@@ -84,6 +84,15 @@ public sealed class RabbitBus : IBus
         return RabbitTopology.Build(await queues, await exchanges, await bindings, await policies, _version);
     }
 
+    public async Task<IReadOnlyList<Described>> Describe(CancellationToken cancel)
+    {
+        var queues = Pages($"api/queues/{_virtualHost}?disable_stats=true&enable_queue_totals=true", RabbitJson.Default.RabbitPageRabbitQueue, cancel);
+        var exchanges = Pages($"api/exchanges/{_virtualHost}?disable_stats=true", RabbitJson.Default.RabbitPageRabbitExchange, cancel);
+        var bindings = Get($"api/bindings/{_virtualHost}", RabbitJson.Default.ListRabbitBinding, cancel);
+        await Task.WhenAll(queues, exchanges, bindings);
+        return RabbitSettings.Of(await queues, await exchanges, await bindings);
+    }
+
     public async Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel)
     {
         if (!entity.HoldsMessages) return entity;
@@ -255,8 +264,96 @@ public sealed class RabbitBus : IBus
             }
         }, cancel);
 
+    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) =>
+        Change(entity, sequences, (hold, chosen, tally) =>
+        {
+            tally.TooLarge = chosen.RemoveAll(m => !m.IsWhole);
+            tally.Verb = "Delete";
+            return KeepThenRemove(hold, chosen, keep, tally, progress, cancel);
+        }, cancel);
+
+    private static async Task KeepThenRemove(IRabbitHold hold, IReadOnlyList<HeldMessage> chosen, KeepCopies keep, Tally tally, IProgress<int> progress, CancellationToken cancel)
+    {
+        try
+        {
+            foreach (var group in chosen.Chunk(Window))
+            {
+                if (cancel.IsCancellationRequested) return;
+                await keep([.. group.Select(m => RabbitCopy.Pack(m.Properties, m.Body))]);
+                tally.Unsure = group.Length;
+                await hold.Remove(group);
+                tally.Unsure = 0;
+                progress.Report(tally.Done += group.Length);
+            }
+        }
+        catch (CopyFailedException failure)
+        {
+            tally.CopyProblem = failure.Message;
+        }
+    }
+
+    public async Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)
+    {
+        if (!entity.MayPurge || entity.ReadCost == ReadCost.UsesDelivery) throw new NotSupportedException("Peekbus can’t keep a copy of this queue.");
+        var tally = new Tally { Verb = "Purge" };
+        try
+        {
+            while (!cancel.IsCancellationRequested && tally.Problem.Length == 0)
+            {
+                await using var hold = await _line.Hold(entity, MostAtOnce, null, cancel);
+                if (hold.Messages.Count == 0) return new BatchOutcome(tally.Done, 0, 0, "");
+                var whole = hold.Messages.Where(m => m.IsWhole).ToList();
+                if (whole.Count == 0) tally.TooLarge = hold.Messages.Count;
+                await KeepThenRemove(hold, whole, keep, tally, progress, cancel);
+                await hold.Settle();
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+        }
+        catch (RabbitException broken) when (tally.Done + tally.Unsure > 0)
+        {
+            return new BatchOutcome(tally.Done, 0, 0, tally.Unsure == 0 ? broken.Message : $"{broken.Message} RabbitMQ may not have finished the last {Plans.ActionPlan.Messages(tally.Unsure)}, so check them before you try again.");
+        }
+        return new BatchOutcome(tally.Done, 0, 0, tally.Problem.Length > 0 ? tally.Problem : "Stopped before finishing.");
+    }
+
+    public async Task<SentAgain> SendAgain(BusEntity entity, IReadOnlyList<ReadOnlyMemory<byte>> copies, IProgress<int> progress, CancellationToken cancel)
+    {
+        var sent = new List<int>();
+        var tally = new Tally();
+        try
+        {
+            for (var at = 0; at < copies.Count;)
+            {
+                if (cancel.IsCancellationRequested) return new SentAgain(sent, "Stopped before finishing.");
+                var first = at;
+                var parcels = new List<Parcel>();
+                for (var bytes = 0L; at < copies.Count && parcels.Count < Window && bytes < WindowBytes; at++)
+                {
+                    var (properties, body) = RabbitCopy.Unpack(copies[at]);
+                    parcels.Add(new Parcel(entity.Name, Fresh(properties, entity.IsDeadLetterQueue), body));
+                    bytes += body.Length;
+                }
+                var answers = await _line.Publish(parcels);
+                tally.NoQueue += answers.Count(a => a == Delivery.NoQueue);
+                tally.Refused += answers.Count(a => a == Delivery.Refused);
+                sent.AddRange(Enumerable.Range(first, parcels.Count).Where(i => answers[i - first] == Delivery.Taken));
+                progress.Report(sent.Count);
+                if (tally.Problem.Length > 0) break;
+            }
+        }
+        catch (RabbitException broken)
+        {
+            return new SentAgain(sent, $"{broken.Message} The last {Plans.ActionPlan.Messages(Window)} may have arrived, so check before you try again.");
+        }
+        return new SentAgain(sent, tally.Problem);
+    }
+
     private sealed class Tally
     {
+        public string Verb { get; set; } = "Resend";
+        public string CopyProblem { get; set; } = "";
         public int Done { get; set; }
         public int Unsure { get; set; }
         public int NoQueue { get; set; }
@@ -267,9 +364,10 @@ public sealed class RabbitBus : IBus
         public string Problem => string.Join(" ", new[]
         {
             Alike > 0 ? $"{Plans.ActionPlan.Messages(Alike)} over 32 KB can’t be told apart from others here." : "",
-            TooLarge > 0 ? $"{Plans.ActionPlan.Messages(TooLarge)} didn’t fit in one go. Resend fewer at a time." : "",
+            TooLarge > 0 ? $"{Plans.ActionPlan.Messages(TooLarge)} didn’t fit in one go. {Verb} fewer at a time." : "",
             NoQueue > 0 ? $"RabbitMQ found no queue for {Plans.ActionPlan.Messages(NoQueue)}." : "",
             Refused > 0 ? $"The queue refused {Plans.ActionPlan.Messages(Refused)}, perhaps because it is full." : "",
+            CopyProblem,
         }.Where(t => t.Length > 0));
     }
 
@@ -324,11 +422,11 @@ public sealed class RabbitBus : IBus
         }
     }
 
-    private static BasicProperties Fresh(IReadOnlyBasicProperties original)
+    private static BasicProperties Fresh(IReadOnlyBasicProperties original, bool keepsHistory = false)
     {
         var fresh = new BasicProperties(original) { Persistent = true };
         fresh.ClearUserId();
-        if (original.Headers is { } headers) fresh.Headers = headers.Where(h => !RabbitMessages.IsAdded(h.Key)).ToDictionary(h => h.Key, h => h.Value);
+        if (original.Headers is { } headers) fresh.Headers = headers.Where(h => !RabbitMessages.IsAdded(h.Key) || keepsHistory && RabbitMessages.IsHistory(h.Key)).ToDictionary(h => h.Key, h => h.Value);
         return fresh;
     }
 

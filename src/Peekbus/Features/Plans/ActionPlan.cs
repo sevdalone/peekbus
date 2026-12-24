@@ -2,7 +2,7 @@ using Peekbus.Features.Bus;
 
 namespace Peekbus.Features.Plans;
 
-public enum PlanAction { Resend, Delete, Purge }
+public enum PlanAction { Resend, Delete, Purge, SendAgain }
 
 public sealed record PlanStep(string Title, string Detail, string Change, bool IsWarning = false);
 
@@ -10,12 +10,16 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
 {
     private const int MostPlaces = 4;
 
+    public bool Removes => Action is PlanAction.Delete or PlanAction.Purge;
+    public bool MayKeepCopy => Removes && Count > 0 && Entity.ReadCost != ReadCost.UsesDelivery;
     public bool NeedsTypedCount => Action == PlanAction.Purge;
     public bool CanKeepIds => Action == PlanAction.Resend && !Entity.DetectsDuplicates && !Entity.IsRabbit;
     public string Destination { get; init; } = Entity.SendTarget;
     public string CautionWithCopy => Caution.Replace(" They can’t be recovered.", "").Replace("Deleted messages can’t be recovered.", "").Trim();
-    public string Verb => Action switch { PlanAction.Resend => "Resend", PlanAction.Delete => "Delete", _ => "Purge" };
-    public string Title => Count == 0 ? $"Nothing to {Verb.ToLowerInvariant()}" : $"{Verb} {(Action == PlanAction.Purge && Entity.MayHoldMore(Shelf) ? $"{Entity.CountText(Shelf)} messages" : Messages(Count))}";
+    public string Verb => Action switch { PlanAction.Resend => "Resend", PlanAction.Delete => "Delete", PlanAction.SendAgain => "Send", _ => "Purge" };
+    public string Title => Count == 0 ? $"Nothing to {Verb.ToLowerInvariant()}"
+        : Action == PlanAction.SendAgain ? $"Send {Messages(Count)} again"
+        : $"{Verb} {(Action == PlanAction.Purge && Entity.MayHoldMore(Shelf) ? $"{Entity.CountText(Shelf)} messages" : Messages(Count))}";
 
     public static ActionPlan Resend(BusEntity entity, long count, IReadOnlyList<BusEntity> all)
     {
@@ -33,6 +37,17 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
         return new ActionPlan(PlanAction.Resend, entity, Shelf.DeadLetters, count, steps,
             $"Service Bus can’t send to one subscription. Check that {Join(others)} can safely handle the same message twice.");
     }
+
+    public static ActionPlan SendAgain(BusEntity entity, long count, int unsure, IReadOnlyList<BusEntity> all)
+    {
+        var sent = entity.OnlyShelf == Shelf.DeadLetters
+            ? new ActionPlan(PlanAction.Resend, entity, Shelf.DeadLetters, count, [new PlanStep(entity.Name, "dead letters", $"{entity.DeadLetters:N0} to {entity.DeadLetters + count:N0}")], "")
+            : WithoutSource(Resend(entity, count, all));
+        var again = entity.OnlyShelf == Shelf.DeadLetters ? "" : "They arrive as new messages, so your apps process them again. ";
+        return sent with { Action = PlanAction.SendAgain, Caution = $"{again}{(unsure > 0 ? $"Up to {Messages(unsure)} may never have been removed, so check for duplicates first. " : "")}{sent.Caution}".Trim() };
+    }
+
+    private static ActionPlan WithoutSource(ActionPlan plan) => plan with { Steps = [.. plan.Steps.Skip(1)] };
 
     public static IReadOnlyList<long> MayGoBack(IReadOnlyList<BusMessage> messages, IReadOnlyList<BusEntity> all)
     {

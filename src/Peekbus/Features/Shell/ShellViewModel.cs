@@ -10,9 +10,11 @@ using Peekbus.Features.Connections;
 using Peekbus.Features.Entities;
 using Peekbus.Features.Export;
 using Peekbus.Features.Flow;
+using Peekbus.Features.Docker;
 using Peekbus.Features.Messages;
 using Peekbus.Features.Plans;
 using Peekbus.Features.Removed;
+using Peekbus.Features.Terminal;
 using Peekbus.Features.Trends;
 using Peekbus.Features.Settings;
 using Peekbus.Platform;
@@ -28,6 +30,7 @@ public sealed partial class ShellViewModel : ObservableObject
 {
     private const int LeastCountSeconds = 20;
     private const int CountRest = 10;
+    private static readonly TimeSpan CopiesCheckedEvery = TimeSpan.FromHours(1);
 
     private readonly ConnectionStore _store;
     private readonly INamespaceFinder _finder;
@@ -50,15 +53,20 @@ public sealed partial class ShellViewModel : ObservableObject
     private bool _isOpeningByIntent;
     private readonly TimeProvider _clock;
     private readonly DeadLetterWatch _watch = new();
+    private readonly TrendLog _trends = new();
+    private readonly IContainers _containers;
+    private DateTimeOffset _copiesChecked;
 
-    public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, IAzureAccounts accounts, IAiModels aiModels, TimeProvider clock)
+    public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, IAzureAccounts accounts, IAiModels aiModels, IContainers containers, TimeProvider clock)
     {
         _store = store;
         _finder = finder;
         _accounts = accounts;
         _aiModels = aiModels;
+        _containers = containers;
         _aiSettings = new AiSettings(folder);
         _clock = clock;
+        _copiesChecked = clock.GetUtcNow();
         _preferences = new PreferenceStore(folder);
         _writeLock = new WriteLock(clock, () => Connection is { } connection && _store.IsKeptReadOnly(connection));
         _writeLock.Last(_preferences.Read().UnlockLength);
@@ -78,12 +86,13 @@ public sealed partial class ShellViewModel : ObservableObject
         };
         Tree.Hovered += entity => _ = _bus?.Warm(entity, BestShelf(entity));
         Commands = new CommandBarViewModel(() => new CommandContext(_entities, Messages.Entity?.Key ?? "", _writeLock.IsOpen)
-            { OtherConnections = OtherConnections, UnlockLabel = _writeLock.IsBarred ? "" : _writeLock.UnlockLabel, CanExport = CanExport }, intent => _ = Run(intent));
+            { OtherConnections = OtherConnections, UnlockLabel = _writeLock.IsBarred ? "" : _writeLock.UnlockLabel, CanExport = CanExport, CanCompare = CanCompare, HasRemoved = HasRemoved }, intent => _ = Run(intent));
         Messages.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(MessagesViewModel.CheckedCount)) FollowSelection();
             if (change.PropertyName is nameof(MessagesViewModel.CheckedCount) or nameof(MessagesViewModel.Rows) or nameof(MessagesViewModel.ShownText)) OnPropertyChanged(nameof(ShowsExport));
             if (change.PropertyName is nameof(MessagesViewModel.CanChange) or nameof(MessagesViewModel.AsksFirst)) OnPropertyChanged(nameof(CanFix));
+            if (change.PropertyName is nameof(MessagesViewModel.Entity) or nameof(MessagesViewModel.Shelf)) ShowTrend();
             if (change.PropertyName == nameof(MessagesViewModel.Entity))
             {
                 ShowSubscriptions();
@@ -103,7 +112,7 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(OtherConnections))]
     private IReadOnlyList<Connection> _connections = [];
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectionName), nameof(IsConnected), nameof(CanRemove), nameof(IsSample), nameof(OtherConnections), nameof(IsProduction), nameof(MarkLabel))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectionName), nameof(IsConnected), nameof(CanRemove), nameof(IsSample), nameof(OtherConnections), nameof(IsProduction), nameof(MarkLabel), nameof(CanCompare))]
     private Connection? _connection;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsSample), nameof(IsAlerting))]
@@ -115,19 +124,19 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsChoosingSettings), nameof(IsSample), nameof(IsAlerting))]
     private SettingsViewModel? _settings;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlanning), nameof(IsInspecting))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlanning), nameof(IsInspecting), nameof(ShowsSide), nameof(RemovedSpan))]
     private PlanViewModel? _plan;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSearchingEverywhere), nameof(CanFix), nameof(IsReadingEntity))]
     private EverywhereViewModel? _everywhere;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsMapping), nameof(IsNotMapping), nameof(CanFix), nameof(IsReadingEntity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsMapping), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity))]
     private FlowMapViewModel? _flow;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsComparing), nameof(IsNotMapping), nameof(CanFix), nameof(IsReadingEntity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsComparing), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity))]
     private CompareViewModel? _compare;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsShowingRemoved), nameof(IsNotMapping), nameof(CanFix), nameof(IsReadingEntity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsShowingRemoved), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity))]
     private RemovedViewModel? _removed;
 
     [ObservableProperty]
@@ -181,6 +190,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public string ConnectionName => Connection?.Name ?? "No connection";
     public IReadOnlyList<Connection> OtherConnections => [.. Connections.Where(c => c.Id != Connection?.Id)];
     public bool IsConnected => Connection is not null;
+    public bool CanCompare => Connection is { Kind: not ConnectionKind.Sample };
     public bool CanRemove => Connection is { Kind: not ConnectionKind.Sample };
     public bool IsSample => Connection is { Kind: ConnectionKind.Sample } && IsWorking;
     public bool IsConnecting => Connect is not null && Settings is null;
@@ -206,7 +216,8 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsSearchingEverywhere => Everywhere is not null;
     public bool IsAskingAi => Ask is not null;
     public bool IsMapping => Flow is not null;
-    public bool IsNotMapping => Flow is null && Compare is null && Removed is null;
+    public bool ShowsSide => Flow is null && Compare is null && (Removed is null || Plan is not null);
+    public int RemovedSpan => Plan is null ? 3 : 1;
     public bool IsComparing => Compare is not null;
     public bool IsShowingRemoved => Removed is not null;
     public bool IsReadingEntity => Everywhere is null && Ask is null && Flow is null && Compose is null && Compare is null && Removed is null;
@@ -226,11 +237,38 @@ public sealed partial class ShellViewModel : ObservableObject
         if (value is null) Inspector.EndPreview();
     }
 
-    public async Task Start()
+    public async Task Start(OpenRequest? request = null)
     {
         Connections = _store.Load();
-        if (Connections.Count == 0) ShowConnect();
-        else await Enter(Connections[0]);
+        if (Named(request?.Name) is { } named) await Enter(named);
+        else if (Connections.Count == 0) ShowConnect();
+        else
+        {
+            var entering = Enter(Connections[0]);
+            if (request is { Folder.Length: > 0 }) SearchFolder(request.Folder);
+            await entering;
+            return;
+        }
+        if (request is { Folder.Length: > 0 }) SearchFolder(request.Folder);
+    }
+
+    private Connection? Named(string? name) => name is { Length: > 0 } ? OpenRequest.Find(Connections, name) : null;
+
+    public async Task Follow(OpenRequest request)
+    {
+        Connections = _store.Load();
+        if (request.Folder.Length > 0) SearchFolder(request.Folder);
+        else if (Named(request.Name) is { } named)
+        {
+            if (named.Id != Connection?.Id || _bus is null) await Use(named);
+            else LeaveForm();
+        }
+    }
+
+    private void SearchFolder(string folder)
+    {
+        ShowConnect();
+        Connect!.LookIn(folder);
     }
 
     [RelayCommand]
@@ -329,9 +367,8 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void ShowConnect()
     {
-        AiApps = null;
-        CloseSettings();
-        Connect = new ConnectViewModel(_store, _finder, _accounts, connection =>
+        LeaveForm();
+        Connect = new ConnectViewModel(_store, _finder, _accounts, _containers, connection =>
         {
             Connect = null;
             Connections = _store.Load();
@@ -395,6 +432,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _runs = new ScheduledRuns(_store, connection, _clock);
         Connection = connection;
         ShowLock();
+        HasRemoved = _store.CopiesOf(connection).Any;
         ShowEntities(_store.CachedEntities(connection));
         try
         {
@@ -423,6 +461,11 @@ public sealed partial class ShellViewModel : ObservableObject
         LeaveForm();
         Everywhere?.Close();
         Flow?.Close();
+        Compare?.Close();
+        Removed = null;
+        HasRemoved = false;
+        _trends.Forget();
+        Trend = null;
         _conversation?.Abandon();
         _conversation = Ask = null;
         Compose = null;
@@ -462,7 +505,7 @@ public sealed partial class ShellViewModel : ObservableObject
             Question = new Question("Messages are still being sent. Stop it or wait for it to finish first.", "", () => { });
             return;
         }
-        Question = new Question($"Forget {connection.Name}? This deletes its saved connection from this computer. Nothing changes {(connection.IsRabbit ? "in RabbitMQ" : "in Azure")}.", "Forget it", () => _ = Forget(connection));
+        Question = new Question($"Forget {connection.Name}? This deletes its saved connection{(HasRemoved ? " and the copies of messages you removed" : "")} from this computer. Nothing changes {(connection.IsRabbit ? "in RabbitMQ" : "in Azure")}.", "Forget it", () => _ = Forget(connection));
     }
 
     private async Task Forget(Connection connection)
@@ -494,13 +537,16 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private async Task RefreshAfterChange(PlanViewModel done)
     {
-        if (done.IsClean)
+        var isSendAgain = done.Plan.Action == PlanAction.SendAgain;
+        HasRemoved = Connection is { } connection && _store.CopiesOf(connection).Any;
+        if (Removed is { } removed) _ = removed.Read();
+        if (done.IsClean && !isSendAgain)
         {
             Messages.ForgetEdits(done.Plan.Entity, done.Sequences);
             if (Messages.Entity?.Key == done.Plan.Entity.Key && Messages.Shelf == done.Plan.Shelf)
                 Messages.RemoveRows(done.Plan.Action == PlanAction.Purge ? [.. Messages.Rows.Select(r => r.Message.Key)] : done.Sequences);
         }
-        await Recount(done.Plan.Entity);
+        await (isSendAgain ? RefreshCounts() : Recount(done.Plan.Entity));
         if (Messages.Entity?.Key == done.Plan.Entity.Key && await Messages.Reload(true) && await Messages.Whole) Messages.ForgetMissingEdits();
     }
 
@@ -531,6 +577,8 @@ public sealed partial class ShellViewModel : ObservableObject
             _countsRead = _clock.GetUtcNow();
             CountsEvery = TimeSpan.FromSeconds(Math.Max(LeastCountSeconds, CountRest * _clock.GetElapsedTime(started).TotalSeconds));
             ShowEntities(entities);
+            _trends.Read(entities, _countsRead);
+            ShowTrend();
             _store.Cache(connection, entities);
             var hasRisen = _watch.Read(entities);
             Alert = _watch.Alert;
@@ -561,7 +609,10 @@ public sealed partial class ShellViewModel : ObservableObject
         try
         {
             var counted = await bus.Recount(entity, _reading.Token);
-            if (bus == _bus) ShowEntities([.. _entities.Select(e => e.Key == counted.Key && e.Kind == counted.Kind ? counted : e)]);
+            if (bus != _bus) return;
+            ShowEntities([.. _entities.Select(e => e.Key == counted.Key && e.Kind == counted.Kind ? counted : e)]);
+            _trends.Read(_entities, _clock.GetUtcNow());
+            ShowTrend();
         }
         catch (OperationCanceledException)
         {
@@ -571,6 +622,8 @@ public sealed partial class ShellViewModel : ObservableObject
             if (bus == _bus) Problem = Friendly.Explain(failure);
         }
     }
+
+    private void ShowTrend() => Trend = _trends.Of(Messages.Entity, Messages.Shelf);
 
     private void ShowSubscriptions()
     {
@@ -605,10 +658,19 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         ShowLock();
         Compose?.Tick();
+        if (_clock.GetUtcNow() - _copiesChecked >= CopiesCheckedEvery) _ = DeleteOldCopies();
         if (IsRefreshing) return;
         Status = Problem.Length > 0 ? "Counts may be out of date"
             : _countsRead == default ? ""
             : (_clock.GetUtcNow() - _countsRead).TotalSeconds is var age and >= 5 ? $"Counts read {age:F0} s ago" : "Counts are current";
+    }
+
+    private async Task DeleteOldCopies()
+    {
+        _copiesChecked = _clock.GetUtcNow();
+        await Task.Run(_store.DeleteOldCopies);
+        HasRemoved = Connection is { } connection && _store.CopiesOf(connection).Any;
+        if (Removed is { } removed) await removed.Read();
     }
 
     [RelayCommand]
@@ -689,7 +751,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Compose = null;
         Everywhere?.Close();
         Ask = null;
-        Flow?.Close();
+        LeavePages();
         LeaveForm();
         _isOpeningByIntent = true;
         Tree.Select(entity);
@@ -744,7 +806,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void FollowSelection()
     {
-        if (Plan is not { IsReviewing: true, Plan.Action: not PlanAction.Purge } open) return;
+        if (Plan is not { IsReviewing: true, Plan.Action: PlanAction.Resend or PlanAction.Delete } open) return;
         if (!Messages.HasChecked)
         {
             Plan = null;
@@ -762,21 +824,25 @@ public sealed partial class ShellViewModel : ObservableObject
             .Select(r => new Edit(r.Message.Key, InspectorViewModel.Format(r.Message), edits[r.Message.Key]))];
     }
 
-    private void Review(ActionPlan plan, IReadOnlyList<long> targets)
+    private void Review(ActionPlan plan, IReadOnlyList<long> targets, KeptBatch? batch = null)
     {
-        if (_bus is null || Plan is { IsRunning: true }) return;
+        if (_bus is null || Connection is not { } connection || Plan is { IsRunning: true }) return;
         var review = new PlanViewModel(ConnectionName, plan, targets, EditsFor(plan, targets), _bus, _writeLock)
         {
             TakesFocus = Plan is null,
             KeepIds = Plan?.KeepIds ?? false,
             IsProduction = IsProduction,
+            KeepsCopy = Plan is { IsReviewing: true, KeepsCopy: true },
+            Copies = _store.CopiesOf(connection),
+            Batch = batch,
         };
+        review.SendAgainAsked += id => _ = SendAgain(connection, id);
         review.Unlocked += ShowLock;
         review.SettingsAsked += ShowSettings;
         review.Closed += changed =>
         {
             Plan = null;
-            if (changed) Messages.CheckAll(false);
+            if (changed && plan.Action != PlanAction.SendAgain) Messages.CheckAll(false);
         };
         review.PropertyChanged += (_, change) =>
         {
@@ -809,7 +875,7 @@ public sealed partial class ShellViewModel : ObservableObject
         LeaveForm();
         Compose = null;
         Ask = null;
-        Flow?.Close();
+        LeavePages();
         Everywhere?.Close();
         var search = new EverywhereViewModel(text, _bus,
             hit => _ = Open(hit.Entity, hit.Shelf, new MessageFilter("", text)), () => Everywhere = null);
@@ -848,7 +914,7 @@ public sealed partial class ShellViewModel : ObservableObject
         LeaveForm();
         Plan = null;
         Everywhere?.Close();
-        Flow?.Close();
+        LeavePages();
         Ask = null;
         if (!_drafts.TryGetValue(DraftKey(entity), out var draft))
         {
@@ -875,6 +941,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (_bus is not { } bus || Plan is { IsRunning: true }) return;
         LeaveForm();
         if (Flow is not null) return;
+        LeavePages();
         Plan = null;
         Compose = null;
         Everywhere?.Close();
@@ -882,6 +949,90 @@ public sealed partial class ShellViewModel : ObservableObject
         var map = new FlowMapViewModel(bus, (entity, shelf, text) => _ = Open(entity, shelf, new MessageFilter("", text)), () => Flow = null, Connection is { IsRabbit: true } ? BeforeReadingAll : null);
         map.Show(_entities);
         Flow = map;
+    }
+
+    private void LeavePages()
+    {
+        Flow?.Close();
+        Compare?.Close();
+        if (Removed is null) return;
+        if (Plan is { IsRunning: false }) Plan = null;
+        Removed = null;
+    }
+
+    private void ClearPage()
+    {
+        LeaveForm();
+        LeavePages();
+        Plan = null;
+        Compose = null;
+        Everywhere?.Close();
+        Ask = null;
+    }
+
+    [RelayCommand]
+    private void ShowCompare()
+    {
+        if (_bus is not { } bus || Connection is not { } connection || !CanCompare || Plan is { IsRunning: true }) return;
+        if (Compare is not null)
+        {
+            LeaveForm();
+            return;
+        }
+        ClearPage();
+        Compare = new CompareViewModel(connection, bus, [.. OtherConnections.Where(c => c.IsRabbit == connection.IsRabbit)], _store.Open, () => Compare = null);
+    }
+
+    [RelayCommand]
+    private async Task ShowRemoved()
+    {
+        if (_bus is null || Connection is not { } connection || Plan is { IsRunning: true }) return;
+        if (Removed is not null)
+        {
+            LeaveForm();
+            return;
+        }
+        ClearPage();
+        var page = Removed = new RemovedViewModel(_store.CopiesOf(connection), () => _entities, _clock, SendAgain, AskDelete, LeavePages);
+        await page.Read();
+    }
+
+    private void SendAgain(RemovedBatch batch)
+    {
+        if (batch.Target is not { } target || !batch.MaySend) return;
+        Review(ActionPlan.SendAgain(target, batch.Batch.Left, Math.Min(batch.Batch.Unsure, batch.Batch.Left), _entities), [], batch.Batch);
+    }
+
+    private async Task SendAgain(Connection connection, string id)
+    {
+        var copies = _store.CopiesOf(connection);
+        var batch = await Task.Run(() => copies.Find(id));
+        if (batch is null || Connection?.Id != connection.Id) return;
+        SendAgain(RemovedBatch.From(batch, _entities, _clock.GetUtcNow()));
+    }
+
+    private void AskDelete(RemovedBatch batch)
+    {
+        if (Connection is not { } connection || Plan is { IsRunning: true }) return;
+        var what = batch.Batch.Header is null ? "this copy" : $"the copy of {batch.What} from {batch.Place}";
+        Question = new Question($"Delete {what}? After that nobody can send {(batch.Batch.Saved == 1 ? "it" : "them")} again.", "Delete the copy", () => _ = DeleteCopy(connection, batch.Batch.Id));
+    }
+
+    private async Task DeleteCopy(Connection connection, string id)
+    {
+        try
+        {
+            if (Plan is { IsRunning: false } open && open.Batch?.Id == id) Plan = null;
+            var copies = _store.CopiesOf(connection);
+            await Task.Run(() => copies.Delete(id));
+            if (Connection?.Id != connection.Id) return;
+            HasRemoved = copies.Any;
+            if (Removed is { } page) await page.Read();
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            Problem = $"Peekbus couldn’t delete the copy. {failure.Message}";
+        }
     }
 
     [RelayCommand]
@@ -893,7 +1044,7 @@ public sealed partial class ShellViewModel : ObservableObject
         LeaveForm();
         Compose = null;
         Everywhere?.Close();
-        Flow?.Close();
+        LeavePages();
         _conversation ??= new AskViewModel(connection, bus, _entities, _aiModels, _aiSettings, _clock, () => Messages.Entity, name =>
         {
             if (_entities.FirstOrDefault(e => e.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } entity) _ = OpenEntity(entity);
@@ -956,6 +1107,12 @@ public sealed partial class ShellViewModel : ObservableObject
                 break;
             case Intent.FlowMap:
                 ShowFlow();
+                break;
+            case Intent.CompareConnections:
+                ShowCompare();
+                break;
+            case Intent.RemovedMessages:
+                await ShowRemoved();
                 break;
             case Intent.Settings:
                 ShowSettings();

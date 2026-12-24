@@ -10,10 +10,13 @@ A fast desktop app for Azure Service Bus and RabbitMQ, on Windows, macOS and Lin
 
 - **Find problems.** Dead letters are counted for every queue and subscription and grouped by error. Search one queue, or look for an order ID in all of them.
 - **Hear about new ones.** Peekbus tells you when dead letters pile up, also while you work in another app.
+- **See where it's heading.** A small line shows whether the open queue is growing or draining. Click it for a chart of dead letters and active messages since you connected.
 - **Fix them.** Edit a dead letter and resend it, delete it, or purge the queue. You review every change before it runs.
+- **Undo a delete or purge.** Tick **Keep a copy for 7 days** in the review, and you can send those messages again later. The copies are encrypted and stay on your computer.
 - **Export them.** Save the messages you pick to a JSON or CSV file.
 - **Send messages.** Write a new one or copy an old one. On Service Bus, send it now, at a set time, or repeatedly. On RabbitMQ, send it to a queue or an exchange and see which queues get it.
 - **See the flow.** One map shows how messages travel: topics, subscriptions and queues on Service Bus, exchanges and queues on RabbitMQ. Trace an ID to where it is waiting.
+- **Compare two connections.** See which queues, topics, subscriptions and rules are missing or set differently, for example between test and production. It only reads settings, never messages.
 - **Say what you want.** Press ⌘K or Ctrl K and type `resend billing where error is Timeout`.
 - **Ask AI, if you like.** Use a model on your own computer or a cloud service with your own key. Claude Code, Codex and other AI apps can read the connections you allow, through a built-in MCP server.
 
@@ -35,6 +38,8 @@ The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt
 
 Choose **Open sample shop** to try everything on made-up data, without Azure. Or choose **Search a project** and pick your code: Peekbus lists the addresses in its settings files.
 
+Running a broker in Docker? **Look in Docker** lists the RabbitMQ and Service Bus emulator containers on your computer, ready to connect. Peekbus asks Docker only when you click, and never shows a password.
+
 ### Azure Service Bus
 
 Paste a connection string, or sign in with a Microsoft account through your browser or the Azure CLI and pick a namespace from the list. You need Manage rights, or the **Azure Service Bus Data Owner** role.
@@ -52,11 +57,21 @@ RabbitMQ works differently from Service Bus in a few ways:
 
 The [manual](docs/MANUAL.md) covers the rest.
 
+### From the terminal
+
+Set up the `peekbus` command once, as the [manual](docs/MANUAL.md#open-from-the-terminal) shows. Then:
+
+```sh
+peekbus              # open Peekbus, or bring its window forward
+peekbus shop-test    # open the saved connection shop-test
+peekbus .            # search this folder for connections
+```
+
 ## Safety and privacy
 
 - Every connection opens read-only. Changes need an unlock, which ends after 10 minutes. You can also turn changes off for a connection in Settings.
 - Connection strings, passwords, sign-ins and API keys stay in your system's keychain. On Windows, the Microsoft sign-in is in an encrypted file that only your account can read.
-- Message contents are written to disk only when you export them, and Peekbus collects no usage data.
+- Message contents are written to disk only when you export them or tick **Keep a copy for 7 days**. Those copies are encrypted, with the key in your keychain, and deleted after 7 days. Peekbus collects no usage data.
 - AI only reads. Nothing goes to a cloud model until you allow it for that connection. For RabbitMQ, AI sees the names and counts of queues, never messages.
 
 ## Speed

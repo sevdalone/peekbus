@@ -30,6 +30,30 @@ Choose **Search a project** at the bottom of the connect screen and pick the fol
 
 Peekbus reads JSON, YAML, XML, `.config`, `.env`, TOML, INI and similar files up to 1 MB. It skips links, build output and downloaded packages such as `node_modules`. It reads only the folder you choose, only when you choose it, and sends nothing. A password is saved, in the system keychain, only when you connect.
 
+### Find brokers in Docker
+
+Choose **Look in Docker** at the bottom of the connect screen. Peekbus lists the RabbitMQ and Service Bus emulator containers that are running on this computer. Pick one and choose **Connect**.
+
+Peekbus runs `docker ps` and `docker inspect` when you click, never by itself. It reads the user and password RabbitMQ was started with and never shows the password. If the password comes from a file, Peekbus fills in the rest and you type it.
+
+A RabbitMQ container must publish its management port, 15672, and the emulator needs ports 5672 and 5300. Peekbus names the containers that don't.
+
+### Open from the terminal
+
+| Command | What it does |
+|---|---|
+| `peekbus` | Opens Peekbus, or brings its window forward |
+| `peekbus shop-test` | Opens the saved connection with that name |
+| `peekbus .` | Searches this folder for connections. Any folder path with a `/` works too |
+
+Set up the command once:
+
+- **Mac:** `sudo ln -s /Applications/Peekbus.app/Contents/MacOS/Peekbus /usr/local/bin/peekbus`, if Peekbus is in Applications.
+- **Linux:** `ln -s <the folder you unpacked>/Peekbus ~/.local/bin/peekbus`.
+- **Windows:** add the folder with `Peekbus.exe` to your `Path`.
+
+Peekbus refuses connection strings and addresses here, because your terminal would keep them in its history.
+
 ## RabbitMQ
 
 1. Choose **RabbitMQ** on the connect screen and type the address you open in a browser to manage the server, for example `http://localhost:15672`. The management plugin must be on.
@@ -117,6 +141,8 @@ Press ⌘K (Ctrl K on Windows and Linux) and say what you want:
 | `find ORD-1 everywhere` | Searches every queue and subscription, dead letters first |
 | `send to refunds` | Starts a new message |
 | `export` | Saves the selected messages, or all in the list, to a file |
+| `compare` | Compares this connection with another one |
+| `removed messages` | Lists the copies you kept, when there are any |
 | `flow map` | Shows how topics, subscriptions and queues connect |
 | `why is billing failing?` | Asks AI, see below |
 | `switch to shop-dev` | Opens another saved connection |
@@ -222,7 +248,30 @@ The file isn't encrypted. On a Mac and Linux, only your user account can open it
 
 ## Purge
 
-Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the number of messages to confirm, and Enter runs it. It can't be undone. Live messages can only be purged together; to delete single messages, use the dead letters. If another app is working on some of the messages, Peekbus says that messages are left.
+Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the number of messages to confirm, and Enter runs it. It can't be undone, unless you [keep a copy](#keep-a-copy-and-send-it-again). Live messages can only be purged together; to delete single messages, use the dead letters. If another app is working on some of the messages, Peekbus says that messages are left.
+
+## Keep a copy and send it again
+
+The review of a delete or purge offers **Keep a copy for 7 days**. It is off until you tick it. Peekbus then saves each group of messages before it removes them. If a copy can't be saved, those messages stay in the queue.
+
+**Removed messages**, above **Flow map**, lists the copies of this connection. It shows when there are any.
+
+- **Send again** opens a review that says where the messages go. They arrive as new messages, so your apps process them again. Service Bus can't put a message back into the dead letters. A copy from a subscription goes to the topic, so other subscriptions can get the messages too. On RabbitMQ the messages go back to the queue they were removed from.
+- If sending stops halfway, the entry keeps the rest, and **Send again** sends only those. If the connection breaks at that moment, check the queue first, because the last few may have arrived.
+- "May still be there" on an entry means that Peekbus saved a message but couldn't confirm that it was removed. Check the queue before you send it again.
+- The trash button deletes a copy. Forgetting the connection deletes all of its copies.
+
+One delete or purge keeps up to 1 GB of copies, then stops. Run it again to go on with the rest. Copies aren't offered for RabbitMQ queues where every read uses up a delivery.
+
+## Counts over time
+
+Peekbus remembers the counts it reads while a connection is open. After four readings, a small line next to the tabs says whether the queue is growing or draining. Click it for one chart of dead letters and one of active messages. Closing or switching the connection forgets them. Small windows hide the line.
+
+## Compare two connections
+
+Open the menu on the connection's name, choose **Compare with another connection** and pick the other one. Peekbus lists what exists in only one of them, then every setting that differs: lock time, tries, expiry, forwarding, sessions, rules and so on. On RabbitMQ it compares queues, exchanges and bindings. Filter the list by name.
+
+You can compare Service Bus with Service Bus, and RabbitMQ with RabbitMQ. Peekbus only reads settings, and never opens a message. The other connection closes again after it is read.
 
 ## Keys
 
@@ -265,6 +314,7 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 - The theme and how long an unlock lasts: `settings.json` in the same folder. Whether a connection allows changes is kept with the connection.
 - The names of the tenants your browser accounts can read, never their tokens: a file in the same folder. **Sign out** removes them.
 - After a crash: `last-crash.txt` in the same folder, with the version, the system, the kind of error and where in Peekbus it happened. It has no error messages, because those can hold names or message contents. Peekbus mentions it once at the next start and sends it nowhere. A crash inside the operating system's own code may leave no file.
-- Message bodies: written to disk only when you export them.
+- Message bodies: written to disk only when you export them or tick **Keep a copy for 7 days**. Copies are in the `removed` folder of the same folder, encrypted with AES-256. The key is in your keychain. Peekbus deletes a copy after 7 days, or at its next start if it was closed.
+- Counts over time: only in memory.
 - Edits, questions and answers: never written to disk.
 - No telemetry.

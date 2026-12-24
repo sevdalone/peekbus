@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Azure;
 using Azure.Core;
+using Azure.Core.Amqp;
 using Azure.Identity;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
@@ -21,7 +22,7 @@ public sealed class AzureBus : IBus
     private static readonly TimeSpan SessionWait = TimeSpan.FromSeconds(10);
 
     private const int MostReaders = 64;
-    private const string EmulatorKey = "SAS_KEY_VALUE";
+    internal const string EmulatorKey = "SAS_KEY_VALUE";
 
     private readonly ServiceBusClient _client;
     private readonly ServiceBusAdministrationClient _admin;
@@ -220,6 +221,26 @@ public sealed class AzureBus : IBus
         })];
     }
 
+    public async Task<IReadOnlyList<Described>> Describe(CancellationToken cancel)
+    {
+        await _pace.TakeLast(2 * ManagementCredits, cancel);
+        var queues = Collect(_admin.GetQueuesAsync(cancel), cancel);
+        var topics = await Collect(_admin.GetTopicsAsync(cancel), cancel);
+        var subscriptions = new List<Described>[topics.Count];
+        await Parallel.ForAsync(0, topics.Count, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancel }, async (i, token) =>
+        {
+            await _pace.TakeLast(ManagementCredits, token);
+            var found = new List<Described>();
+            foreach (var subscription in await Collect(_admin.GetSubscriptionsAsync(topics[i].Name, token), token))
+            {
+                await _pace.TakeLast(ManagementCredits, token);
+                found.Add(AzureSettings.Of(subscription, await Collect(_admin.GetRulesAsync(topics[i].Name, subscription.SubscriptionName, token), token)));
+            }
+            subscriptions[i] = found;
+        });
+        return [.. (await queues).Select(AzureSettings.Of), .. topics.Select(AzureSettings.Of), .. subscriptions.SelectMany(s => s)];
+    }
+
     internal static string EntityName(string? target) =>
         target is null ? "" : Uri.TryCreate(target, UriKind.Absolute, out var address) && address.Host.Length > 0 ? Uri.UnescapeDataString(address.AbsolutePath).Trim('/') : target;
 
@@ -285,6 +306,58 @@ public sealed class AzureBus : IBus
             return left == 0 ? 0 : throw new InvalidOperationException($"Service Bus kept {left} of these messages. Refresh and try again.");
         }, cancel);
 
+    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) =>
+        Sweep(entity, sequences, false, progress, async (receiver, matched) =>
+        {
+            await _pace.Take(matched.Count, cancel);
+            await keep([.. matched.Select(Pack)]);
+            var left = await CompleteAll(receiver, matched);
+            return left == 0 ? 0 : throw new InvalidOperationException($"Service Bus kept {left} of these messages. Refresh and try again.");
+        }, cancel);
+
+    private static ReadOnlyMemory<byte> Pack(ServiceBusReceivedMessage message)
+    {
+        try
+        {
+            return message.GetRawAmqpMessage().ToBytes().ToMemory();
+        }
+        catch (Exception unknown) when (unknown is NotSupportedException or System.Runtime.Serialization.SerializationException or ArgumentException)
+        {
+            throw new CopyFailedException($"Peekbus can’t copy message {message.SequenceNumber}, so it stopped.");
+        }
+    }
+
+    private static ServiceBusReceivedMessage Unpack(ReadOnlyMemory<byte> copy) =>
+        ServiceBusReceivedMessage.FromAmqpMessage(AmqpAnnotatedMessage.FromBytes(BinaryData.FromBytes(copy)), BinaryData.FromBytes(Guid.Empty.ToByteArray()));
+
+    public async Task<SentAgain> SendAgain(BusEntity entity, IReadOnlyList<ReadOnlyMemory<byte>> copies, IProgress<int> progress, CancellationToken cancel)
+    {
+        var sent = new List<int>();
+        try
+        {
+            var messages = copies.Select(Unpack).ToList();
+            var places = new Dictionary<ServiceBusReceivedMessage, int>();
+            for (var i = 0; i < messages.Count; i++) places[messages[i]] = i;
+            await using var sender = _client.CreateSender(entity.SendTarget);
+            foreach (var chunk in entity.IsPartitioned ? messages.GroupBy(PartitionOf).SelectMany(ChunkBySize) : ChunkBySize(messages))
+            {
+                await _pace.Take(chunk.Sum(Credits), cancel);
+                await sender.SendMessagesAsync(chunk.Select(m => Copy(m, ResendOptions.Default)), CancellationToken.None);
+                sent.AddRange(chunk.Select(m => places[m]));
+                progress.Report(sent.Count);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return new SentAgain(sent, "Stopped before finishing.");
+        }
+        catch (Exception failure) when (failure is ServiceBusException or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+        {
+            return new SentAgain(sent, FirstLine(failure));
+        }
+        return new SentAgain(sent, "");
+    }
+
     private async Task<BatchOutcome> Sweep(
         BusEntity entity, IReadOnlyCollection<long> sequences, bool byPartition, IProgress<int> progress,
         Func<ServiceBusReceiver, IReadOnlyList<ServiceBusReceivedMessage>, Task<int>> act, CancellationToken cancel)
@@ -340,7 +413,7 @@ public sealed class AzureBus : IBus
                     {
                         lock (gate)
                         {
-                            failures++;
+                            failures = failure is CopyFailedException ? FailuresBeforeStopping : failures + 1;
                             problem = FirstLine(failure);
                             held.AddRange(chunk);
                             foreach (var message in chunk) wanted.Remove(message.SequenceNumber);
@@ -500,23 +573,30 @@ public sealed class AzureBus : IBus
             }
         });
 
-    public async Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel)
+    public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel) => Clear(entity, shelf, null, progress, cancel);
+
+    public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) => Clear(entity, shelf, keep, progress, cancel);
+
+    private async Task<BatchOutcome> Clear(BusEntity entity, Shelf shelf, KeepCopies? keep, IProgress<int> progress, CancellationToken cancel)
     {
         var done = 0;
+        var stuck = 0;
+        var saved = new HashSet<long>();
+        var mode = keep is null ? ServiceBusReceiveMode.ReceiveAndDelete : ServiceBusReceiveMode.PeekLock;
         try
         {
             if (entity.RequiresSession && shelf == Shelf.Active)
             {
                 while (await HoldsMore(entity, shelf, cancel))
                 {
-                    await using var session = await NextSession(entity, cancel);
+                    await using var session = await NextSession(entity, mode, cancel);
                     if (session is null) return new BatchOutcome(done, 0, 0, "Another app is using the sessions that are left. Try again when it’s done.");
                     await Empty(session);
                 }
             }
             else
             {
-                await using var receiver = Receiver(entity, shelf, ServiceBusReceiveMode.ReceiveAndDelete);
+                await using var receiver = Receiver(entity, shelf, mode);
                 await Empty(receiver);
                 if (await HoldsActive(entity, shelf, cancel)) return new BatchOutcome(done, 0, 0, "Some messages are still there. Another app may be working on them, or new ones arrived. Try again to delete the rest.");
             }
@@ -529,6 +609,26 @@ public sealed class AzureBus : IBus
         catch (Exception failure) when (failure is ServiceBusException or InvalidOperationException or UnauthorizedAccessException)
         {
             return new BatchOutcome(done, 0, 0, FirstLine(failure));
+        }
+
+        async Task KeepThenRemove(ServiceBusReceiver receiver, IReadOnlyList<ServiceBusReceivedMessage> batch, KeepCopies save)
+        {
+            try
+            {
+                await _pace.Take(batch.Count, cancel);
+                var fresh = batch.Where(m => !saved.Contains(m.SequenceNumber)).ToList();
+                if (fresh.Count > 0) await save([.. fresh.Select(Pack)]);
+                saved.UnionWith(fresh.Select(m => m.SequenceNumber));
+            }
+            catch (Exception stopped) when (stopped is CopyFailedException or OperationCanceledException)
+            {
+                await ReleaseAll(receiver, [.. batch]);
+                throw;
+            }
+            var left = await CompleteAll(receiver, batch);
+            stuck = left == batch.Count ? stuck + 1 : 0;
+            done += batch.Count - left;
+            if (stuck == FailuresBeforeStopping) throw new InvalidOperationException($"Service Bus kept {Plans.ActionPlan.Messages(left)}. Refresh and try again.");
         }
 
         async Task Empty(ServiceBusReceiver receiver)
@@ -545,7 +645,8 @@ public sealed class AzureBus : IBus
                     continue;
                 }
                 emptyReads = 0;
-                done += batch.Count;
+                if (keep is null) done += batch.Count;
+                else await KeepThenRemove(receiver, batch, keep);
                 progress.Report(done);
                 if (batch.Count < BatchSize && !entity.IsPartitioned && !await HoldsMore(entity, shelf, cancel)) return;
             }
@@ -569,11 +670,11 @@ public sealed class AzureBus : IBus
         return page;
     }
 
-    private async Task<ServiceBusReceiver?> NextSession(BusEntity entity, CancellationToken cancel)
+    private async Task<ServiceBusReceiver?> NextSession(BusEntity entity, ServiceBusReceiveMode mode, CancellationToken cancel)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(SessionWait);
-        var options = new ServiceBusSessionReceiverOptions { ReceiveMode = ServiceBusReceiveMode.ReceiveAndDelete };
+        var options = new ServiceBusSessionReceiverOptions { ReceiveMode = mode };
         try
         {
             return entity.Kind == EntityKind.Subscription

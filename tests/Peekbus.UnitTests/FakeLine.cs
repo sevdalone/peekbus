@@ -16,7 +16,7 @@ internal sealed class FakeLine : IRabbitLine
     public int BreaksAfter { get; set; } = int.MaxValue;
     public int Holds { get; private set; }
 
-    public Task<IRabbitHold> Hold(BusEntity queue, int most, IReadOnlyCollection<long> wanted, CancellationToken cancel)
+    public Task<IRabbitHold> Hold(BusEntity queue, int most, IReadOnlyCollection<long>? wanted, CancellationToken cancel)
     {
         if (!IsReachable) throw new RabbitUnreachable("Can’t reach amqp://localhost:5672, the address apps use for messages. If it is somewhere else, add this connection again and type it under Messages address.");
         Holds++;

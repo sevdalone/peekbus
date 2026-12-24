@@ -16,8 +16,11 @@ public sealed partial class MessagesView : UserControl
         SizeChanged += (_, change) =>
         {
             Classes.Set("narrow", change.NewSize.Width < 620);
-            SearchBox.Width = Math.Clamp(change.NewSize.Width - 236, 120, 260);
+            TrendPlace.IsVisible = change.NewSize.Width >= 620;
+            FitSearch();
         };
+        DeadTab.SizeChanged += (_, _) => FitSearch();
+        ActiveTab.SizeChanged += (_, _) => FitSearch();
         Table.AddHandler(KeyDownEvent, OnTableKey, RoutingStrategies.Tunnel);
         Table.SelectionChanged += (_, _) => Dispatcher.UIThread.Post(KeepFocus, DispatcherPriority.Loaded);
         Table.AddHandler(PointerPressedEvent, OnTablePress, RoutingStrategies.Tunnel);
@@ -27,6 +30,15 @@ public sealed partial class MessagesView : UserControl
         SearchBox.AddHandler(KeyDownEvent, OnSearchKey, RoutingStrategies.Tunnel);
     }
 
+    private void FitSearch()
+    {
+        var tabs = new[] { DeadTab, ActiveTab }.Where(t => t.IsVisible).Sum(t => t.Bounds.Width + t.Margin.Left + t.Margin.Right);
+        SearchBox.Width = Math.Clamp(Bounds.Width - SideMargins - tabs, 72, 260);
+        SearchBox.PlaceholderText = SearchBox.Width < RoomForFullHint ? "Search" : "Search messages";
+    }
+
+    private const double SideMargins = 40;
+    private const double RoomForFullHint = 160;
     private readonly ExportView _export = new();
 
     private Flyout ExportFlyout => (Flyout)Resources["ExportFlyout"]!;

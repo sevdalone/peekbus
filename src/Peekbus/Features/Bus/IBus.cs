@@ -1,5 +1,11 @@
 namespace Peekbus.Features.Bus;
 
+public delegate Task KeepCopies(IReadOnlyList<ReadOnlyMemory<byte>> messages);
+
+public sealed class CopyFailedException(string message) : InvalidOperationException(message);
+
+public sealed record SentAgain(IReadOnlyList<int> Sent, string Problem);
+
 public interface IBus : IAsyncDisposable
 {
     const int QuickRead = 250;
@@ -16,4 +22,8 @@ public interface IBus : IAsyncDisposable
     Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel);
     Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel);
     Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel);
+    Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException("This connection can’t keep copies.");
+    Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException("This connection can’t keep copies.");
+    Task<SentAgain> SendAgain(BusEntity entity, IReadOnlyList<ReadOnlyMemory<byte>> copies, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException("This connection can’t send copies.");
+    Task<IReadOnlyList<Described>> Describe(CancellationToken cancel) => throw new NotSupportedException("This connection can’t be compared.");
 }

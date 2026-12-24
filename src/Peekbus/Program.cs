@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Peekbus.Features.Ai;
+using Peekbus.Features.Terminal;
 using Peekbus.Platform;
 
 namespace Peekbus;
@@ -14,6 +15,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        var from = Environment.CurrentDirectory;
         Environment.CurrentDirectory = AppContext.BaseDirectory;
         FindCommandLineTools();
         if (args.FirstOrDefault() is McpHost.Word or McpHost.EarlierSwitch)
@@ -21,6 +23,7 @@ internal static class Program
             McpHost.Run().GetAwaiter().GetResult();
             return 0;
         }
+        if (!args.Contains(MeasureStartup) && TerminalStart.Finish(args, from) is { } answer) return answer;
         AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
         {
             if (crash.ExceptionObject is Exception failure) new CrashFile(AppFolder.Default()).Save(failure, DateTimeOffset.Now);
@@ -32,7 +35,7 @@ internal static class Program
     {
         if (!OperatingSystem.IsMacOS()) return;
         var path = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
-        var missing = new[] { "/opt/homebrew/bin", "/usr/local/bin" }.Except(path.Split(':'));
+        var missing = new[] { "/opt/homebrew/bin", "/usr/local/bin", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".docker/bin"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".orbstack/bin") }.Except(path.Split(':'));
         Environment.SetEnvironmentVariable("PATH", string.Join(':', missing.Prepend(path)));
     }
 

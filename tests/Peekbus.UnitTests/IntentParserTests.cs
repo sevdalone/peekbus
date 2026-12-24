@@ -86,6 +86,17 @@ public class IntentParserTests
     public void Unfinished_input_never_throws(string text) => IntentParser.Suggest(text, Context("orders/billing"));
 
     [Fact]
+    public void Comparing_and_removed_messages_are_offered_when_they_can_open()
+    {
+        var context = Context() with { CanCompare = true, HasRemoved = true };
+        Assert.IsType<Intent.CompareConnections>(IntentParser.Suggest("compare", context)[0].Intent);
+        Assert.IsType<Intent.CompareConnections>(IntentParser.Suggest("compare with another", context)[0].Intent);
+        Assert.IsType<Intent.RemovedMessages>(IntentParser.Suggest("removed messages", context)[0].Intent);
+        Assert.IsType<Intent.Ask>(IntentParser.Suggest("compare billing and audit", context)[0].Intent);
+        Assert.DoesNotContain(IntentParser.Suggest("removed messages", Context()), s => s.Intent is Intent.RemovedMessages);
+    }
+
+    [Fact]
     public void Suggestions_stay_within_a_frame_for_a_huge_namespace()
     {
         var many = Enumerable.Range(0, 10_000).Select(i => new BusEntity(EntityKind.Subscription, $"handler-{i}", $"topic-{i % 400}") { DeadLetters = i % 9 }).ToArray();

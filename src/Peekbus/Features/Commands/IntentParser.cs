@@ -9,6 +9,8 @@ public sealed record CommandContext(IReadOnlyList<BusEntity> Entities, string Cu
     public IReadOnlyList<Connection> OtherConnections { get; init; } = [];
     public string UnlockLabel { get; init; } = "";
     public bool CanExport { get; init; }
+    public bool CanCompare { get; init; }
+    public bool HasRemoved { get; init; }
 }
 
 public static class IntentParser
@@ -52,7 +54,7 @@ public static class IntentParser
             Verb.Send => Sends(rest, context),
             _ => Opens(input, context).Concat(FindHere(input, context)),
         };
-        if (IsQuestion(input, first, rest)) return [Ask(input, first, rest), .. suggestions.Take(Limit - 1)];
+        if (IsQuestion(input, first, rest) && !Actions(input, context).Any()) return [Ask(input, first, rest), .. suggestions.Take(Limit - 1)];
         return [.. Actions(input, context).Concat(suggestions).Take(Limit)];
     }
 
@@ -68,7 +70,7 @@ public static class IntentParser
             .Select(e => Open(e, Shelf.DeadLetters));
         var current = Current(context);
         var here = current is { DeadLetters: > 0, MayFix: true } ? [Resend(current, MessageFilter.None)] : Array.Empty<Suggestion>();
-        return [.. worst, .. here, .. AllActions(context).Where(a => a.Intent is not (Intent.AiApps or Intent.Export))];
+        return [.. worst, .. here, .. AllActions(context).Where(a => a.Intent is not (Intent.AiApps or Intent.Export or Intent.CompareConnections))];
     }
 
     private static IEnumerable<Suggestion> AllActions(CommandContext context) =>
@@ -78,6 +80,8 @@ public static class IntentParser
         .. context.CanExport ? new Suggestion[] { new("Export messages", "Save these messages to a JSON or CSV file", "download", new Intent.Export()) } : [],
         new("Ask AI", "Ask about queues, errors and messages in plain words", "message-question", new Intent.Ask("")),
         new("Flow map", "See how topics, subscriptions and queues connect", "route", new Intent.FlowMap()),
+        .. context.HasRemoved ? new Suggestion[] { new("Removed messages", "Copies of what you deleted or purged here", "history", new Intent.RemovedMessages()) } : [],
+        .. context.CanCompare ? new Suggestion[] { new("Compare with another connection", "See what is missing or set differently", "columns", new Intent.CompareConnections()) } : [],
         new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
         new("Add a connection", "Azure Service Bus or RabbitMQ", "plus", new Intent.Connect()),
         new("AI apps", "Let Claude Code and other AI apps read this connection", "plug", new Intent.AiApps()),

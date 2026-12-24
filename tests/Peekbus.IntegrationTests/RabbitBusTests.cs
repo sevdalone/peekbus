@@ -16,7 +16,7 @@ public abstract class RabbitServer(string image) : IAsyncLifetime
     private HttpClient? _client;
 
     private HttpClient Client => _client ??= new HttpClient { BaseAddress = Address(), DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String("guest:guest"u8)) } };
-    private Uri Address() => new($"http://{_container.Hostname}:{_container.GetMappedPublicPort(ManagementPort)}/");
+    public Uri Address() => new($"http://{_container.Hostname}:{_container.GetMappedPublicPort(ManagementPort)}/");
 
     public RabbitBus Bus(string user = "guest", string password = "guest", string host = "/") => new(new RabbitAddress(Address(), user, host) { Messages = $"amqp://{_container.Hostname}:{_container.GetMappedPublicPort(MessagesPort)}" }, password);
     public Uri MessagesUri => new($"amqp://guest:guest@{_container.Hostname}:{_container.GetMappedPublicPort(MessagesPort)}");
@@ -186,6 +186,51 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         Assert.Equal(115, (await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default)).Count);
         Assert.Equal(115, (await bus.Purge(failed, Shelf.DeadLetters, Quiet, default)).Done);
         Assert.Empty(await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default));
+    }
+
+    [Theory, InlineData("classic"), InlineData("quorum")]
+    public async Task Removed_messages_with_a_copy_can_be_sent_again_whole(string type)
+    {
+        await using var bus = current.Bus();
+        var (_, failed) = await Failures(bus, type, 90, 40_000);
+        var before = await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default);
+        var copies = new List<ReadOnlyMemory<byte>>();
+        KeepCopies keep = messages => { copies.AddRange(messages); return Task.CompletedTask; };
+        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.DeleteDeadLetters(failed, [before[3].Key, before[50].Key], keep, Quiet, default));
+        Assert.Equal(new BatchOutcome(88, 0, 0, ""), await bus.Purge(failed, Shelf.DeadLetters, keep, Quiet, default));
+        Assert.Equal(90, copies.Count);
+        Assert.Equal(0, (await bus.Recount(failed, default)).DeadLetters);
+        var sent = await bus.SendAgain(failed, copies, Quiet, default);
+        Assert.Equal((90, ""), (sent.Sent.Count, sent.Problem));
+        var back = await bus.Peek(await Listed(bus, failed.Name, 90), Shelf.DeadLetters, 0, 1000, default);
+        Assert.Equal(before.Select(m => (m.MessageId, m.FullSize, m.Text, m.Subject, m.Origin, m.DeadLetterReason)).Order(), back.Select(m => (m.MessageId, m.FullSize, m.Text, m.Subject, m.Origin, m.DeadLetterReason)).Order());
+        Assert.All(back, m => Assert.Equal(["attempt", "deep", "rate", "tenant", "vip"], m.Properties.Where(p => p.IsOwn).Select(p => p.Name).Order()));
+    }
+
+    [Fact]
+    public async Task Docker_lists_a_running_server_with_its_ports()
+    {
+        var answer = await new Peekbus.Features.Docker.Containers().Find(TestContext.Current.CancellationToken);
+        var found = answer.Findings.Single(f => f.Address.Length > 0 && new Uri(f.Address).Port == current.Address().Port);
+        Assert.Equal(("guest", "/", true), (found.User, found.VirtualHost, found.IsReady));
+        await using var bus = new RabbitBus(new RabbitAddress(new Uri(found.Address), found.User, found.VirtualHost) { Messages = found.Messages }, found.Secret);
+        await bus.Check(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Describes_queues_exchanges_and_bindings()
+    {
+        await using var bus = current.Bus();
+        var name = $"described-{Guid.NewGuid():N}";
+        await current.Call(HttpMethod.Put, $"api/queues/%2F/{name}", """{"durable":true,"arguments":{"x-queue-type":"quorum","x-message-ttl":60000,"x-delivery-limit":5}}""");
+        await current.Call(HttpMethod.Put, $"api/exchanges/%2F/{name}", """{"type":"topic","durable":true}""");
+        await current.Call(HttpMethod.Post, $"api/bindings/%2F/e/{name}/q/{name}", """{"routing_key":"order.*"}""");
+        var all = await bus.Describe(default);
+        var queue = all.Single(d => d.What == "Queue" && d.Name == name);
+        Assert.Superset(new HashSet<Setting> { new("Type", "quorum"), new("Survives a restart", "Yes"), new("Messages expire after", "1 minute"), new("Tries before dead letter", "5") }, queue.Settings.ToHashSet());
+        Assert.Contains(new Setting("Type", "topic"), all.Single(d => d.What == "Exchange" && d.Name == name).Settings);
+        Assert.Contains(all, d => d.What == "Binding, order.*" && d.Name == $"{name} to {name}");
+        Assert.DoesNotContain(all, d => d.Name.StartsWith("amq.", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -10,6 +10,7 @@ using System.Text.Json;
 using Peekbus.Features.Ai;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Connections;
+using Peekbus.Features.Docker;
 using Peekbus.Features.Shell;
 using Peekbus.Platform;
 
@@ -107,6 +108,17 @@ internal sealed class FakeAi : IAiModels, IChatModel
     }
 }
 
+internal sealed class FakeContainers : IContainers
+{
+    public DockerAnswer Answer { get; set; } = new(DockerState.Running, [], "");
+    public int Looks { get; private set; }
+    public Task<DockerAnswer> Find(CancellationToken cancel)
+    {
+        Looks++;
+        return Task.FromResult(Answer);
+    }
+}
+
 internal sealed class SlowBus : IBus
 {
     private readonly SampleBus _inner = new(TimeProvider.System);
@@ -116,6 +128,9 @@ internal sealed class SlowBus : IBus
     public IReadOnlyList<BusEntity>? Entities { get; init; }
     public TaskCompletionSource? Rest { get; init; }
     public int Dead { get; init; }
+    public Func<Task<IReadOnlyList<Described>>>? Settings { get; init; }
+    public bool IsClosed { get; private set; }
+    public Task<IReadOnlyList<Described>> Describe(CancellationToken cancel) => Settings!();
     public Func<bool, bool> Slowed { get; set; } = _ => false;
     public bool IsSlowed(bool countsToo) => Slowed(countsToo);
 
@@ -143,7 +158,11 @@ internal sealed class SlowBus : IBus
     public Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel) => _inner.Send(target, message, times, progress, cancel);
     public Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel) => _inner.CancelScheduled(target, sequences, cancel);
     public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel) => _inner.Purge(entity, shelf, progress, cancel);
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        IsClosed = true;
+        return ValueTask.CompletedTask;
+    }
 }
 
 internal sealed class Stage : IDisposable
@@ -156,6 +175,7 @@ internal sealed class Stage : IDisposable
     public FakeAzure Azure { get; } = new();
     public FakeSecrets Secrets { get; } = new();
     public FakeAi Ai { get; } = new();
+    public FakeContainers Docker { get; } = new();
     public ConnectionStore Store { get; }
     public ShellViewModel Shell { get; }
     public MainWindow Window { get; }
@@ -166,7 +186,7 @@ internal sealed class Stage : IDisposable
         Application.Current!.RequestedThemeVariant = theme;
         var folder = new AppFolder(_home);
         Store = new ConnectionStore(folder, Secrets, candidate => Connector(candidate));
-        Shell = new ShellViewModel(Store, folder, Azure, Azure, Ai, TimeProvider.System);
+        Shell = new ShellViewModel(Store, folder, Azure, Azure, Ai, Docker, TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
     }

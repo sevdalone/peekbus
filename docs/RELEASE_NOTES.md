@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Undo a delete or purge: tick **Keep a copy for 7 days** in the review, and send the messages again from **Removed messages**. The copies are encrypted, stay on your computer and are deleted after 7 days.
+- Counts over time: a small line next to the tabs shows whether a queue is growing or draining. Click it for charts since you connected.
+- Compare two connections: see which queues, topics, subscriptions, rules, exchanges and bindings are missing or set differently.
+- Look in Docker: list the RabbitMQ and Service Bus emulator containers running on your computer, and connect to one.
+- Open Peekbus from the terminal: `peekbus`, `peekbus shop-test` or `peekbus .`. Starting Peekbus while it is open now brings its window forward instead of opening a second one.
+- In small windows, the message search box no longer touches the edge of its column.
 - The app says "connection" wherever it means both Service Bus and RabbitMQ, and "namespace" only for Service Bus.
 
 ## 0.6.0 (2026-12-24)
