@@ -11,8 +11,10 @@ public sealed record Finding(FindingKind Kind, string Host, string Secret)
     public bool IsSaved { get; init; }
     public IReadOnlyList<string> Files { get; init; } = [];
 
-    public string Name => Kind != FindingKind.Rabbit ? Host.Split('.')[0] : VirtualHost is "" or "/" ? Host : $"{Host} {VirtualHost}";
-    public string Way => Kind switch
+    public string Label { get; init; } = "";
+    public string Broker { get; init; } = "";
+    public string Name => Label.Length > 0 ? Label : Kind != FindingKind.Rabbit ? Host.Split('.')[0] : VirtualHost is "" or "/" ? Host : $"{Host} {VirtualHost}";
+    public string Way => Broker.Length > 0 ? Broker : Kind switch
     {
         FindingKind.ServiceBusString => "Connection string",
         FindingKind.ServiceBusName => "Microsoft account",

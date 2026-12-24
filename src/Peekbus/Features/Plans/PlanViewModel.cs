@@ -31,6 +31,9 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [ObservableProperty]
     private bool _isProduction;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShownCaution))]
+    private bool _keepsCopy;
+
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCommand))]
     private string _typedCount = "";
 
@@ -43,7 +46,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [ObservableProperty]
     private string _progressText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShowsCaution), nameof(ShowsOff), nameof(Title))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShownCaution), nameof(ShowsOff), nameof(Title), nameof(MaySendAgain))]
     private string _resultTitle = "";
 
     [ObservableProperty]
@@ -66,7 +69,9 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public bool ShowsOff => writeLock.IsBarred && !IsDone && plan.Count > 0;
     public bool IsDangerous => plan.Action != PlanAction.Resend && !IsLocked;
     public bool IsSafe => !IsDangerous;
-    public bool ShowsCaution => plan.Caution.Length > 0 && !IsDone;
+    public bool OffersCopy => plan.Action != PlanAction.Resend && plan.Count > 0;
+    public string ShownCaution => IsDone ? "" : KeepsCopy ? plan.CautionWithCopy : plan.Caution;
+    public bool MaySendAgain => IsDone && KeepsCopy && OffersCopy;
     public int EditedCount => edits.Count;
     public bool HasEdits => edits.Count > 0;
     public string EditedText => edits.Count == 1 ? "1 message goes out with your edit" : $"{edits.Count:N0} messages go out with your edits";
@@ -152,6 +157,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         if (outcome.NotFound > 0) notes.Add($"{ActionPlan.Messages(outcome.NotFound)} had already gone{(plan.Entity.IsRabbit ? " or changed" : "")}.");
         if (outcome.SentButNotRemoved > 0) notes.Add($"{ActionPlan.Messages(outcome.SentButNotRemoved)} went out but stayed in dead letters. Delete them so they aren’t sent twice.");
         if (notes.Count == 0) notes.Add(plan.Action == PlanAction.Resend ? $"{(outcome.Done == 1 ? "It" : "They")} went {(plan.Entity.IsRabbit ? "back " : "")}to {plan.Destination}." : $"{(outcome.Done == 1 ? "It is" : "They are")} gone from {plan.Entity.Name}.");
+        if (KeepsCopy && OffersCopy && outcome.Done > 0) notes.Add("The copy is kept for 7 days.");
         ResultText = string.Join(" ", notes);
         ResultTitle = outcome is { Done: 0, SentButNotRemoved: 0 } ? $"Nothing was {past}" : $"{ActionPlan.Messages(outcome.Done)} {past}";
     }

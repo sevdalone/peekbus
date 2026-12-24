@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" xmlns:bus="using:Peekbus.Features.Bus" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" xmlns:bus="using:Peekbus.Features.Bus" xmlns:tr="using:Peekbus.Features.Trends" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel">
   <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide"><Setter Property="IsVisible" Value="False" /></Style><Style Selector=":is(UserControl).narrow Button.crowded"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
   <UserControl.Resources><Flyout x:Key="ExportFlyout" Placement="BottomEdgeAlignedRight" /></UserControl.Resources>
   <Panel>
@@ -13,14 +13,18 @@
         <Button Grid.Column="3" x:Name="NewMessageButton" Classes="small" Margin="6,0,0,0" Command="{Binding NewMessageCommand}" IsVisible="{Binding MayWrite}" ToolTip.Tip="{Binding NewMessageHint}"><StackPanel Orientation="Horizontal" Spacing="6"><s:Icon Kind="pencil" Size="13" /><TextBlock Text="New message" /></StackPanel></Button>
       </Grid>
       <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="18,6,18,0" IsVisible="{Binding !Messages.IsTopic}">
-        <Grid ColumnDefinitions="Auto,Auto,*">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto">
           <Button Classes="tab" IsVisible="{Binding Messages.HasDeadShelf}" Classes.on="{Binding Messages.IsDeadShelf}" Command="{Binding ShowDeadLettersCommand}">
             <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="Dead letters" /><TextBlock Text="{Binding Messages.DeadText}" Classes="mono danger strong" /></StackPanel>
           </Button>
           <Button Grid.Column="1" Classes="tab" IsVisible="{Binding Messages.HasActiveShelf}" Classes.on="{Binding Messages.IsActiveShelf}" Command="{Binding ShowActiveCommand}">
             <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="Active" /><TextBlock Text="{Binding Messages.ActiveText}" Classes="mono strong" /></StackPanel>
           </Button>
-          <TextBox Grid.Column="2" x:Name="SearchBox" Text="{Binding Messages.Search}" PlaceholderText="Search messages" MaxWidth="260" MinWidth="120" x:FieldModifier="private" HorizontalAlignment="Right" Margin="0,0,0,6" AutomationProperties.Name="Search in messages">
+          <Button Grid.Column="2" x:Name="TrendButton" Classes="small quiet crowded" DataContext="{Binding Trend}" IsVisible="{Binding HasEnough, FallbackValue=False}" HorizontalAlignment="Left" Padding="8,0" Margin="-8,0,0,4" ToolTip.Tip="How the counts changed" AutomationProperties.Name="{Binding Spoken, FallbackValue=''}">
+          <StackPanel Orientation="Horizontal" Spacing="8"><tr:TrendLine Width="64" Height="18" VerticalAlignment="Center" Trend="{Binding}" Stroke="{DynamicResource Danger}" /><TextBlock Text="{Binding DeadText}" Classes="muted" /></StackPanel>
+          <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><tr:TrendView /></Flyout></Button.Flyout>
+        </Button>
+          <TextBox Grid.Column="3" x:Name="SearchBox" Text="{Binding Messages.Search}" PlaceholderText="Search messages" MaxWidth="260" MinWidth="104" x:FieldModifier="private" HorizontalAlignment="Right" Margin="0,0,0,6" AutomationProperties.Name="Search in messages">
             <TextBox.InnerLeftContent><s:Icon Kind="text-search" Size="14" Classes="muted" Margin="9,0,0,0" /></TextBox.InnerLeftContent>
           </TextBox>
         </Grid>

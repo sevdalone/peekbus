@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Peekbus.Features.Trends" x:Class="Peekbus.Features.Trends.TrendView" x:DataType="vm:Trend">
+  <StackPanel Width="380" Margin="4" Spacing="16">
+    <StackPanel Spacing="16" IsVisible="{Binding HasEnough}">
+      <StackPanel Spacing="6">
+        <Grid ColumnDefinitions="Auto,*,Auto"><TextBlock Text="Dead letters" Classes="strong" /><TextBlock Grid.Column="1" Text="{Binding DeadText}" Classes="muted" Margin="10,0,0,0" /><TextBlock Grid.Column="2" Text="{Binding DeadNow}" Classes="mono danger strong" /></Grid>
+        <vm:TrendLine Height="64" Trend="{Binding}" Stroke="{DynamicResource Danger}" Base="{DynamicResource Edge}" />
+      </StackPanel>
+      <StackPanel Spacing="6">
+        <Grid ColumnDefinitions="Auto,*,Auto"><TextBlock Text="Active messages" Classes="strong" /><TextBlock Grid.Column="1" Text="{Binding ActiveText}" Classes="muted" Margin="10,0,0,0" /><TextBlock Grid.Column="2" Text="{Binding ActiveNow}" Classes="mono strong" /></Grid>
+        <vm:TrendLine Height="64" Trend="{Binding}" ShowsActive="True" Stroke="{DynamicResource Accent}" Base="{DynamicResource Edge}" />
+        <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{Binding StartText}" Classes="mono muted" /><TextBlock Grid.Column="1" Text="now" Classes="muted" FontSize="12" /></Grid>
+      </StackPanel>
+    </StackPanel>
+    <TextBlock Text="Both charts start at zero. Counts are kept only while this connection is open." Classes="muted wrap" />
+  </StackPanel>
+</UserControl>

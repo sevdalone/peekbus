@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Peekbus.Features.Ai;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Commands;
+using Peekbus.Features.Compare;
 using Peekbus.Features.Compose;
 using Peekbus.Features.Connections;
 using Peekbus.Features.Entities;
@@ -11,6 +12,8 @@ using Peekbus.Features.Export;
 using Peekbus.Features.Flow;
 using Peekbus.Features.Messages;
 using Peekbus.Features.Plans;
+using Peekbus.Features.Removed;
+using Peekbus.Features.Trends;
 using Peekbus.Features.Settings;
 using Peekbus.Platform;
 
@@ -121,6 +124,18 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsMapping), nameof(IsNotMapping), nameof(CanFix), nameof(IsReadingEntity))]
     private FlowMapViewModel? _flow;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsComparing), nameof(IsNotMapping), nameof(CanFix), nameof(IsReadingEntity))]
+    private CompareViewModel? _compare;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsShowingRemoved), nameof(IsNotMapping), nameof(CanFix), nameof(IsReadingEntity))]
+    private RemovedViewModel? _removed;
+
+    [ObservableProperty]
+    private Trend? _trend;
+
+    [ObservableProperty]
+    private bool _hasRemoved;
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAskingAi), nameof(CanFix), nameof(IsReadingEntity))]
     private AskViewModel? _ask;
 
@@ -191,8 +206,10 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsSearchingEverywhere => Everywhere is not null;
     public bool IsAskingAi => Ask is not null;
     public bool IsMapping => Flow is not null;
-    public bool IsNotMapping => Flow is null;
-    public bool IsReadingEntity => Everywhere is null && Ask is null && Flow is null && Compose is null;
+    public bool IsNotMapping => Flow is null && Compare is null && Removed is null;
+    public bool IsComparing => Compare is not null;
+    public bool IsShowingRemoved => Removed is not null;
+    public bool IsReadingEntity => Everywhere is null && Ask is null && Flow is null && Compose is null && Compare is null && Removed is null;
     public bool CanFix => Messages is { CanChange: true, AsksFirst: false } && IsReadingEntity;
     public bool IsAsking => Question is not null;
     public bool IsUnlocked => _writeLock.IsOpen;

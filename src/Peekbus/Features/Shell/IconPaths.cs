@@ -39,6 +39,8 @@ internal static class IconPaths
         "gauge" => "M12 14L16 10M3.34 19A10 10 0 1 1 20.66 19",
         "route" => "M3 19A3 3 0 1 0 9 19A3 3 0 1 0 3 19ZM9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15M15 5A3 3 0 1 0 21 5A3 3 0 1 0 15 5Z",
         "settings" => "M20 7h-9M14 17H5M14 17A3 3 0 1 0 20 17A3 3 0 1 0 14 17ZM4 7A3 3 0 1 0 10 7A3 3 0 1 0 4 7Z",
+        "history" => "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2",
+        "columns" => "M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3ZM12 3V21",
         "heart" => "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z",
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown icon"),
     };

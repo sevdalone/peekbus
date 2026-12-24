@@ -16,7 +16,7 @@
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
         <Border Classes="note" IsVisible="{Binding ShowsOff}"><TextBlock x:Name="OffNote" Text="Changes are off for this connection, so this can’t run. You can allow them in Settings." Classes="caution wrap" /></Border>
-        <Border Classes="note" IsVisible="{Binding ShowsCaution}"><TextBlock Text="{Binding Plan.Caution}" Classes="caution wrap" /></Border>
+        <Border Classes="note" IsVisible="{Binding ShownCaution.Length}"><TextBlock Text="{Binding ShownCaution}" Classes="caution wrap" /></Border>
         <StackPanel Spacing="12" IsVisible="{Binding IsReviewing}">
           <StackPanel Spacing="6" IsVisible="{Binding HasEdits}"><TextBlock Text="{Binding EditedText}" Classes="strong wrap" />
             <TextBlock Text="An edited body is no longer valid JSON. Its receiver may fail again." Classes="danger wrap" IsVisible="{Binding HasBrokenEdits}" />
@@ -24,6 +24,7 @@
               <Border Background="{DynamicResource DangerSoft}" Padding="8,3" IsVisible="{Binding IsRemoved}"><TextBlock Text="{Binding Text, StringFormat='− {0}'}" Classes="mono" TextTrimming="CharacterEllipsis" /></Border>
               <Border Background="{DynamicResource GoodSoft}" Padding="8,3" IsVisible="{Binding IsAdded}"><TextBlock Text="{Binding Text, StringFormat='+ {0}'}" Classes="mono" TextTrimming="CharacterEllipsis" /></Border></Panel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel>
           <CheckBox IsChecked="{Binding KeepIds}" IsVisible="{Binding Plan.CanKeepIds}" Content="Keep the original message IDs" ToolTip.Tip="Off by default: each copy gets a new ID" />
+          <StackPanel Spacing="4" IsVisible="{Binding OffersCopy}"><CheckBox x:Name="KeepCopy" IsChecked="{Binding KeepsCopy}" Content="Keep a copy for 7 days" /><TextBlock Text="Encrypted, on this computer only. You can send the messages again from Removed messages." Classes="muted wrap" Margin="28,0,0,0" /></StackPanel>
           <StackPanel Spacing="6" IsVisible="{Binding Plan.NeedsTypedCount}"><TextBlock Text="{Binding CountPrompt}" Classes="strong" /><TextBox x:Name="CountBox" Width="140" HorizontalAlignment="Left" Text="{Binding TypedCount}" AutomationProperties.Name="{Binding CountPrompt}"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding RunCommand}" /></TextBox.KeyBindings></TextBox></StackPanel>
         </StackPanel>
         <StackPanel Spacing="8" IsVisible="{Binding IsRunning}"><ProgressBar Value="{Binding Progress}" /><TextBlock Text="{Binding ProgressText}" Classes="mono muted" /></StackPanel>
@@ -37,7 +38,7 @@
           <Button Grid.Column="2" x:Name="RunButton" Classes.primary="{Binding IsSafe}" Classes.destroy="{Binding IsDangerous}" Command="{Binding RunCommand}"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="{Binding RunIcon}" Size="14" /><TextBlock Text="{Binding RunLabel}" /></StackPanel></Button>
         </Grid>
         <Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsRunning}" />
-        <Button x:Name="DoneButton" Command="{Binding CloseCommand}" Content="Done" HorizontalAlignment="Right" IsVisible="{Binding IsDone}" />
+        <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding IsDone}"><Button x:Name="SendAgainButton" Content="Send again" IsVisible="{Binding MaySendAgain}" /><Button Grid.Column="2" x:Name="DoneButton" Command="{Binding CloseCommand}" Content="Done" /></Grid>
       </Panel>
     </Border>
   </Grid>

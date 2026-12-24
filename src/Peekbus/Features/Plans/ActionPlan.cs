@@ -13,6 +13,7 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
     public bool NeedsTypedCount => Action == PlanAction.Purge;
     public bool CanKeepIds => Action == PlanAction.Resend && !Entity.DetectsDuplicates && !Entity.IsRabbit;
     public string Destination { get; init; } = Entity.SendTarget;
+    public string CautionWithCopy => Caution.Replace(" They can’t be recovered.", "").Replace("Deleted messages can’t be recovered.", "").Trim();
     public string Verb => Action switch { PlanAction.Resend => "Resend", PlanAction.Delete => "Delete", _ => "Purge" };
     public string Title => Count == 0 ? $"Nothing to {Verb.ToLowerInvariant()}" : $"{Verb} {(Action == PlanAction.Purge && Entity.MayHoldMore(Shelf) ? $"{Entity.CountText(Shelf)} messages" : Messages(Count))}";
 
