@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.3.0 (2026-12-24)
 
 - RabbitMQ: send a message to a queue or an exchange, with a routing key and headers. The review shows which queues get it, and Peekbus says so when none does.
 - RabbitMQ: resend dead letters to the queue they came from, with edits, delete the messages you pick, and purge a queue.
