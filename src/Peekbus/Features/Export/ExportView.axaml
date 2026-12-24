@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ex="using:Peekbus.Features.Export" x:Class="Peekbus.Features.Export.ExportView" x:DataType="ex:ExportViewModel" Width="296">
-  <UserControl.Styles><Style Selector="Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="{DynamicResource FocusRing}" /></Style></UserControl.Styles>
+  <UserControl.Styles><Style Selector="Button:focus /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="{DynamicResource FocusRing}" /></Style></UserControl.Styles>
   <StackPanel XYFocus.NavigationModes="Enabled">
     <TextBlock Text="{Binding Title}" Classes="strong" />
     <TextBlock Text="The file holds the full contents. Anyone who can open it can read them." Classes="muted wrap" Margin="0,4,0,0" />
