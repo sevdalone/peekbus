@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Peekbus.Features.Commands;
 using Peekbus.Features.Connections;
@@ -70,6 +71,7 @@ public sealed partial class MainWindow : Window
     private void Follow()
     {
         if (Shell is not { } shell) return;
+        shell.ExportAsked += () => Dispatcher.UIThread.Post(Messages.AskExport, DispatcherPriority.Background);
         shell.Alerted += alert =>
         {
             if (!IsActive) Attention.Ask(this, alert.Total, $"{shell.ConnectionName}: {alert.Text}");
@@ -124,6 +126,9 @@ public sealed partial class MainWindow : Window
                 break;
             case Key.N when key.KeyModifiers == command && shell is { IsConnected: true, IsWorking: true, Compose: null }:
                 shell.NewMessage();
+                break;
+            case Key.E when key.KeyModifiers == command && shell.CanExport:
+                Messages.AskExport();
                 break;
             case Key.OemComma when key.KeyModifiers == command:
                 ShowSettings();
@@ -216,6 +221,16 @@ public sealed partial class MainWindow : Window
         press.Handled = true;
         shell.Commands.Run(suggestion);
         Messages.FocusTable();
+    }
+
+    private async void OnShowCrash(object? sender, RoutedEventArgs click)
+    {
+        if (Shell is { HasCrashed: true } shell) await Launcher.LaunchFileInfoAsync(new FileInfo(shell.CrashPath));
+    }
+
+    private async void OnOpenExport(object? sender, RoutedEventArgs click)
+    {
+        if (Shell?.Export.Result is { IsDone: true } done && Path.GetDirectoryName(done.File) is { } folder) await Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder));
     }
 
     private void OnConnection(object? sender, RoutedEventArgs click)

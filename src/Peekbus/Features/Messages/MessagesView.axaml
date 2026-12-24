@@ -1,14 +1,16 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" xmlns:bus="using:Peekbus.Features.Bus" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel">
-  <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
+  <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide"><Setter Property="IsVisible" Value="False" /></Style><Style Selector=":is(UserControl).narrow Button.crowded"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
+  <UserControl.Resources><Flyout x:Key="ExportFlyout" Placement="BottomEdgeAlignedRight" /></UserControl.Resources>
   <Panel>
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" IsVisible="{Binding Messages.HasEntity}">
-      <Grid ColumnDefinitions="*,Auto,Auto" Height="32" Margin="18,12,18,0">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" Height="32" Margin="18,12,18,0">
         <DockPanel ToolTip.Tip="{Binding Messages.Entity.Key}">
           <TextBlock DockPanel.Dock="Left" Text="{Binding Messages.Title}" Classes="h1" TextTrimming="CharacterEllipsis" />
           <TextBlock Text="{Binding Messages.Subtitle}" Classes="muted" Margin="10,3,0,0" TextTrimming="CharacterEllipsis" />
         </DockPanel>
         <Button Grid.Column="1" Classes="small quiet" Command="{Binding PlanPurgeCommand}" IsVisible="{Binding Messages.CanPurge}" ToolTip.Tip="Delete every message in this tab. You review it first."><TextBlock Text="Purge all" Classes="muted" /></Button>
-        <Button Grid.Column="2" x:Name="NewMessageButton" Classes="small" Margin="6,0,0,0" Command="{Binding NewMessageCommand}" IsVisible="{Binding MayWrite}" ToolTip.Tip="{Binding NewMessageHint}"><StackPanel Orientation="Horizontal" Spacing="6"><s:Icon Kind="pencil" Size="13" /><TextBlock Text="New message" /></StackPanel></Button>
+        <Button Grid.Column="2" x:Name="ExportButton" Classes="small quiet" Click="OnExportAsked" IsVisible="{Binding ShowsExport}" AutomationProperties.Name="Export messages"><StackPanel Orientation="Horizontal"><s:Icon Kind="download" Size="14" Classes="muted" /><TextBlock Text="Export" Classes="muted wide" Margin="6,0,0,0" /></StackPanel></Button>
+        <Button Grid.Column="3" x:Name="NewMessageButton" Classes="small" Margin="6,0,0,0" Command="{Binding NewMessageCommand}" IsVisible="{Binding MayWrite}" ToolTip.Tip="{Binding NewMessageHint}"><StackPanel Orientation="Horizontal" Spacing="6"><s:Icon Kind="pencil" Size="13" /><TextBlock Text="New message" /></StackPanel></Button>
       </Grid>
       <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="18,6,18,0" IsVisible="{Binding !Messages.IsTopic}">
         <Grid ColumnDefinitions="Auto,Auto,*">
@@ -39,20 +41,23 @@
           </ItemsControl.ItemTemplate>
       </ItemsControl>
       </Grid>
-      <Border Grid.Row="3" Background="{DynamicResource Checked}" CornerRadius="7" Margin="18,0,18,6" Padding="12,5,6,5" IsVisible="{Binding Messages.HasChecked}">
-        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+      <StackPanel Grid.Row="3">
+      <Border Background="{DynamicResource Checked}" CornerRadius="7" Margin="18,0,18,6" Padding="12,5,6,5" IsVisible="{Binding Messages.HasChecked}">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
           <TextBlock Text="{Binding Messages.CheckedText}" Classes="strong" />
-          <Button Grid.Column="1" Classes="link" Margin="8,0,6,0" HorizontalAlignment="Left" Command="{Binding Messages.ToggleAllCommand}">
+          <Button Grid.Column="1" Classes="link" Classes.crowded="{Binding Messages.CanChange}" Margin="8,0,6,0" HorizontalAlignment="Left" Command="{Binding Messages.ToggleAllCommand}">
             <Panel><TextBlock Text="Select all shown" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Messages.AllChecked}" /><TextBlock Text="Clear" IsVisible="{Binding Messages.AllChecked}" /></Panel>
           </Button>
-          <Button Grid.Column="2" Classes="small" Command="{Binding PlanDeleteCommand}" Margin="0,0,6,0"><TextBlock Text="Delete" Classes="danger" /></Button>
-          <Button Grid.Column="3" Classes="small primary" Command="{Binding PlanResendCommand}" Content="Resend" />
+          <Button Grid.Column="2" x:Name="ExportChecked" Classes="small" Click="OnExportAsked" Margin="0,0,6,0" AutomationProperties.Name="Export selected messages"><StackPanel Orientation="Horizontal"><s:Icon Kind="download" Size="14" /><TextBlock Text="Export" Classes="wide" Margin="6,0,0,0" /></StackPanel></Button>
+          <Button Grid.Column="3" Classes="small" Command="{Binding PlanDeleteCommand}" IsVisible="{Binding Messages.CanChange}" Margin="0,0,6,0"><TextBlock Text="Delete" Classes="danger" /></Button>
+          <Button Grid.Column="4" Classes="small primary" Command="{Binding PlanResendCommand}" IsVisible="{Binding Messages.CanChange}" Content="Resend" />
         </Grid>
       </Border>
-      <TextBlock Grid.Row="3" x:Name="FixNote" Text="{Binding Messages.FixNote}" Classes="muted wrap" Margin="18,10,18,8" IsVisible="{Binding Messages.FixNote.Length}" />
+      <TextBlock x:Name="FixNote" Text="{Binding Messages.FixNote}" Classes="muted wrap" Margin="18,10,18,8" IsVisible="{Binding Messages.FixNote.Length}" />
+      </StackPanel>
       <Border Grid.Row="4" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" IsVisible="{Binding Messages.Rows.Count}">
         <Grid ColumnDefinitions="48,Auto,118,3*,5*,Auto,Auto" Height="28">
-          <CheckBox IsChecked="{Binding Messages.AllChecked, Mode=OneWay}" Command="{Binding Messages.ToggleAllCommand}" IsVisible="{Binding Messages.CanChange}" Margin="18,0,0,0" AutomationProperties.Name="Select all shown" />
+          <CheckBox IsChecked="{Binding Messages.AllChecked, Mode=OneWay}" Command="{Binding Messages.ToggleAllCommand}" IsVisible="{Binding Messages.CanSelect}" Margin="18,0,0,0" AutomationProperties.Name="Select all shown" />
           <TextBlock Grid.Column="1" Text="{Binding Messages.SequenceTitle}" Classes="muted wide" Width="84" /><Button Grid.Column="2" Classes="column" Command="{Binding Messages.ToggleSortCommand}" ToolTip.Tip="{Binding Messages.SortText}" AutomationProperties.Name="{Binding Messages.SortText}"><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="{Binding Messages.TimeTitle}" Classes="muted" /><Panel><s:Icon Kind="arrow-down" Size="12" Classes="muted" IsVisible="{Binding Messages.IsNewestFirst}" /><s:Icon Kind="arrow-up" Size="12" Classes="muted" IsVisible="{Binding !Messages.IsNewestFirst}" /></Panel></StackPanel></Button><TextBlock Grid.Column="3" Text="Subject" Classes="muted" />
           <Panel Grid.Column="4"><TextBlock Text="Error" Classes="muted" IsVisible="{Binding Messages.IsDeadShelf}" /><TextBlock Text="Message ID" Classes="muted" IsVisible="{Binding Messages.IsActiveShelf}" /></Panel>
           <TextBlock Grid.Column="5" Text="Tries" Classes="muted wide" Width="50" TextAlignment="Right" /><TextBlock Grid.Column="6" Text="Size" Classes="muted wide" Width="56" TextAlignment="Right" Margin="0,0,16,0" />
@@ -63,7 +68,7 @@
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:MessageRow">
             <Grid ColumnDefinitions="48,Auto,118,3*,5*,Auto,Auto">
-              <CheckBox IsChecked="{Binding IsChecked}" Margin="18,0,0,0" Focusable="False" IsVisible="{Binding $parent[UserControl].((shell:ShellViewModel)DataContext).Messages.CanChange, FallbackValue=False}" AutomationProperties.Name="Select message" />
+              <CheckBox IsChecked="{Binding IsChecked}" Margin="18,0,0,0" Focusable="False" IsVisible="{Binding $parent[UserControl].((shell:ShellViewModel)DataContext).Messages.CanSelect, FallbackValue=False}" AutomationProperties.Name="Select message" />
               <TextBlock Grid.Column="1" Text="{Binding Sequence}" Classes="mono wide" Width="84" />
               <TextBlock Grid.Column="2" Text="{Binding Enqueued}" Classes="mono muted" />
               <TextBlock Grid.Column="3" Text="{Binding Subject}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />

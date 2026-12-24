@@ -70,7 +70,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     private bool _mayUseDelivery;
     private MessageFilter _waitingFilter = MessageFilter.None;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange), nameof(CanSelect), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote))]
     private BusEntity? _entity;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText))]
@@ -151,6 +151,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     public bool IsActiveShelf => Shelf == Shelf.Active;
     public bool IsDeadShelf => Shelf == Shelf.DeadLetters;
     public bool CanChange => IsDeadShelf && Entity is { HoldsMessages: true, MayFix: true };
+    public bool CanSelect => HoldsMessages;
     public bool HasDeadShelf => Entity?.OnlyShelf is not Shelf.Active;
     public bool HasActiveShelf => Entity?.OnlyShelf is not Shelf.DeadLetters;
     public string TimeTitle => Entity?.IsRabbit == true ? "Time" : "Enqueued";
@@ -567,7 +568,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     {
         var rows = Rows.ToList();
         var (from, to) = (Selected is null ? 0 : rows.IndexOf(Selected), rows.IndexOf(target));
-        if (!CanChange || from < 0 || to < 0) return;
+        if (!CanSelect || from < 0 || to < 0) return;
         for (var i = Math.Min(from, to); i <= Math.Max(from, to); i++) rows[i].IsChecked = true;
     }
 
@@ -587,7 +588,7 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     public void ToggleSelected()
     {
-        if (Selected is { } row && CanChange) row.IsChecked = !row.IsChecked;
+        if (Selected is { } row && CanSelect) row.IsChecked = !row.IsChecked;
     }
 
     public void ForgetEdits(BusEntity entity, IEnumerable<long> sequences)
@@ -616,6 +617,10 @@ public sealed partial class MessagesViewModel : ObservableObject
         if (!HasChecked && Selected is { } row) row.IsChecked = true;
         return [.. Rows.Where(r => r.IsChecked).Select(r => r.Message.Key)];
     }
+
+    public string NotLoaded(bool takesAll) => !takesAll ? ""
+        : HasMore ? $"Only the {Rows.Count:N0} messages loaded so far are included. {(IsLoadingRest ? "The rest is still loading." : "Use Load more at the bottom to add the rest.")}"
+        : IsCapped ? $"Only the first {Rows.Count:N0} messages are included, because RabbitMQ hands out no more at once." : "";
 
     public IReadOnlyList<BusMessage> Chosen() => [.. Rows.Where(r => r.IsChecked).Select(r => r.Message)];
 

@@ -7,6 +7,7 @@ using Peekbus.Features.Commands;
 using Peekbus.Features.Compose;
 using Peekbus.Features.Connections;
 using Peekbus.Features.Entities;
+using Peekbus.Features.Export;
 using Peekbus.Features.Flow;
 using Peekbus.Features.Messages;
 using Peekbus.Features.Plans;
@@ -60,6 +61,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _writeLock.Last(_preferences.Read().UnlockLength);
         _watch.Start(_preferences.Read().AlertLeast);
         Messages = new MessagesViewModel();
+        Export = new ExportViewModel(Messages, clock);
         Inspector = new InspectorViewModel(Messages);
         Inspector.PropertyChanged += (_, change) =>
         {
@@ -73,10 +75,11 @@ public sealed partial class ShellViewModel : ObservableObject
         };
         Tree.Hovered += entity => _ = _bus?.Warm(entity, BestShelf(entity));
         Commands = new CommandBarViewModel(() => new CommandContext(_entities, Messages.Entity?.Key ?? "", _writeLock.IsOpen)
-            { OtherConnections = OtherConnections, UnlockLabel = _writeLock.IsBarred ? "" : _writeLock.UnlockLabel }, intent => _ = Run(intent));
+            { OtherConnections = OtherConnections, UnlockLabel = _writeLock.IsBarred ? "" : _writeLock.UnlockLabel, CanExport = CanExport }, intent => _ = Run(intent));
         Messages.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(MessagesViewModel.CheckedCount)) FollowSelection();
+            if (change.PropertyName is nameof(MessagesViewModel.CheckedCount) or nameof(MessagesViewModel.Rows) or nameof(MessagesViewModel.ShownText)) OnPropertyChanged(nameof(ShowsExport));
             if (change.PropertyName is nameof(MessagesViewModel.CanChange) or nameof(MessagesViewModel.AsksFirst)) OnPropertyChanged(nameof(CanFix));
             if (change.PropertyName == nameof(MessagesViewModel.Entity))
             {
@@ -89,6 +92,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     public MessagesViewModel Messages { get; }
+    public ExportViewModel Export { get; }
     public InspectorViewModel Inspector { get; }
     public EntityTreeViewModel Tree { get; }
     public CommandBarViewModel Commands { get; }
@@ -132,6 +136,9 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private string _problem = "";
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasCrashed))]
+    private string _crashPath = "";
+
     [ObservableProperty]
     private string _status = "";
 
@@ -169,6 +176,9 @@ public sealed partial class ShellViewModel : ObservableObject
     public string MarkLabel => IsProduction ? "Remove the production mark" : "Mark as production";
     public bool IsAlerting => Alert is not null && IsWorking;
     public bool IsWatching => _watch.IsOn && _bus is not null;
+    public bool HasCrashed => CrashPath.Length > 0;
+    public bool CanExport => Messages.Rows.Count > 0 && IsReadingEntity && IsWorking;
+    public bool ShowsExport => Messages is { HasChecked: false, Rows.Count: > 0 };
     public bool IsPlanning => Plan is not null;
     public bool IsInspecting => Plan is null && Compose is null;
     public bool MayWrite => Messages.Entity is { MaySend: true };
@@ -192,6 +202,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public event Action<Look>? LookChosen;
     public event Action<DeadLetterAlert>? Alerted;
+    public event Action? ExportAsked;
 
     partial void OnEverywhereChanged(EverywhereViewModel? value)
     {
@@ -250,6 +261,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     [RelayCommand]
     private Task OpenAlert() => Alert is { } alert ? Open(_entities.FirstOrDefault(e => e.Key == alert.Worst.Key && e.Kind == alert.Worst.Kind) ?? alert.Worst, Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
+
+    [RelayCommand]
+    private void DismissCrash() => CrashPath = "";
 
     [RelayCommand]
     private void DismissAlert()
@@ -413,6 +427,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Tree.Clear();
         _watch.Forget();
         Alert = null;
+        Export.Dismiss();
     }
 
     private Task OpenWorst(int entry) =>
@@ -652,6 +667,7 @@ public sealed partial class ShellViewModel : ObservableObject
             return false;
         }
         _afterReading = null;
+        Export.Dismiss();
         Plan = null;
         Compose = null;
         Everywhere?.Close();
@@ -707,9 +723,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (Messages.CheckedCount == 1) Messages.CheckAll(false);
     }
 
-    private string NotLoaded() => Messages is { HasMore: true, AllChecked: true }
-        ? $"Only the {Messages.Rows.Count:N0} messages loaded so far are included. {(Messages.IsLoadingRest ? "The rest is still loading." : "Use Load more at the bottom to add the rest.")}"
-        : Messages is { IsCapped: true, AllChecked: true } ? $"Only the first {Messages.Rows.Count:N0} messages are included, because RabbitMQ hands out no more at once. Repeat this for the rest." : "";
+    private string NotLoaded() => Messages.NotLoaded(Messages.AllChecked) is { Length: > 0 } text ? Messages.HasMore ? text : $"{text} Repeat this for the rest." : "";
 
     private void FollowSelection()
     {
@@ -910,6 +924,9 @@ public sealed partial class ShellViewModel : ObservableObject
             case Intent.Unlock when !_writeLock.IsOpen:
             case Intent.MakeReadOnly when _writeLock.IsOpen:
                 ToggleLock();
+                break;
+            case Intent.Export:
+                ExportAsked?.Invoke();
                 break;
             case Intent.Refresh:
                 await Refresh();

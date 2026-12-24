@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Peekbus.Features.Ai;
+using Peekbus.Platform;
 
 namespace Peekbus;
 
@@ -20,6 +21,10 @@ internal static class Program
             McpHost.Run().GetAwaiter().GetResult();
             return 0;
         }
+        AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
+        {
+            if (crash.ExceptionObject is Exception failure) new CrashFile(AppFolder.Default()).Save(failure, DateTimeOffset.Now);
+        };
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

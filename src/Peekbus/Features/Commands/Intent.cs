@@ -16,6 +16,7 @@ public abstract record Intent
     public sealed record Unlock : Intent;
     public sealed record MakeReadOnly : Intent;
     public sealed record Refresh : Intent;
+    public sealed record Export : Intent;
     public sealed record Connect : Intent;
     public sealed record AiApps : Intent;
     public sealed record Settings : Intent;

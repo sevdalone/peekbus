@@ -2,6 +2,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.Platform.Storage;
+using Peekbus.Features.Export;
 using Peekbus.Features.Shell;
 
 namespace Peekbus.Features.Messages;
@@ -19,10 +21,43 @@ public sealed partial class MessagesView : UserControl
         Table.AddHandler(KeyDownEvent, OnTableKey, RoutingStrategies.Tunnel);
         Table.SelectionChanged += (_, _) => Dispatcher.UIThread.Post(KeepFocus, DispatcherPriority.Loaded);
         Table.AddHandler(PointerPressedEvent, OnTablePress, RoutingStrategies.Tunnel);
+        ExportFlyout.Content = _export;
+        _export.Chosen += OnExport;
+        ToolTip.SetTip(ExportButton, $"Save these messages to a file ({(OperatingSystem.IsMacOS() ? "⌘E" : "Ctrl E")})");
         SearchBox.AddHandler(KeyDownEvent, OnSearchKey, RoutingStrategies.Tunnel);
     }
 
+    private readonly ExportView _export = new();
+
+    private Flyout ExportFlyout => (Flyout)Resources["ExportFlyout"]!;
+
     public event Action? EditAsked;
+
+    public void AskExport()
+    {
+        if (DataContext is not ShellViewModel { CanExport: true } shell) return;
+        _export.DataContext = shell.Export;
+        ExportFlyout.ShowAt(shell.Messages.HasChecked ? ExportChecked : ExportButton);
+    }
+
+    private void OnExportAsked(object? sender, RoutedEventArgs click) => AskExport();
+
+    private async void OnExport(ExportFormat format)
+    {
+        ExportFlyout.Hide();
+        if (TopLevel.GetTopLevel(this) is not { } top || DataContext is not ShellViewModel { Export: { } export }) return;
+        var messages = export.Chosen();
+        var (extension, name) = format == ExportFormat.Json ? ("json", "JSON") : ("csv", "CSV");
+        var chosen = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export messages", SuggestedFileName = export.SuggestName(), DefaultExtension = extension, ShowOverwritePrompt = true,
+            FileTypeChoices = [new FilePickerFileType(name) { Patterns = [$"*.{extension}"], AppleUniformTypeIdentifiers = [format == ExportFormat.Json ? "public.json" : "public.comma-separated-values-text"] }],
+        });
+        FocusTable();
+        if (chosen is null) return;
+        if (chosen.TryGetLocalPath() is { } path) await export.Save(path, format, messages);
+        else export.Refuse("Peekbus can only export to a folder on this computer.");
+    }
 
     private void KeepFocus()
     {
@@ -65,7 +100,7 @@ public sealed partial class MessagesView : UserControl
             case Key.Space when key.KeyModifiers == KeyModifiers.None:
                 shell.Messages.ToggleSelected();
                 break;
-            case Key.A when key.KeyModifiers == command && shell.Messages.CanChange:
+            case Key.A when key.KeyModifiers == command && shell.Messages.CanSelect:
                 shell.Messages.CheckAll(true);
                 break;
             case Key.Down or Key.Up when key.KeyModifiers == KeyModifiers.Shift:

@@ -23,7 +23,7 @@ public sealed class App : Application
             var account = new MicrosoftSignIn(folder);
             var secrets = SecretStore.ForThisSystem();
             var store = new ConnectionStore(folder, secrets, ConnectionStore.Using(account));
-            var shell = new ShellViewModel(store, folder, new NamespaceFinder(account, () => new SocketsHttpHandler()), account, new AiModels(secrets, folder, AiAddresses.Real), TimeProvider.System);
+            var shell = new ShellViewModel(store, folder, new NamespaceFinder(account, () => new SocketsHttpHandler()), account, new AiModels(secrets, folder, AiAddresses.Real), TimeProvider.System) { CrashPath = new CrashFile(folder).Take() };
             shell.LookChosen += Show;
             var window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;

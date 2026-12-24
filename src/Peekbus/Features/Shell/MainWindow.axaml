@@ -56,6 +56,14 @@
     <Border Classes="note bad" CornerRadius="0" IsVisible="{Binding Problem.Length}">
       <Grid ColumnDefinitions="Auto,*,Auto"><s:Icon Kind="triangle-alert" Classes="danger" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Problem}" Classes="wrap" /><Button Grid.Column="2" Classes="small" Content="Try again" Command="{Binding RefreshCommand}" /></Grid>
     </Border>
+    <Border x:Name="CrashNote" Classes="note" CornerRadius="0" IsVisible="{Binding HasCrashed}">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="Peekbus closed because of an error last time. The error is saved on this computer, without message contents." Classes="wrap" AutomationProperties.LiveSetting="Polite" />
+        <Button Grid.Column="2" x:Name="ShowCrash" Classes="small" Content="Show error file" Click="OnShowCrash" Margin="12,0,6,0" /><Button Grid.Column="3" x:Name="DismissCrash" Classes="small" Content="Dismiss" Command="{Binding DismissCrashCommand}" /></Grid>
+    </Border>
+    <Border x:Name="ExportNote" Classes="note" Classes.good="{Binding !Export.Result.IsProblem, FallbackValue=False}" Classes.bad="{Binding Export.Result.IsProblem, FallbackValue=False}" CornerRadius="0" IsVisible="{Binding Export.HasResult}">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto"><Panel Margin="0,0,10,0"><s:Icon Kind="circle-check" Classes="good" IsVisible="{Binding Export.Result.IsDone, FallbackValue=False}" /><s:Icon Kind="triangle-alert" Classes="danger" IsVisible="{Binding Export.Result.IsProblem, FallbackValue=False}" /></Panel><TextBlock Grid.Column="1" Text="{Binding Export.Result.Text, FallbackValue=''}" Classes="wrap" AutomationProperties.LiveSetting="Polite" />
+        <Button Grid.Column="2" x:Name="OpenExport" Classes="small" Content="Open folder" Click="OnOpenExport" IsVisible="{Binding Export.Result.IsDone, FallbackValue=False}" Margin="12,0,0,0" /><Button Grid.Column="3" x:Name="DismissExport" Classes="small" Content="Dismiss" Command="{Binding Export.DismissCommand}" IsVisible="{Binding Export.Result.IsOver, FallbackValue=False}" Margin="6,0,0,0" /></Grid>
+    </Border>
     <Border x:Name="AlertNote" Classes="note" CornerRadius="0" IsVisible="{Binding IsAlerting}">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Alert.Text, FallbackValue=''}" Classes="wrap" AutomationProperties.LiveSetting="Polite" />
         <Button Grid.Column="2" x:Name="OpenAlert" Classes="small" Content="Open dead letters" Command="{Binding OpenAlertCommand}" Margin="12,0,6,0" /><Button Grid.Column="3" x:Name="DismissAlert" Classes="small" Content="Dismiss" Command="{Binding DismissAlertCommand}" /></Grid>
