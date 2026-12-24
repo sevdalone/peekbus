@@ -8,10 +8,10 @@ A fast desktop app for Azure Service Bus and RabbitMQ, on Windows, macOS and Lin
 
 ## What it does
 
-- **Find problems.** Dead letters are counted for every queue and subscription and grouped by error. Search one queue, or look for an order ID across the whole namespace.
+- **Find problems.** Dead letters are counted for every queue and subscription and grouped by error. Search one queue, or look for an order ID in all of them.
 - **Fix them.** Edit a dead letter and resend it, delete it, or purge the queue. You review every change before it runs.
-- **Send messages.** Write a new one or copy an old one. Send it now, at a set time, or repeatedly.
-- **See the flow.** One map shows topics, subscriptions and the queues they forward to. Trace an ID to where it is waiting.
+- **Send messages.** Write a new one or copy an old one. On Service Bus, send it now, at a set time, or repeatedly. On RabbitMQ, send it to a queue or an exchange and see which queues get it.
+- **See the flow.** One map shows how messages travel: topics, subscriptions and queues on Service Bus, exchanges and queues on RabbitMQ. Trace an ID to where it is waiting.
 - **Say what you want.** Press ⌘K or Ctrl K and type `resend billing where error is Timeout`.
 - **Ask AI, if you like.** Use a model on your own computer or a cloud service with your own key. Claude Code, Codex and other AI apps can read the namespaces you allow, through a built-in MCP server.
 
@@ -33,16 +33,29 @@ The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt
 
 Choose **Open sample shop** to try everything on made-up data, without Azure.
 
-For **RabbitMQ**, enter the address of its management page, a user and a password. You can read, send, resend, delete and purge. Peekbus asks before it reads messages, because RabbitMQ marks them as redelivered.
+### Azure Service Bus
 
-For your own Service Bus namespace, paste a connection string or use Microsoft sign-in, through your browser or the Azure CLI. Peekbus then lists your namespaces. You need Manage rights, or the **Azure Service Bus Data Owner** role. The [manual](docs/MANUAL.md) covers the rest.
+Paste a connection string, or use Microsoft sign-in through your browser or the Azure CLI and pick a namespace from the list. You need Manage rights, or the **Azure Service Bus Data Owner** role.
+
+### RabbitMQ
+
+Enter the address of the management page, such as `http://localhost:15672`, with a user, a password and a virtual host. The management plugin must be on, and the user needs the management tag. Peekbus finds the address for messages (AMQP) by itself.
+
+RabbitMQ works differently from Service Bus in a few ways:
+
+- Reading marks messages as redelivered, so Peekbus asks before it reads.
+- Peekbus reads, resends and deletes within the first 1,000 messages of a queue. Purge empties all of it, except messages an app is working on.
+- Some quorum queues before RabbitMQ 4.3 lose messages that are read too often. Peekbus warns you before each read, and resend and delete are off there.
+- RabbitMQ can't schedule messages, and streams show without their messages.
+
+The [manual](docs/MANUAL.md) covers the rest.
 
 ## Safety and privacy
 
-- Every namespace opens read-only. Changes need an unlock, which ends after 10 minutes.
+- Every connection opens read-only. Changes need an unlock, which ends after 10 minutes.
 - Connection strings, passwords, sign-ins and API keys stay in your system's keychain. On Windows, the Microsoft sign-in is in an encrypted file that only your account can read.
 - Message contents are never written to disk, and Peekbus collects no usage data.
-- AI only reads. Nothing goes to a cloud model until you allow it for that namespace.
+- AI only reads. Nothing goes to a cloud model until you allow it for that namespace. For RabbitMQ, AI sees the names and counts of queues, never messages.
 
 ## Speed
 
