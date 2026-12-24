@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.4.0 (2026-12-24)
 
 - A settings page: theme, how long an unlock lasts, AI, and what each connection allows. Open it with the button next to Flow map, ⌘, or Ctrl , or by typing `settings` in the command bar.
 - Turn changes off for a connection, and Peekbus can't be unlocked there.
