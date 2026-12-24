@@ -230,6 +230,35 @@ public class SecondLookTests
     }
 
     [AvaloniaFact]
+    public async Task Selecting_and_reviewing_many_messages_is_quick()
+    {
+        const int many = 50_000;
+        var bus = new SlowBus { Entities = [new BusEntity(EntityKind.Queue, "payment-capture") { DeadLetters = many }], Dead = many };
+        bus.Listed.SetResult();
+        bus.Checked.SetResult();
+        using var stage = await Saved(connect: _ => bus);
+        var messages = stage.Shell.Messages;
+        await stage.Until(() => messages.Rows.Count == many && !messages.IsLoading);
+        messages.Selected = messages.Rows[0];
+        Assert.InRange(Milliseconds(() => messages.CheckThrough(messages.Rows[^1])), 0, 100);
+        Assert.Equal(many, messages.CheckedCount);
+        messages.Edit(messages.Rows[5].Message.Key, "{}");
+        Assert.InRange(Milliseconds(stage.Shell.PlanResend), 0, 100);
+        Assert.Equal(1, stage.Shell.Plan!.EditedCount);
+        Assert.InRange(Milliseconds(() => messages.Rows[7].IsChecked = false), 0, 100);
+        Assert.Equal(many - 1, stage.Shell.Plan!.Sequences.Count);
+
+        static double Milliseconds(Action act)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            act();
+            var spent = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            TestContext.Current.TestOutputHelper!.WriteLine($"{spent:F1} ms");
+            return spent;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task The_terminal_opens_connections_and_folders()
     {
         using var stage = await Saved();

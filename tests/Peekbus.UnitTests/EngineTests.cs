@@ -100,7 +100,7 @@ public class EngineTests
         Assert.False(ActionPlan.Resend(new(EntityKind.Queue, "q") { DetectsDuplicates = true }, 1, []).CanKeepIds);
 
     [Fact]
-    public void Secrets_never_reach_the_disk()
+    public async Task Secrets_never_reach_the_disk()
     {
         var root = Directory.CreateTempSubdirectory("peekbus-test").FullName;
         try
@@ -113,7 +113,7 @@ public class EngineTests
             store.Keep(candidate);
             store.Keep(store.FromConnectionString("Endpoint=sb://shop.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=c2VjcmV0LXR3bw=="));
             Assert.Single(secrets.Values);
-            store.Cache(connection, [new BusEntity(EntityKind.Queue, "capture") { DeadLetters = 3 }]);
+            await store.Cache(connection, [new BusEntity(EntityKind.Queue, "capture") { DeadLetters = 3 }]);
             Assert.All(Directory.GetFiles(root), f => Assert.DoesNotContain("c2VjcmV0", File.ReadAllText(f)));
             Assert.Equal("shop", Assert.Single(store.Load()).Name);
             Assert.Equal(3, Assert.Single(store.CachedEntities(connection)).DeadLetters);

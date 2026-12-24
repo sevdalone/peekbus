@@ -61,6 +61,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     private List<MessageRow> _all = [];
     private IBus? _bus;
     private bool _showsAllChips;
+    private bool _isCheckingMany;
     private CancellationTokenSource _loading = new();
     private AvaloniaList<MessageRow> _rowList = [];
     private HashSet<long> _wasChecked = [];
@@ -541,7 +542,7 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     private void OnRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
     {
-        if (change.PropertyName == nameof(MessageRow.IsChecked)) CountChecked();
+        if (!_isCheckingMany && change.PropertyName == nameof(MessageRow.IsChecked)) CountChecked();
     }
 
     private void CountChecked()
@@ -569,20 +570,19 @@ public sealed partial class MessagesViewModel : ObservableObject
         var rows = Rows.ToList();
         var (from, to) = (Selected is null ? 0 : rows.IndexOf(Selected), rows.IndexOf(target));
         if (!CanSelect || from < 0 || to < 0) return;
-        for (var i = Math.Min(from, to); i <= Math.Max(from, to); i++) rows[i].IsChecked = true;
+        CheckMany(rows[Math.Min(from, to)..(Math.Max(from, to) + 1)], true);
     }
 
     [RelayCommand]
     public void ToggleAll() => CheckAll(!AllChecked);
 
-    public void CheckAll(bool isChecked)
+    public void CheckAll(bool isChecked) => CheckMany(Rows, isChecked);
+
+    private void CheckMany(IReadOnlyList<MessageRow> rows, bool isChecked)
     {
-        foreach (var row in Rows)
-        {
-            row.PropertyChanged -= OnRowChanged;
-            row.IsChecked = isChecked;
-            row.PropertyChanged += OnRowChanged;
-        }
+        _isCheckingMany = true;
+        foreach (var row in rows) row.IsChecked = isChecked;
+        _isCheckingMany = false;
         CountChecked();
     }
 

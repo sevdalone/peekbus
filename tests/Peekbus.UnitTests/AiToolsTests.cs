@@ -138,7 +138,7 @@ public sealed class AiToolsTests
     }
 
     [Fact]
-    public void A_forgotten_namespace_leaves_nothing_behind()
+    public async Task A_forgotten_namespace_leaves_nothing_behind()
     {
         var home = Directory.CreateTempSubdirectory("peekbus-forget").FullName;
         try
@@ -147,10 +147,11 @@ public sealed class AiToolsTests
             var (first, second) = (store.FromMicrosoftSignIn("shop-one"), store.FromMicrosoftSignIn("shop-two"));
             store.Keep(first);
             store.Keep(second);
-            store.Cache(first.Connection, []);
-            store.Cache(second.Connection, []);
+            await store.Cache(second.Connection, []);
+            var writing = store.Cache(first.Connection, [.. Enumerable.Range(0, 5_000).Select(i => new BusEntity(EntityKind.Queue, $"queue-{i}"))]);
             store.Remove(first.Connection);
-            store.Cache(first.Connection, []);
+            await writing;
+            await store.Cache(first.Connection, []);
             store.KeepScheduled(first.Connection, []);
             Assert.DoesNotContain(Directory.GetFiles(home), f => f.Contains(first.Connection.Id));
             File.WriteAllText(Path.Combine(home, "entities-old.json"), "[]");

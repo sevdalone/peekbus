@@ -267,6 +267,16 @@ internal sealed class Stage : IDisposable
     public void Dispose()
     {
         Window.Close();
-        Directory.Delete(_home, true);
+        for (var tries = 0; Directory.Exists(_home); tries++)
+        {
+            try
+            {
+                Directory.Delete(_home, true);
+            }
+            catch (IOException) when (tries < 20)
+            {
+                Thread.Sleep(10);
+            }
+        }
     }
 }

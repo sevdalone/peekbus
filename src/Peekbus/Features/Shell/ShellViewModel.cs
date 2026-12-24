@@ -579,10 +579,10 @@ public sealed partial class ShellViewModel : ObservableObject
             ShowEntities(entities);
             _trends.Read(entities, _countsRead);
             ShowTrend();
-            _store.Cache(connection, entities);
             var hasRisen = _watch.Read(entities);
             Alert = _watch.Alert;
             if (hasRisen && Alert is { } alert) Alerted?.Invoke(alert);
+            await _store.Cache(connection, entities);
         }
         catch (OperationCanceledException)
         {
@@ -820,7 +820,8 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (plan.Action != PlanAction.Resend) return [];
         var edits = Messages.Edits;
-        return [.. Messages.Rows.Where(r => targets.Contains(r.Message.Key) && edits.ContainsKey(r.Message.Key))
+        if (edits.Count == 0) return [];
+        return [.. Messages.Rows.Where(r => edits.ContainsKey(r.Message.Key) && targets.Contains(r.Message.Key))
             .Select(r => new Edit(r.Message.Key, InspectorViewModel.Format(r.Message), edits[r.Message.Key]))];
     }
 

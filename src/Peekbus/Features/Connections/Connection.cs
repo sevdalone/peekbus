@@ -40,6 +40,8 @@ public sealed record Candidate(Connection Connection, string Secret);
 public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func<Candidate, IBus> connect, TimeProvider? clock = null)
 {
     private const string FileName = "connections.json";
+    private readonly Lock _caching = new();
+    private readonly HashSet<string> _forgotten = [];
 
     public List<Connection> Load() => Saved(folder);
 
@@ -80,7 +82,11 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     public void Remove(Connection connection)
     {
         if (connection.HasSecret) secrets.Delete(connection.Id);
-        folder.Delete(CacheName(connection));
+        lock (_caching)
+        {
+            _forgotten.Add(connection.Id);
+            folder.Delete(CacheName(connection));
+        }
         folder.Delete(ScheduledName(connection));
         CopiesOf(connection).DeleteAll();
         Save([.. Load().Where(c => c.Id != connection.Id)]);
@@ -106,10 +112,11 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
 
     public List<BusEntity> CachedEntities(Connection connection) => folder.Read(CacheName(connection), StoreJson.Default.ListBusEntity) ?? [];
 
-    public void Cache(Connection connection, IReadOnlyList<BusEntity> entities)
+    public Task Cache(Connection connection, IReadOnlyList<BusEntity> entities) => !IsKept(connection) ? Task.CompletedTask : Task.Run(() =>
     {
-        if (IsKept(connection)) folder.Write(CacheName(connection), [.. entities], StoreJson.Default.ListBusEntity);
-    }
+        lock (_caching)
+            if (!_forgotten.Contains(connection.Id)) folder.Write(CacheName(connection), [.. entities], StoreJson.Default.ListBusEntity);
+    });
 
     public List<ScheduledRun> Scheduled(Connection connection) => folder.Read(ScheduledName(connection), StoreJson.Default.ListScheduledRun) ?? [];
 

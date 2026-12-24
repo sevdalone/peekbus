@@ -7,6 +7,7 @@
 - Compare two connections: see which queues, topics, subscriptions, rules, exchanges and bindings are missing or set differently.
 - Look in Docker: list the RabbitMQ and Service Bus emulator containers running on your computer, and connect to one.
 - Open Peekbus from the terminal: `peekbus`, `peekbus shop-test` or `peekbus .`. Starting Peekbus while it is open now brings its window forward instead of opening a second one.
+- Faster with a lot of data: selecting thousands of messages with Shift no longer freezes the window, and counts over time and Compare use much less memory on big connections.
 - In small windows, the message search box no longer touches the edge of its column.
 - The app says "connection" wherever it means both Service Bus and RabbitMQ, and "namespace" only for Service Bus.
 

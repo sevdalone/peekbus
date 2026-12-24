@@ -32,6 +32,17 @@ public class ComparisonTests
     }
 
     [Fact]
+    public void Two_big_connections_with_nothing_in_common_compare_cheaply()
+    {
+        Described[] Side(string name) => [.. Enumerable.Range(0, 1_000).SelectMany(t => Enumerable.Range(0, 9).Select(i => Subscription($"{name}{t}", $"s{i}")).Prepend(Topic($"{name}{t}")))];
+        var (left, right) = (Side("a"), Side("b"));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var found = Comparison.Between(left, right, StringComparer.OrdinalIgnoreCase);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 60_000_000);
+        Assert.Equal((2_000, "Topic with 9 subscriptions"), (found.Missing.Count, found.Missing[0].What));
+    }
+
+    [Fact]
     public void Rabbit_names_keep_their_case() =>
         Assert.Equal(2, Comparison.Between([Queue("Payments")], [Queue("payments")], StringComparer.Ordinal).Missing.Count);
 
@@ -82,5 +93,16 @@ public class ComparisonTests
         Assert.Equal((now, 4_999), (readings[0].Time, readings[^1].DeadLetters));
         for (var i = 0; i < 500; i++) log.Read([Counted(4_999, 7)], now.AddDays(2).AddSeconds(20 * i));
         Assert.InRange(log.Of(Counted(0, 0), Shelf.DeadLetters)!.Readings.Count, readings.Count, readings.Count + 2);
+    }
+
+    [Fact]
+    public void Trends_of_a_huge_connection_share_one_budget()
+    {
+        var log = new TrendLog();
+        var now = new DateTimeOffset(2026, 12, 24, 14, 0, 0, TimeSpan.Zero);
+        for (var i = 0; i < 200; i++) log.Read([.. Enumerable.Range(0, 5_000).Select(q => Counted(i, i * q, $"queue-{q}"))], now.AddSeconds(20 * i));
+        var kept = Enumerable.Range(0, 5_000).Select(q => log.Of(Counted(0, 0, $"queue-{q}"), Shelf.DeadLetters)!.Readings).ToList();
+        Assert.InRange(kept.Sum(r => r.Count), 5_000 * 20, TrendLog.MostInAll);
+        Assert.Equal((now, 199), (kept[7][0].Time, kept[7][^1].DeadLetters));
     }
 }

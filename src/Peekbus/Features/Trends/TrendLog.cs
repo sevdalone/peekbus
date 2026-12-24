@@ -5,6 +5,8 @@ namespace Peekbus.Features.Trends;
 public sealed class TrendLog
 {
     public const int Most = 180;
+    public const int MostInAll = 250_000;
+    private const int Fewest = 24;
 
     private sealed class Line
     {
@@ -16,11 +18,12 @@ public sealed class TrendLog
 
     public void Read(IReadOnlyList<BusEntity> entities, DateTimeOffset now)
     {
+        var most = Math.Clamp(MostInAll / Math.Max(1, entities.Count), Fewest, Most);
         foreach (var entity in entities)
         {
             if (!entity.HoldsMessages) continue;
             if (!_lines.TryGetValue((entity.Kind, entity.Key), out var line)) _lines[(entity.Kind, entity.Key)] = line = new Line();
-            Add(line.Readings, new Reading(now, entity.DeadLetters, entity.Active));
+            Add(line.Readings, new Reading(now, entity.DeadLetters, entity.Active), most);
             line.Taken++;
         }
         if (_lines.Count <= entities.Count) return;
@@ -28,14 +31,15 @@ public sealed class TrendLog
         foreach (var gone in _lines.Keys.Where(k => !known.Contains(k)).ToList()) _lines.Remove(gone);
     }
 
-    private static void Add(List<Reading> readings, Reading next)
+    private static void Add(List<Reading> readings, Reading next, int most)
     {
         if (readings.Count > 1 && IsSame(readings[^1], next) && IsSame(readings[^2], next)) readings.RemoveAt(readings.Count - 1);
         readings.Add(next);
-        if (readings.Count <= Most) return;
+        if (readings.Count <= most) return;
         var last = readings.Count - 1;
         var kept = readings.Where((_, i) => i == last || i % 2 == 0).ToList();
         readings.Clear();
+        readings.Capacity = kept.Count;
         readings.AddRange(kept);
     }
 
