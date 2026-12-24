@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.5.0 (2026-12-24)
 
 - Find connections in a project: choose the folder with your code, and Peekbus lists the Service Bus and RabbitMQ addresses in its settings files. It reads them on your computer and never shows a password.
 - Mark a connection as production. The word shows next to its name and again in the review before you send, resend, delete or purge.
