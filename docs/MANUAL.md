@@ -67,9 +67,21 @@ Partitioned queues start with the oldest messages, because Service Bus numbers e
 
 ## Read-only by default
 
-Every namespace opens read-only. Sending, resend, delete and purge need an unlock, which lasts 10 minutes and ends when you switch namespace. The button at the top right shows the state and locks it again.
+Every namespace opens read-only. Sending, resend, delete and purge need an unlock, which lasts 10 minutes and ends when you switch namespace. The button at the top right shows the state and locks it again. In [Settings](#settings) you can choose another length, or turn changes off for a connection so that it can't be unlocked at all.
 
 Every change opens a review first. It names the namespace, shows how the counts will change, and lists who else can receive a copy. Unlocking and running are two separate steps.
+
+## Settings
+
+Choose the settings button next to **Flow map**, press ⌘, (Ctrl ,), or type `settings` in the command bar. Before you are connected, use the shortcut or the Peekbus icon at the top. Every choice is saved and applies at once.
+
+- **Theme.** Same as the system, light or dark.
+- **An unlock lasts** 5, 10, 15 or 30 minutes. A shorter time also shortens an unlock that is already open.
+- **What each connection allows.** One row for each connection:
+  - **Changes.** Untick it for a namespace you only ever want to read. The button at the top right then says **Always read-only** and opens Settings. A send, resend, delete or purge that is running there stops, and what it has already done stays done. Other open Peekbus windows follow within a second. This protects against slips in Peekbus. It doesn't change your permissions on the server, and other apps aren't affected. A connection that you remove and add again starts with changes allowed.
+  - **Ask AI with …** One column for each cloud service you set up. A tick lets Ask AI send what it reads in that namespace to that service.
+  - **AI apps.** A tick lets apps such as Claude Code read that namespace.
+- **The model that answers in Ask AI**, your cloud API keys, and the setup for AI apps. These are the same settings as in Ask AI.
 
 ## The command bar
 
@@ -191,6 +203,7 @@ Purge deletes everything in the tab, including messages hidden by a filter and m
 | ⌘A / Ctrl A | Select all shown |
 | E, R, Delete | Edit, resend, delete |
 | ⌘N / Ctrl N | New message |
+| ⌘, / Ctrl , | Settings |
 | ⌘Enter / Ctrl Enter | Send the message you are writing |
 | Esc | Close or go back to the list |
 
@@ -215,6 +228,7 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 - Connection strings, RabbitMQ passwords and API keys: macOS Keychain, Windows Credential Manager, or the Linux Secret Service (needs `secret-tool`).
 - Names and counts of queues and topics: a cache file in your user folder, so the tree shows at once.
 - Which model you chose, and which namespaces may use a cloud model: a settings file in the same folder.
+- The theme and how long an unlock lasts: `settings.json` in the same folder. Whether a connection allows changes is kept with the connection.
 - The names of the tenants your browser accounts can read, never their tokens: a file in the same folder. **Sign out** removes them.
 - Message bodies, edits, questions and answers: never written to disk.
 - No telemetry.

@@ -194,17 +194,19 @@ public sealed partial class ComposeViewModel : ObservableObject
     public bool IsWritable => !IsRunning;
     public bool IsBodyWritable => !IsRunning && !IsBinary;
     public bool IsLocked => !_writeLock.IsOpen;
+    public bool ShowsOff => _writeLock.IsBarred;
     public bool HasPending => Pending.Count > 0;
     public int Count => Repeats && RepeatError.Length == 0 ? Whole(CountText) : 1;
     public string Title => IsDone ? ResultTitle : SendLabel;
     public string SendLabel => IsLater || Repeats ? $"Schedule {ActionPlan.Messages(Count)}" : "Send 1 message";
-    public string RunLabel => IsLocked ? "Unlock for 10 minutes" : SendLabel;
-    public string RunIcon => IsLocked ? "lock-open" : "send";
-    public string CancelLabel => IsLocked ? "Unlock to cancel" : "Cancel these";
+    public string RunLabel => IsLocked ? _writeLock.UnlockLabel : SendLabel;
+    public string RunIcon => IsLocked ? _writeLock.UnlockIcon : "send";
+    public string CancelLabel => _writeLock.IsBarred ? _writeLock.UnlockLabel : IsLocked ? "Unlock to cancel" : "Cancel these";
     public bool NumbersIds => Repeats && MessageId.Trim().Length > 0;
 
     public event Action? Closed;
     public event Action? Unlocked;
+    public event Action? SettingsAsked;
     public event Action? Sent;
 
     public void Show(IReadOnlyList<BusEntity> entities)
@@ -469,6 +471,7 @@ public sealed partial class ComposeViewModel : ObservableObject
     public void LockChanged()
     {
         OnPropertyChanged(nameof(IsLocked));
+        OnPropertyChanged(nameof(ShowsOff));
         OnPropertyChanged(nameof(RunLabel));
         OnPropertyChanged(nameof(RunIcon));
         OnPropertyChanged(nameof(CancelLabel));
@@ -480,7 +483,8 @@ public sealed partial class ComposeViewModel : ObservableObject
         _ignoreUntil = Environment.TickCount64 + RepeatGuard;
         _writeLock.Open();
         LockChanged();
-        Unlocked?.Invoke();
+        if (_writeLock.IsBarred) SettingsAsked?.Invoke();
+        else Unlocked?.Invoke();
         return true;
     }
 

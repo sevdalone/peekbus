@@ -15,6 +15,7 @@
             </Grid>
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
+        <Border Classes="note" IsVisible="{Binding ShowsOff}"><TextBlock x:Name="OffNote" Text="Changes are off for this connection, so this can’t run. You can allow them in Settings." Classes="caution wrap" /></Border>
         <Border Classes="note" IsVisible="{Binding ShowsCaution}"><TextBlock Text="{Binding Plan.Caution}" Classes="caution wrap" /></Border>
         <StackPanel Spacing="12" IsVisible="{Binding IsReviewing}">
           <StackPanel Spacing="6" IsVisible="{Binding HasEdits}"><TextBlock Text="{Binding EditedText}" Classes="strong wrap" />

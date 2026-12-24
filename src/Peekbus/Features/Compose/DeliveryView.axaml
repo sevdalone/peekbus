@@ -33,6 +33,7 @@
           <Border Classes="note" IsVisible="{Binding Caution.Length}"><TextBlock Text="{Binding Caution}" Classes="caution wrap" /></Border>
           <TextBlock Text="Fix the fields marked in red first." Classes="danger wrap" IsVisible="{Binding NeedsFixing}" />
         </StackPanel>
+        <Border Classes="note" IsVisible="{Binding ShowsOff}"><TextBlock x:Name="OffNote" Text="Changes are off for this connection, so this can’t run. You can allow them in Settings." Classes="caution wrap" /></Border>
         <StackPanel Spacing="8" IsVisible="{Binding IsRunning}"><ProgressBar Value="{Binding Progress}" /><TextBlock Text="{Binding ProgressText}" Classes="mono muted" /></StackPanel>
         <Border Classes="note bad" Classes.good="{Binding IsClean}" IsVisible="{Binding IsDone}"><TextBlock Text="{Binding ResultText}" Classes="wrap" /></Border>
         <StackPanel Spacing="10" IsVisible="{Binding HasPending}">

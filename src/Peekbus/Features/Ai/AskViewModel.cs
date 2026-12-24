@@ -300,8 +300,19 @@ public sealed partial class AskViewModel : ObservableObject
     private void SetPermission(bool isAllowed)
     {
         if (Model is not { } model) return;
-        _settings.LetSend(_connection.Id, model, isAllowed);
-        if (!isAllowed) Stop();
+        _settings.LetSend(_connection.Id, model.SendsTo, isAllowed);
+        PermissionChanged();
+    }
+
+    public async Task FollowSettings()
+    {
+        await Look();
+        if (Found.FirstOrDefault(m => m == _settings.Model) is { } chosen) Chosen = chosen;
+    }
+
+    public void PermissionChanged()
+    {
+        if (Model is not null && !HasPermission) Stop();
         OnPropertyChanged(nameof(HasPermission));
         OnPropertyChanged(nameof(NeedsPermission));
         OnPropertyChanged(nameof(CanAsk));

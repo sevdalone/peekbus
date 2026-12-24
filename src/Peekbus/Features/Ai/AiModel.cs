@@ -37,7 +37,11 @@ public interface IAiModels
 
 public sealed class AiException(string message) : Exception(message);
 
-public sealed record AiService(AiProvider Provider, string Address, IReadOnlyList<string> Models);
+public sealed record AiService(AiProvider Provider, string Address, IReadOnlyList<string> Models)
+{
+    [JsonIgnore]
+    public string SendsTo => Address.Length > 0 ? new Uri(Address).Authority : CloudService.Of(Provider).Company;
+}
 
 public sealed record AiServices(IReadOnlyList<AiService> All);
 
@@ -59,11 +63,16 @@ public sealed class AiSettings(AppFolder folder)
         set => Save(Choices with { Model = value });
     }
 
-    public bool MaySend(string connectionId, AiModel model) => model.IsLocal || Choices.Allowed.Contains(Permission(connectionId, model));
+    public bool MaySend(string connectionId, AiModel model) => model.IsLocal || MaySend(connectionId, model.SendsTo);
 
-    public void LetSend(string connectionId, AiModel model, bool isAllowed)
+    public bool MaySend(string connectionId, string recipient) => Choices.Allowed.Contains(Permission(connectionId, recipient));
+
+    public IReadOnlyList<string> Recipients(IReadOnlyList<string> connectionIds) =>
+        [.. Choices.Allowed.Select(a => a.Split(' ', 2)).Where(a => a.Length == 2 && connectionIds.Contains(a[0])).Select(a => a[1]).Distinct()];
+
+    public void LetSend(string connectionId, string recipient, bool isAllowed)
     {
-        var permission = Permission(connectionId, model);
+        var permission = Permission(connectionId, recipient);
         var choices = Choices;
         var others = choices.Allowed.Where(a => a != permission);
         Save(choices with { Allowed = [.. isAllowed ? others.Append(permission) : others] });
@@ -71,5 +80,5 @@ public sealed class AiSettings(AppFolder folder)
 
     private void Save(AiChoices choices) => folder.Write(FileName, choices, AiJson.Default.AiChoices);
 
-    private static string Permission(string connectionId, AiModel model) => $"{connectionId} {model.SendsTo}";
+    private static string Permission(string connectionId, string recipient) => $"{connectionId} {recipient}";
 }

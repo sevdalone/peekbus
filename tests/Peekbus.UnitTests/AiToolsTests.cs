@@ -98,7 +98,7 @@ public sealed class AiToolsTests
             store.Keep(store.FromMicrosoftSignIn("shop-prod"));
             store.Keep(store.FromMicrosoftSignIn("shop-dev"));
             Assert.Equal(["Sample shop"], store.ReadableByAi().Select(c => c.Name));
-            store.LetAiRead(store.Load()[0], true);
+            store.Change(store.Load()[0].Id, c => c with { AiMayRead = true });
             Assert.Equal(["shop-prod", "Sample shop"], store.ReadableByAi().Select(c => c.Name));
             Assert.Equal(["shop-prod", "shop-dev"], store.Load().Select(c => c.Name));
         }

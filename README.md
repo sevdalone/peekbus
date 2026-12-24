@@ -52,7 +52,7 @@ The [manual](docs/MANUAL.md) covers the rest.
 
 ## Safety and privacy
 
-- Every connection opens read-only. Changes need an unlock, which ends after 10 minutes.
+- Every connection opens read-only. Changes need an unlock, which ends after 10 minutes. You can also turn changes off for a connection in Settings.
 - Connection strings, passwords, sign-ins and API keys stay in your system's keychain. On Windows, the Microsoft sign-in is in an encrypted file that only your account can read.
 - Message contents are never written to disk, and Peekbus collects no usage data.
 - AI only reads. Nothing goes to a cloud model until you allow it for that namespace. For RabbitMQ, AI sees the names and counts of queues, never messages.

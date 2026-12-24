@@ -156,6 +156,7 @@ internal sealed class Stage : IDisposable
     public FakeAzure Azure { get; } = new();
     public FakeSecrets Secrets { get; } = new();
     public FakeAi Ai { get; } = new();
+    public ConnectionStore Store { get; }
     public ShellViewModel Shell { get; }
     public MainWindow Window { get; }
     public static KeyModifiers Command => Shortcuts.Command;
@@ -164,7 +165,8 @@ internal sealed class Stage : IDisposable
     {
         Application.Current!.RequestedThemeVariant = theme;
         var folder = new AppFolder(_home);
-        Shell = new ShellViewModel(new ConnectionStore(folder, Secrets, candidate => Connector(candidate)), folder, Azure, Azure, Ai, TimeProvider.System);
+        Store = new ConnectionStore(folder, Secrets, candidate => Connector(candidate));
+        Shell = new ShellViewModel(Store, folder, Azure, Azure, Ai, TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
     }
@@ -234,6 +236,12 @@ internal sealed class Stage : IDisposable
         if (folder is not { Length: > 0 }) return;
         Directory.CreateDirectory(folder);
         frame.Save(Path.Combine(folder, $"{name}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+    }
+
+    public void BreakSaving()
+    {
+        foreach (var name in new[] { "connections.json", "settings.json" })
+            Directory.CreateDirectory(Path.Combine(_home, $"{name}.{Environment.ProcessId}.tmp"));
     }
 
     public void Dispose()

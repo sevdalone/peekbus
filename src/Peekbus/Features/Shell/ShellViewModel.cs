@@ -9,6 +9,7 @@ using Peekbus.Features.Entities;
 using Peekbus.Features.Flow;
 using Peekbus.Features.Messages;
 using Peekbus.Features.Plans;
+using Peekbus.Features.Settings;
 using Peekbus.Platform;
 
 namespace Peekbus.Features.Shell;
@@ -28,6 +29,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private readonly IAzureAccounts _accounts;
     private readonly IAiModels _aiModels;
     private readonly AiSettings _aiSettings;
+    private readonly PreferenceStore _preferences;
     private AskViewModel? _conversation;
     private readonly Dictionary<string, ComposeViewModel> _drafts = [];
     private ScheduledRuns? _runs;
@@ -51,7 +53,9 @@ public sealed partial class ShellViewModel : ObservableObject
         _aiModels = aiModels;
         _aiSettings = new AiSettings(folder);
         _clock = clock;
-        _writeLock = new WriteLock(clock);
+        _preferences = new PreferenceStore(folder);
+        _writeLock = new WriteLock(clock, () => Connection is { } connection && _store.IsKeptReadOnly(connection));
+        _writeLock.Last(_preferences.Read().UnlockLength);
         Messages = new MessagesViewModel();
         Inspector = new InspectorViewModel(Messages);
         Inspector.PropertyChanged += (_, change) =>
@@ -66,7 +70,7 @@ public sealed partial class ShellViewModel : ObservableObject
         };
         Tree.Hovered += entity => _ = _bus?.Warm(entity, BestShelf(entity));
         Commands = new CommandBarViewModel(() => new CommandContext(_entities, Messages.Entity?.Key ?? "", _writeLock.IsOpen)
-            { OtherConnections = OtherConnections }, intent => _ = Run(intent));
+            { OtherConnections = OtherConnections, UnlockLabel = _writeLock.IsBarred ? "" : _writeLock.UnlockLabel }, intent => _ = Run(intent));
         Messages.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(MessagesViewModel.CheckedCount)) FollowSelection();
@@ -95,8 +99,11 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsSample))]
     private ConnectViewModel? _connect;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsSettingUpAi), nameof(IsSample))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsSettingUpAi), nameof(IsChoosingSettings), nameof(IsSample))]
     private AiAppsViewModel? _aiApps;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsChoosingSettings), nameof(IsSample))]
+    private SettingsViewModel? _settings;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlanning), nameof(IsInspecting))]
     private PlanViewModel? _plan;
@@ -148,15 +155,16 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsConnected => Connection is not null;
     public bool CanRemove => Connection is { Kind: not ConnectionKind.Sample };
     public bool IsSample => Connection is { Kind: ConnectionKind.Sample } && IsWorking;
-    public bool IsConnecting => Connect is not null;
-    public bool IsWorking => Connect is null && AiApps is null;
+    public bool IsConnecting => Connect is not null && Settings is null;
+    public bool IsWorking => Connect is null && AiApps is null && Settings is null;
+    public bool IsChoosingSettings => Settings is not null && AiApps is null;
     public bool IsSettingUpAi => AiApps is not null;
     public bool IsPlanning => Plan is not null;
     public bool IsInspecting => Plan is null && Compose is null;
     public bool MayWrite => Messages.Entity is { MaySend: true };
     private bool NeedsUnlockToRead => Messages.Entity?.ReadCost == ReadCost.UsesDelivery && !IsUnlocked;
-    public string ReadLabel => NeedsUnlockToRead ? "Unlock for 10 minutes" : Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Read once" : "Read messages";
-    public string ReadNote => Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Peekbus asks again before every read of this queue." : $"Peekbus won’t ask again until you leave {ConnectionName}.";
+    public string ReadLabel => NeedsUnlockToRead ? _writeLock.UnlockLabel : Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Read once" : "Read messages";
+    public string ReadNote => NeedsUnlockToRead && _writeLock.IsBarred ? $"Reading this queue can lose messages, and changes are off for {ConnectionName}." : Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Peekbus asks again before every read of this queue." : $"Peekbus won’t ask again until you leave {ConnectionName}.";
     public string NewMessageHint => $"Write a message to {(Messages.Entity is { } entity ? entity.SendTarget : "this queue")} ({(OperatingSystem.IsMacOS() ? "⌘N" : "Ctrl N")})";
     public bool IsComposing => Compose is not null;
     public bool CanCopy => Inspector.CanCopy;
@@ -169,8 +177,10 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsAsking => Question is not null;
     public bool IsUnlocked => _writeLock.IsOpen;
     public bool IsReadOnly => !IsUnlocked;
-    public string LockText => IsUnlocked ? $"Unlocked, {Math.Ceiling(_writeLock.Remaining.TotalMinutes):F0} min left" : "Read-only";
-    public string LockHint => IsUnlocked ? "Make read-only now" : "Allow send, resend, delete and purge for 10 minutes";
+    public string LockText => _writeLock.IsBarred ? "Always read-only" : IsUnlocked ? $"Unlocked, {Math.Ceiling(_writeLock.Remaining.TotalMinutes):F0} min left" : "Read-only";
+    public string LockHint => _writeLock.IsBarred ? $"Changes are off for {ConnectionName}. Open Settings" : IsUnlocked ? "Make read-only now" : $"Allow send, resend, delete and purge for {_writeLock.Length.TotalMinutes:F0} minutes";
+
+    public event Action<Look>? LookChosen;
 
     partial void OnEverywhereChanged(EverywhereViewModel? value)
     {
@@ -187,19 +197,69 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void ShowAiApps()
     {
-        if (Connection is not { } connection) return;
-        LeaveForm();
+        if (Settings is null)
+        {
+            if (Connection is null) return;
+            LeaveForm();
+        }
+        var connection = Connection ?? Connection.Sample;
         AiApps = new AiAppsViewModel(connection, Environment.ProcessPath ?? "Peekbus", isAllowed =>
         {
-            Connection = _store.LetAiRead(Connection, isAllowed);
-            Connections = _store.Load();
-        }, () => AiApps = null);
+            _store.Change(connection.Id, c => c with { AiMayRead = isAllowed });
+            Reload(connection.Id);
+        }, () =>
+        {
+            AiApps = null;
+            Settings?.ShowRules();
+        });
+    }
+
+    private void Reload(string id)
+    {
+        Connections = _store.Load();
+        if (Connection?.Id == id && Connections.FirstOrDefault(c => c.Id == id) is { } changed) Connection = changed;
+    }
+
+    [RelayCommand]
+    public void ShowSettings()
+    {
+        AiApps = null;
+        if (Settings is not null) return;
+        var page = new SettingsViewModel(_preferences, _store, _aiSettings, _aiModels, Prefer, FollowRules, ShowAiApps, CloseSettings);
+        Settings = page;
+        _ = page.FindModels();
+    }
+
+    private void Prefer(Preferences preferences)
+    {
+        _writeLock.Last(preferences.UnlockLength);
+        LookChosen?.Invoke(preferences.Look);
+        ShowLock();
+    }
+
+    private void FollowRules(string id)
+    {
+        Reload(id);
+        if (Connection?.Id != id) return;
+        ShowLock();
+        _conversation?.PermissionChanged();
+        if (!_writeLock.IsBarred) return;
+        Plan?.StopCommand.Execute(null);
+        foreach (var draft in _drafts.Values) draft.StopCommand.Execute(null);
+    }
+
+    private void CloseSettings()
+    {
+        var hasNewModels = Settings is { HasNewModels: true };
+        Settings = null;
+        if (hasNewModels) _ = _conversation?.FollowSettings();
     }
 
     [RelayCommand]
     private void ShowConnect()
     {
         AiApps = null;
+        CloseSettings();
         Connect = new ConnectViewModel(_store, _finder, _accounts, connection =>
         {
             Connect = null;
@@ -213,6 +273,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Connect?.Abandon();
         Connect = null;
         AiApps = null;
+        CloseSettings();
     }
 
     [RelayCommand]
@@ -262,6 +323,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Leave();
         _runs = new ScheduledRuns(_store, connection, _clock);
         Connection = connection;
+        ShowLock();
         ShowEntities(_store.CachedEntities(connection));
         try
         {
@@ -478,10 +540,12 @@ public sealed partial class ShellViewModel : ObservableObject
         if (_writeLock.IsOpen) _writeLock.Close();
         else _writeLock.Open();
         ShowLock();
+        if (_writeLock.IsBarred) ShowSettings();
     }
 
     private void ShowLock()
     {
+        _writeLock.Check();
         OnPropertyChanged(nameof(IsUnlocked));
         OnPropertyChanged(nameof(IsReadOnly));
         OnPropertyChanged(nameof(LockText));
@@ -625,6 +689,7 @@ public sealed partial class ShellViewModel : ObservableObject
             KeepIds = Plan?.KeepIds ?? false,
         };
         review.Unlocked += ShowLock;
+        review.SettingsAsked += ShowSettings;
         review.Closed += changed =>
         {
             Plan = null;
@@ -709,6 +774,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _drafts[DraftKey(entity)] = draft = new ComposeViewModel(connection.Name, target, bus, _writeLock, runs, _clock);
             draft.Closed += () => Compose = null;
             draft.Unlocked += ShowLock;
+            draft.SettingsAsked += ShowSettings;
             draft.Sent += () =>
             {
                 if (bus == _bus) _ = Refresh();
@@ -804,6 +870,9 @@ public sealed partial class ShellViewModel : ObservableObject
                 break;
             case Intent.FlowMap:
                 ShowFlow();
+                break;
+            case Intent.Settings:
+                ShowSettings();
                 break;
             case Intent.AiApps:
                 ShowAiApps();

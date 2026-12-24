@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
 using Peekbus.Features.Ai;
 using Peekbus.Features.Connections;
+using Peekbus.Features.Settings;
 using Peekbus.Features.Shell;
 using Peekbus.Platform;
 
@@ -17,10 +19,12 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var folder = AppFolder.Default();
+            Show(new PreferenceStore(folder).Read().Look);
             var account = new MicrosoftSignIn(folder);
             var secrets = SecretStore.ForThisSystem();
             var store = new ConnectionStore(folder, secrets, ConnectionStore.Using(account));
             var shell = new ShellViewModel(store, folder, new NamespaceFinder(account, () => new SocketsHttpHandler()), account, new AiModels(secrets, folder, AiAddresses.Real), TimeProvider.System);
+            shell.LookChosen += Show;
             var window = new MainWindow { DataContext = shell };
             desktop.MainWindow = window;
             if (desktop.Args?.Contains(Program.MeasureStartup) == true) ExitAfterFirstFrame(window, desktop);
@@ -34,6 +38,13 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: MainWindow window }) window.ShowAbout();
     }
+
+    private void OnSettings(object? sender, EventArgs click)
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: MainWindow window }) window.ShowSettings();
+    }
+
+    private void Show(Look look) => RequestedThemeVariant = look switch { Look.Light => ThemeVariant.Light, Look.Dark => ThemeVariant.Dark, _ => ThemeVariant.Default };
 
     private static void ExitAfterFirstFrame(MainWindow window, IClassicDesktopStyleApplicationLifetime desktop) =>
         window.Opened += (_, _) => window.RequestAnimationFrame(_ => window.RequestAnimationFrame(_ =>

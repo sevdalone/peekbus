@@ -77,15 +77,13 @@ public sealed partial class AiModels(ISecretStore secrets, AppFolder folder, AiA
 
     private static string ListPath(AiProvider provider) => provider == AiProvider.Claude ? "v1/models?limit=100" : "models";
 
-    private static string SendsTo(AiService service) => service.Address.Length > 0 ? new Uri(service.Address).Authority : CloudService.Of(service.Provider).Company;
-
     private CloudCall Call(AiService service, string key) => new(service.Address.Length > 0 && new Uri(service.Address).IsLoopback ? _local : _remote, service.Provider, service.Provider switch
     {
         AiProvider.Claude => addresses.Claude,
         AiProvider.OpenAi => addresses.OpenAi,
         AiProvider.Gemini => addresses.Gemini,
         _ => new Uri(service.Address),
-    }, key, SendsTo(service));
+    }, key, service.SendsTo);
 
     public async Task<IReadOnlyList<AiModel>> Find(CancellationToken cancel)
     {
@@ -98,7 +96,7 @@ public sealed partial class AiModels(ISecretStore secrets, AppFolder folder, AiA
         if (model.Provider == AiProvider.Ollama) return new OllamaChat(_local, addresses.Ollama, model.Id);
         if (model.Provider == AiProvider.LmStudio)
             return new CompletionsChat(model.Id, "LM Studio", (body, cancel) => Stream(_local, new Uri(addresses.LmStudio, "/v1/chat/completions"), body, "LM Studio", cancel));
-        if (Saved(model.Provider) is not { } service || SendsTo(service) != model.SendsTo) throw new AiException($"{model.Name} isn’t set up any more. Choose another model.");
+        if (Saved(model.Provider) is not { } service || service.SendsTo != model.SendsTo) throw new AiException($"{model.Name} isn’t set up any more. Choose another model.");
         CloudCall cloud;
         try
         {
@@ -171,7 +169,7 @@ public sealed partial class AiModels(ISecretStore secrets, AppFolder folder, AiA
 
     private async Task<IReadOnlyList<AiModel>> FindCloud(AiService service, CancellationToken cancel)
     {
-        if (service.Models.Count > 0) return [.. service.Models.Select(m => new AiModel(service.Provider, m, m, SendsTo(service)))];
+        if (service.Models.Count > 0) return [.. service.Models.Select(m => new AiModel(service.Provider, m, m, service.SendsTo))];
         var best = service.Provider switch { AiProvider.Claude => BestClaude, AiProvider.OpenAi => BestOpenAi, _ => BestGemini };
         try
         {

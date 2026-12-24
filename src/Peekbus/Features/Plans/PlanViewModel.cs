@@ -39,7 +39,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [ObservableProperty]
     private string _progressText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShowsCaution), nameof(Title))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShowsCaution), nameof(ShowsOff), nameof(Title))]
     private string _resultTitle = "";
 
     [ObservableProperty]
@@ -58,6 +58,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public bool IsReviewing => !IsRunning && !IsDone;
     public bool IsDone => ResultTitle.Length > 0;
     public bool IsLocked => !writeLock.IsOpen;
+    public bool ShowsOff => writeLock.IsBarred && !IsDone && plan.Count > 0;
     public bool IsDangerous => plan.Action != PlanAction.Resend && !IsLocked;
     public bool IsSafe => !IsDangerous;
     public bool ShowsCaution => plan.Caution.Length > 0 && !IsDone;
@@ -66,12 +67,12 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public string EditedText => edits.Count == 1 ? "1 message goes out with your edit" : $"{edits.Count:N0} messages go out with your edits";
     public bool HasBrokenEdits => edits.Any(e => e.IsBroken);
     public IReadOnlyList<EditedLine> EditedLines { get; } = edits.Count == 1 ? Compare(edits[0]) : [];
-    public string RunLabel => IsLocked && plan.Count > 0 ? "Unlock for 10 minutes" : plan.Title;
-    public string RunIcon => IsLocked && plan.Count > 0 ? "lock-open" : plan.Action == PlanAction.Resend ? "send" : "trash-2";
+    public string RunLabel => IsLocked && plan.Count > 0 ? writeLock.UnlockLabel : plan.Title;
+    public string RunIcon => IsLocked && plan.Count > 0 ? writeLock.UnlockIcon : plan.Action == PlanAction.Resend ? "send" : "trash-2";
 
     public event Action<bool>? Closed;
 
-    private bool CanRun => plan.Count > 0 && !IsRunning && !IsDone && (!plan.NeedsTypedName || TypedName.Trim() == ConfirmName);
+    private bool CanRun => plan.Count > 0 && !IsRunning && !IsDone && (writeLock.IsBarred || !plan.NeedsTypedName || TypedName.Trim() == ConfirmName);
 
     private static IReadOnlyList<EditedLine> Compare(Edit edit)
     {
@@ -83,13 +84,16 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public void LockChanged()
     {
         OnPropertyChanged(nameof(IsLocked));
+        OnPropertyChanged(nameof(ShowsOff));
         OnPropertyChanged(nameof(IsDangerous));
         OnPropertyChanged(nameof(IsSafe));
         OnPropertyChanged(nameof(RunLabel));
         OnPropertyChanged(nameof(RunIcon));
+        RunCommand.NotifyCanExecuteChanged();
     }
 
     public event Action? Unlocked;
+    public event Action? SettingsAsked;
 
     [RelayCommand(CanExecute = nameof(CanRun))]
     private async Task Run()
@@ -104,7 +108,8 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
             _ignoreUntil = Environment.TickCount64 + RepeatGuard;
             writeLock.Open();
             LockChanged();
-            Unlocked?.Invoke();
+            if (writeLock.IsBarred) SettingsAsked?.Invoke();
+            else Unlocked?.Invoke();
             return;
         }
         IsRunning = true;

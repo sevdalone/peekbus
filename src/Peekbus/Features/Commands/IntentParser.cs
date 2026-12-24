@@ -7,6 +7,7 @@ namespace Peekbus.Features.Commands;
 public sealed record CommandContext(IReadOnlyList<BusEntity> Entities, string CurrentKey, bool IsUnlocked)
 {
     public IReadOnlyList<Connection> OtherConnections { get; init; } = [];
+    public string UnlockLabel { get; init; } = "";
 }
 
 public static class IntentParser
@@ -66,18 +67,19 @@ public static class IntentParser
             .Select(e => Open(e, Shelf.DeadLetters));
         var current = Current(context);
         var here = current is { DeadLetters: > 0, MayFix: true } ? [Resend(current, MessageFilter.None)] : Array.Empty<Suggestion>();
-        return [.. worst, .. here, .. AllActions(context)];
+        return [.. worst, .. here, .. AllActions(context).Where(a => a.Intent is not Intent.AiApps)];
     }
 
     private static IEnumerable<Suggestion> AllActions(CommandContext context) =>
     [
-        context.IsUnlocked ? new("Make read-only", "Block changes to this namespace", "lock", new Intent.MakeReadOnly())
-            : new("Unlock for 10 minutes", "Allow send, resend, delete and purge", "lock-open", new Intent.Unlock()),
+        .. context.IsUnlocked ? [new("Make read-only", "Block changes to this namespace", "lock", new Intent.MakeReadOnly())]
+            : context.UnlockLabel.Length > 0 ? new Suggestion[] { new(context.UnlockLabel, "Allow send, resend, delete and purge", "lock-open", new Intent.Unlock()) } : [],
         new("Ask AI", "Ask about queues, errors and messages in plain words", "message-question", new Intent.Ask("")),
         new("Flow map", "See how topics, subscriptions and queues connect", "route", new Intent.FlowMap()),
         new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
         new("Add a namespace", "Azure Service Bus or RabbitMQ", "plus", new Intent.Connect()),
         new("AI apps", "Let Claude Code and other AI apps read this namespace", "plug", new Intent.AiApps()),
+        new("Settings", "Theme, unlock time, AI and what each connection allows", "settings", new Intent.Settings()),
     ];
 
     private static IEnumerable<Suggestion> Actions(string input, CommandContext context) =>

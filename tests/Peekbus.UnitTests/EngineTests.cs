@@ -47,7 +47,7 @@ public class EngineTests
         var writeLock = new WriteLock(clock);
         writeLock.Open();
         writeLock.Demand();
-        clock.Now += WriteLock.UnlockedFor;
+        clock.Now += WriteLock.UsualLength;
         Assert.Throws<NamespaceIsReadOnlyException>(writeLock.Demand);
     }
 

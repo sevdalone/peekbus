@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         Columns.ColumnDefinitions[4].MinWidth = 340;
         SizeChanged += (_, change) => CommandBox.Width = Math.Clamp(change.NewSize.Width - 630, 340, 520);
         CommandKey.Text = OperatingSystem.IsMacOS() ? "⌘K" : "Ctrl K";
+        About.SettingsAsked += ShowSettings;
         SendKey.Text = OperatingSystem.IsMacOS() ? "⌘Enter" : "Ctrl Enter";
         CommandBox.GotFocus += (_, _) => Shell?.Commands.Open();
         CommandBox.LostFocus += (_, _) => Shell?.Commands.Close();
@@ -54,6 +55,12 @@ public sealed partial class MainWindow : Window
 
     public void ShowAbout() => AboutButton.Flyout?.ShowAt(AboutButton);
 
+    public void ShowSettings()
+    {
+        AboutButton.Flyout?.Hide();
+        Shell?.ShowSettingsCommand.Execute(null);
+    }
+
     private ShellViewModel? Shell => DataContext as ShellViewModel;
 
     private void Follow()
@@ -61,7 +68,7 @@ public sealed partial class MainWindow : Window
         if (Shell is not { } shell) return;
         shell.PropertyChanged += (_, change) =>
         {
-            if (change.PropertyName == nameof(ShellViewModel.Plan) && shell.Plan is null || change.PropertyName == nameof(ShellViewModel.Compose) && shell.Compose is null) Dispatcher.UIThread.Post(ReturnFocus, DispatcherPriority.Loaded);
+            if (change.PropertyName == nameof(ShellViewModel.Plan) && shell.Plan is null || change.PropertyName == nameof(ShellViewModel.Compose) && shell.Compose is null || change.PropertyName == nameof(ShellViewModel.Settings) && shell.Settings is null) Dispatcher.UIThread.Post(ReturnFocus, DispatcherPriority.Loaded);
             if (change.PropertyName == nameof(ShellViewModel.Question) && shell.Question is not null) Dispatcher.UIThread.Post(() => StayButton.Focus(), DispatcherPriority.Loaded);
         };
     }
@@ -109,7 +116,10 @@ public sealed partial class MainWindow : Window
             case Key.N when key.KeyModifiers == command && shell is { IsConnected: true, IsWorking: true, Compose: null }:
                 shell.NewMessage();
                 break;
-            case Key.Enter when key.KeyModifiers == command && shell.Compose is { } draft:
+            case Key.OemComma when key.KeyModifiers == command:
+                ShowSettings();
+                break;
+            case Key.Enter when key.KeyModifiers == command && shell is { IsWorking: true, Compose: { } draft }:
                 draft.RunCommand.Execute(null);
                 break;
             case Key.Escape when shell.Commands.IsOpen:
@@ -118,15 +128,18 @@ public sealed partial class MainWindow : Window
             case Key.Escape when shell.IsAsking:
                 shell.DismissQuestionCommand.Execute(null);
                 break;
+            case Key.Escape when shell.AiApps is { } page:
+                page.Close();
+                if (shell.IsWorking) Messages.FocusTable();
+                break;
+            case Key.Escape when shell.Settings is { } settings:
+                settings.Close();
+                break;
             case Key.Escape when shell.Connect is { IsChecking: true } busy:
                 busy.StopCommand.Execute(null);
                 break;
             case Key.Escape when shell is { IsConnected: true, Connect: { IsChecking: false } form }:
                 form.CancelCommand.Execute(null);
-                break;
-            case Key.Escape when shell.AiApps is { } page:
-                page.Close();
-                Messages.FocusTable();
                 break;
             case Key.Escape when shell.Everywhere is { } everywhere:
                 everywhere.Close();

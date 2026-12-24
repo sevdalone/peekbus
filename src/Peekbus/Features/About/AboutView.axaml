@@ -4,13 +4,14 @@
       <Image Source="avares://Peekbus/Assets/Icon/peekbus.png" Width="48" Height="48" RenderOptions.BitmapInterpolationMode="HighQuality" />
       <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="Peekbus" Classes="h2" /><SelectableTextBlock x:Name="VersionText" Foreground="{DynamicResource InkMuted}" /></StackPanel>
     </StackPanel>
-    <TextBlock Text="Read, fix and resend Azure Service Bus messages, and read RabbitMQ." Classes="wrap" Margin="8,0" />
+    <TextBlock Text="Read, fix and resend messages in Azure Service Bus and RabbitMQ." Classes="wrap" Margin="8,0" />
     <StackPanel Margin="-5,0">
+      <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnSettings" Content="Settings" />
       <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="blob/main/docs/MANUAL.md" Click="OnLink" Content="Manual" />
       <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="blob/main/docs/RELEASE_NOTES.md" Click="OnLink" Content="Release notes" />
       <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="issues/new" Click="OnLink" Content="Report a problem" />
       <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="" Click="OnLink" Content="Source code" />
     </StackPanel>
-    <TextBlock Text="MIT license. Not affiliated with or endorsed by Microsoft." Classes="muted wrap" FontSize="12" Margin="8,0,8,4" />
+    <TextBlock Text="MIT license. Not affiliated with or endorsed by Microsoft or the makers of RabbitMQ." Classes="muted wrap" FontSize="12" Margin="8,0,8,4" />
   </StackPanel>
 </UserControl>

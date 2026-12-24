@@ -99,9 +99,9 @@ public class SafetyTests
         var folder = new AppFolder(Directory.CreateTempSubdirectory("peekbus-ai").FullName);
         var cloud = new AiModel(AiProvider.Claude, "c", "c", "Anthropic");
         AiSettings first = new(folder), second = new(folder);
-        first.LetSend("shop", cloud, true);
+        first.LetSend("shop", cloud.SendsTo, true);
         Assert.True(second.MaySend("shop", cloud));
-        second.LetSend("shop", cloud, false);
+        second.LetSend("shop", cloud.SendsTo, false);
         Assert.False(first.MaySend("shop", cloud));
         first.Model = cloud with { Id = "d" };
         Assert.False(new AiSettings(folder).MaySend("shop", cloud));

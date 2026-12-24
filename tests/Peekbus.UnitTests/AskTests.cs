@@ -240,13 +240,13 @@ public sealed class AskTests : IDisposable
         var claude = new AiModel(AiProvider.Claude, "claude-opus-5-6", "Claude", "Anthropic");
         var cloud = new AiModel(AiProvider.Ollama, "big:cloud", "big", "Ollama’s cloud service");
         Assert.False(settings.MaySend("shop", claude));
-        settings.LetSend("shop", claude, true);
+        settings.LetSend("shop", claude.SendsTo, true);
         var reread = new AiSettings(new AppFolder(_home));
         Assert.True(reread.MaySend("shop", claude));
         Assert.False(reread.MaySend("warehouse", claude));
         Assert.False(reread.MaySend("shop", cloud));
         Assert.True(reread.MaySend("warehouse", new AiModel(AiProvider.Ollama, "qwen3:4b", "qwen3:4b")));
-        reread.LetSend("shop", claude, false);
+        reread.LetSend("shop", claude.SendsTo, false);
         Assert.False(new AiSettings(new AppFolder(_home)).MaySend("shop", claude));
     }
 

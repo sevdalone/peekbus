@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:ai="using:Peekbus.Features.Ai" xmlns:sys="using:System" xmlns:vm="using:Peekbus.Features.Settings" x:Class="Peekbus.Features.Settings.SettingsView" x:DataType="vm:SettingsViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.row"><Setter Property="BorderBrush" Value="{DynamicResource Line}" /><Setter Property="BorderThickness" Value="0,0,0,1" /></Style>
+    <Style Selector="TextBlock.column"><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Width" Value="88" /><Setter Property="Margin" Value="0,0,8,0" /><Setter Property="VerticalAlignment" Value="Bottom" /></Style>
+    <Style Selector="CheckBox.cell"><Setter Property="Width" Value="96" /><Setter Property="Height" Value="32" /><Setter Property="Margin" Value="0,4,0,-4" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,Auto,*">
+    <Grid ColumnDefinitions="*,Auto" Height="32" MaxWidth="{Binding PageWidth}" Margin="24,20,24,14">
+      <TextBlock Text="Settings" Classes="h1" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12"><TextBlock Text="Saved as you choose" Classes="muted" /><Button x:Name="DoneButton" Classes="primary" Command="{Binding CloseCommand}" Content="Done" /></StackPanel>
+    </Grid>
+    <StackPanel Grid.Row="1"><Border Height="1" Background="{DynamicResource Line}" /><Border Classes="note bad" CornerRadius="0" IsVisible="{Binding Problem.Length}"><TextBlock x:Name="Problem" Text="{Binding Problem}" Classes="danger wrap" MaxWidth="720" AutomationProperties.LiveSetting="Assertive" /></Border></StackPanel>
+    <ScrollViewer Grid.Row="2">
+      <StackPanel MaxWidth="{Binding PageWidth}" Margin="24,26,24,56" Spacing="36">
+        <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto" RowSpacing="20">
+          <TextBlock Text="Theme" Classes="strong" />
+          <ItemsControl Grid.Column="1" x:Name="Looks" ItemsSource="{Binding Looks}" AutomationProperties.Name="Theme">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:LookChoice"><RadioButton GroupName="Look" Margin="0,0,24,0" IsChecked="{Binding IsChosen}" Content="{Binding Name}" /></DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Grid.Row="1" Text="An unlock lasts" Classes="strong" VerticalAlignment="Top" Margin="0,7,0,0" />
+          <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+            <ComboBox x:Name="UnlockTime" Width="150" Height="32" HorizontalAlignment="Left" ItemsSource="{Binding UnlockTimes}" SelectedItem="{Binding UnlockTime}" AutomationProperties.Name="An unlock lasts"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:UnlockTime"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+            <TextBlock Text="Then the connection is read-only again. Switching to another one also ends it." Classes="muted wrap" />
+          </StackPanel>
+        </Grid>
+
+        <StackPanel Spacing="8">
+          <TextBlock Text="What each connection allows" Classes="h2" />
+          <TextBlock Text="Untick Changes to keep a connection read-only. Peekbus then can’t be unlocked there, so it never sends, resends, deletes or purges. Your other apps aren’t affected." Classes="wrap" IsVisible="{Binding HasConnections}" />
+          <StackPanel Margin="0,8,0,0" IsVisible="{Binding HasConnections}">
+            <Border Classes="row" Padding="0,0,0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto">
+              <TextBlock Text="Connection" FontSize="12" FontWeight="Medium" VerticalAlignment="Bottom" />
+              <TextBlock Grid.Column="1" Text="Changes" Classes="column" />
+              <ItemsControl Grid.Column="2" ItemsSource="{Binding CloudColumns}" VerticalAlignment="Bottom"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="sys:String"><TextBlock Classes="column" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <TextBlock Grid.Column="3" Text="AI apps" Classes="column" />
+            </Grid></Border>
+            <ItemsControl x:Name="Connections" ItemsSource="{Binding Connections}">
+              <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ConnectionRules"><Border Classes="row" Padding="0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                <StackPanel Spacing="1" Margin="0,0,16,0"><TextBlock Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" /><TextBlock Text="{Binding Place}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Place}" /></StackPanel>
+                <CheckBox Grid.Column="1" Classes="cell" IsChecked="{Binding Changes.IsAllowed}" AutomationProperties.Name="{Binding Changes.Label}" ToolTip.Tip="{Binding Changes.Label}" />
+                <ItemsControl Grid.Column="2" ItemsSource="{Binding Cloud}" VerticalAlignment="Center"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:Permission"><CheckBox Classes="cell" IsChecked="{Binding IsAllowed}" AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                <CheckBox Grid.Column="3" Classes="cell" IsChecked="{Binding AiApps.IsAllowed}" AutomationProperties.Name="{Binding AiApps.Label}" ToolTip.Tip="{Binding AiApps.Label}" />
+              </Grid></Border></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="AI only reads. What it reads, message contents included, is sent to the service in the column title, or to the one behind your AI app. From RabbitMQ it gets only names and counts." Classes="muted wrap" Margin="0,10,0,0" />
+          </StackPanel>
+          <TextBlock Text="Connect to a namespace or a RabbitMQ server and it appears here." Classes="muted wrap" IsVisible="{Binding HasNoConnections}" />
+        </StackPanel>
+
+        <StackPanel Spacing="8">
+          <TextBlock Text="The model that answers in Ask AI" Classes="h2" />
+          <ComboBox x:Name="Model" Width="320" Height="32" HorizontalAlignment="Left" ItemsSource="{Binding Found}" SelectedItem="{Binding Chosen}" IsVisible="{Binding HasModels}" ToolTip.Tip="Changing it starts a new conversation" AutomationProperties.Name="The model that answers in Ask AI">
+            <ComboBox.ItemTemplate><DataTemplate x:DataType="ai:AiModel"><StackPanel><TextBlock Text="{Binding Name}" /><TextBlock Text="{Binding Place}" Classes="muted" FontSize="12" /></StackPanel></DataTemplate></ComboBox.ItemTemplate>
+            <ComboBox.SelectionBoxItemTemplate><DataTemplate x:DataType="ai:AiModel"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.SelectionBoxItemTemplate>
+          </ComboBox>
+          <TextBlock Text="{Binding ModelNote}" Classes="muted wrap" IsVisible="{Binding HasModels}" />
+          <TextBlock Text="None found yet. Start Ollama or LM Studio on this computer, or add a cloud model below." Classes="muted wrap" IsVisible="{Binding HasNoModels}" />
+          <Button x:Name="LookAgain" Classes="small" HorizontalAlignment="Left" Command="{Binding LookAgainCommand}" Content="Look again" IsVisible="{Binding HasNoModels}" />
+          <TextBlock Text="Looking for models" Classes="muted wrap" IsVisible="{Binding IsLooking}" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+
+        <ai:CloudSetupView DataContext="{Binding Cloud}" />
+
+        <StackPanel Spacing="8">
+          <TextBlock Text="AI apps on this computer" Classes="h2" />
+          <TextBlock Text="Claude Code, Codex and others can look at the connections you ticked under AI apps." Classes="wrap" />
+          <Button x:Name="AiApps" HorizontalAlignment="Left" Margin="0,4,0,0" Command="{Binding ShowAiAppsCommand}" Content="Set up an AI app" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

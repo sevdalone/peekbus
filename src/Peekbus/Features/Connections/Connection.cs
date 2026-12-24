@@ -15,6 +15,7 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
     public static Connection Sample { get; } = new("sample", "Sample shop", ConnectionKind.Sample, "sample data") { AiMayRead = true };
 
     public bool AiMayRead { get; init; }
+    public bool IsKeptReadOnly { get; init; }
     public string Subscription { get; init; } = "";
     public string Tenant { get; init; } = "";
     public string Home { get; init; } = "";
@@ -67,7 +68,9 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     public void Keep(Candidate candidate)
     {
         if (candidate.Connection.HasSecret) secrets.Save(candidate.Connection.Id, candidate.Secret);
-        Save([.. Load().Where(c => c.Id != candidate.Connection.Id), candidate.Connection]);
+        var others = Load();
+        var isKeptReadOnly = others.Exists(c => c.Id == candidate.Connection.Id && c.IsKeptReadOnly);
+        Save([.. others.Where(c => c.Id != candidate.Connection.Id), candidate.Connection with { IsKeptReadOnly = isKeptReadOnly }]);
     }
 
     public void Remove(Connection connection)
@@ -80,12 +83,9 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
 
     public IReadOnlyList<Connection> ReadableByAi() => [.. Load().Where(c => c.AiMayRead), Connection.Sample];
 
-    public Connection LetAiRead(Connection connection, bool isAllowed)
-    {
-        var changed = connection with { AiMayRead = isAllowed };
-        Save([.. Load().Select(c => c.Id == connection.Id ? changed : c)]);
-        return changed;
-    }
+    public void Change(string id, Func<Connection, Connection> change) => Save([.. Load().Select(c => c.Id == id ? change(c) : c)]);
+
+    public bool IsKeptReadOnly(Connection connection) => (Load().Find(c => c.Id == connection.Id) ?? connection).IsKeptReadOnly;
 
     public IBus Open(Connection connection) => Open(new Candidate(connection, connection.HasSecret ? secrets.Read(connection.Id) : ""));
 
