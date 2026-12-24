@@ -102,11 +102,12 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
     {
         var name = $"quorum-{Guid.NewGuid():N}";
         await current.Call(HttpMethod.Put, $"api/queues/%2F/{name}", """{"durable":true,"arguments":{"x-queue-type":"quorum"}}""");
-        await current.Publish(name, 5);
+        await current.Publish(name, 60);
         await using var bus = current.Bus();
-        var queue = await Listed(bus, name, 5);
+        var queue = await Listed(bus, name, 60);
         Assert.Equal(ReadCost.MarksRedelivered, queue.ReadCost);
-        for (var i = 0; i < 40; i++) Assert.Equal(5, (await bus.Peek(queue, Shelf.Active, 0, 10, default)).Count);
+        for (var i = 0; i < 30; i++) Assert.Equal(RabbitBus.MostFromQuorum, (await bus.Peek(queue, Shelf.Active, 0, RabbitBus.MostAtOnce, default)).Count);
+        Assert.Equal(60, (await bus.Recount(queue, default)).Active);
     }
 
     [Fact]

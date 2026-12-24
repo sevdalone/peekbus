@@ -173,7 +173,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         : IsDeadShelf ? "Messages that fail too often end up here." : "Messages show up here while they wait to be processed.";
     public string ActiveError => Chips.FirstOrDefault(c => c.IsOn)?.Error ?? "";
     public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet") + (IsCapped ? $". RabbitMQ hands out only the oldest {_all.Count:N0}" : "");
-    private bool IsCapped => !HasMore && Entity is { IsRabbit: true } entity && _all.Count >= Rabbit.RabbitBus.MostAtOnce && entity.Count(Shelf) > _all.Count;
+    private bool IsCapped => !HasMore && Entity is { IsRabbit: true } entity && _all.Count is Rabbit.RabbitBus.MostFromQuorum or >= Rabbit.RabbitBus.MostAtOnce && entity.Count(Shelf) > _all.Count;
     public bool CanLoadMore => HasMore && !IsLoading;
     public Task<bool> Whole { get; private set; } = Task.FromResult(true);
     public bool CanPurge => Entity is { HoldsMessages: true } entity && entity.MayChange && Rows.Count > 0 && !(IsActiveShelf && entity.RequiresSession);

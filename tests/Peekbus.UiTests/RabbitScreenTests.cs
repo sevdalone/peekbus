@@ -81,7 +81,8 @@ public class RabbitScreenTests
         Assert.False(stage.Shell.MayWrite);
         stage.Shoot($"r4-read-{theme}-{width}");
         await Open(stage, "billing");
-        await stage.Until(() => stage.Shell.Messages.Rows.Count == 42);
+        await stage.Until(() => stage.Shell.Messages.Rows.Count == 32);
+        Assert.EndsWith("RabbitMQ hands out only the oldest 32", stage.Shell.Messages.SortText);
         stage.Shoot($"r5-active-{theme}-{width}");
     }
 

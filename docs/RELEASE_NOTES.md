@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+Fixes
+
+- Reading a quorum queue on RabbitMQ 4.3 or later could still use up deliveries of the messages after the first 33. A queue read 20 times could lose them. 0.2.0 has this problem.
+
 ## 0.2.0 (2026-12-24)
 
 - Connect to RabbitMQ and browse its queues, exchanges and bindings with live counts, in the list and on the flow map.

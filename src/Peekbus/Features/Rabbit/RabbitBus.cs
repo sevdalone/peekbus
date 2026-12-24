@@ -17,6 +17,7 @@ public sealed class RabbitException(string message, HttpStatusCode? status = nul
 public sealed class RabbitBus : IBus
 {
     public const int MostAtOnce = 1_000;
+    public const int MostFromQuorum = 32;
     public const int BodyLimit = 32 * 1024;
     private const int PageSize = 500;
     private const int MostPages = 200;
@@ -78,7 +79,7 @@ public sealed class RabbitBus : IBus
     {
         if (entity.OnlyShelf != shelf) return [];
         if (entity.ReadCost == ReadCost.Unreadable) throw new RabbitException("RabbitMQ doesn’t let Peekbus read streams.");
-        if (fromSequence <= 1) Keep(entity.Name, await Read(entity.Name, cancel));
+        if (fromSequence <= 1) Keep(entity.Name, await Read(entity, cancel));
         if (!_read.TryGetValue(entity.Name, out var kept)) return [];
         var read = kept.Messages;
         List<BusMessage> page = [.. read.Where(m => m.Sequence >= fromSequence).Take(count)];
@@ -94,11 +95,11 @@ public sealed class RabbitBus : IBus
 
     public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) => Task.FromResult<IReadOnlyList<BusMessage>?>(null);
 
-    private async Task<IReadOnlyList<BusMessage>> Read(string queue, CancellationToken cancel)
+    private async Task<IReadOnlyList<BusMessage>> Read(BusEntity queue, CancellationToken cancel)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/queues/{_virtualHost}/{Uri.EscapeDataString(queue)}/get")
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/queues/{_virtualHost}/{Uri.EscapeDataString(queue.Name)}/get")
         {
-            Content = JsonContent.Create(new RabbitGet(MostAtOnce, "ack_requeue_true", "base64", BodyLimit), RabbitJson.Default.RabbitGet),
+            Content = JsonContent.Create(new RabbitGet(queue is { QueueType: "quorum", ReadCost: ReadCost.MarksRedelivered } ? MostFromQuorum : MostAtOnce, "ack_requeue_true", "base64", BodyLimit), RabbitJson.Default.RabbitGet),
         };
         var messages = await Send(request, RabbitJson.Default.ListRabbitMessage, cancel);
         return [.. messages.Select((m, i) => RabbitMessages.ToBusMessage(m, i + 1))];

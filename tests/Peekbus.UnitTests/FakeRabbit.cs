@@ -68,7 +68,7 @@ internal sealed class FakeRabbit(string version = "4.4.2") : HttpMessageHandler
             Assert.InRange(asked.RootElement.GetProperty("count").GetInt32(), 1, 1000);
             lock (_reads) _reads.Add(name);
             var queue = Queues.Single(q => (string)q!["name"]! == name)!;
-            return Answer(new JsonArray([.. Enumerable.Range(1, Math.Min(1000, (int)queue["messages_ready"]!)).Select(i => (JsonNode)Message(name, i))]).ToJsonString());
+            return Answer(new JsonArray([.. Enumerable.Range(1, Math.Min(asked.RootElement.GetProperty("count").GetInt32(), (int)queue["messages_ready"]!)).Select(i => (JsonNode)Message(name, i))]).ToJsonString());
         }
         return Answer("""{"error":"Object Not Found","reason":"Not Found"}""", HttpStatusCode.NotFound);
     }

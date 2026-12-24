@@ -61,7 +61,7 @@ public class RabbitTests
         var first = await bus.Peek(billing, Shelf.Active, 0, 30, Never);
         var rest = await bus.Peek(billing, Shelf.Active, first[^1].Sequence + 1, 30, Never);
         var none = await bus.Peek(billing, Shelf.Active, rest[^1].Sequence + 1, 30, Never);
-        Assert.Equal((30, 12, 0), (first.Count, rest.Count, none.Count));
+        Assert.Equal((30, 2, 0), (first.Count, rest.Count, none.Count));
         Assert.Equal(["billing"], server.Reads);
     }
 
