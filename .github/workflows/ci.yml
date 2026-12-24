@@ -1,8 +1,10 @@
 name: CI
 on:
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
 permissions:
   contents: read
 concurrency:
@@ -13,18 +15,8 @@ env:
   DOTNET_NOLOGO: 1
 jobs:
   app:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, rid: linux-x64, run: xvfb-run -a }
-          - { os: windows-latest, rid: win-x64, run: "" }
-          - { os: macos-latest, rid: osx-arm64, run: "" }
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -37,13 +29,13 @@ jobs:
         env:
           PEEKBUS_SHOTS: ${{ github.workspace }}/artifacts/screens
       - name: Native build
-        run: dotnet publish src/Peekbus -c Release -r ${{ matrix.rid }} -o artifacts/app
+        run: dotnet publish src/Peekbus -c Release -r linux-x64 -o artifacts/app
       - name: Startup limit
-        run: ${{ matrix.run }} ./scripts/startup.sh artifacts/app/Peekbus 1000
+        run: xvfb-run -a ./scripts/startup.sh artifacts/app/Peekbus 1000
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: screens-${{ matrix.rid }}
+          name: screens-linux-x64
           path: artifacts/screens
           retention-days: 7
   emulator:

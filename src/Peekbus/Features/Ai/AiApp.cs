@@ -4,7 +4,7 @@ namespace Peekbus.Features.Ai;
 
 public sealed record AiApp(string Name, string Where, string Text)
 {
-    private const string InTerminal = "Run this once in a terminal. It covers every namespace you allow.";
+    private const string InTerminal = "Run this once in a terminal. It covers every connection you allow.";
 
     public static IReadOnlyList<AiApp> For(string program) =>
     [

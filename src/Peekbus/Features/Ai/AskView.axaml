@@ -32,7 +32,7 @@
           </StackPanel>
           <StackPanel Spacing="8">
             <TextBlock Text="An AI app you already use" Classes="h2" />
-            <TextBlock Text="Apps such as Claude Code can read this namespace through Peekbus, using their own sign-in or subscription instead of an API key. Nothing is shared until you allow it." Classes="wrap" />
+            <TextBlock Text="Apps such as Claude Code can read this connection through Peekbus, using their own sign-in or subscription instead of an API key. Nothing is shared until you allow it." Classes="wrap" />
             <Button Classes="small" HorizontalAlignment="Left" Command="{Binding ShowAiAppsCommand}" Content="Set up an AI app" />
           </StackPanel>
           <Button x:Name="SetupDone" Classes="primary" HorizontalAlignment="Left" Command="{Binding ToggleSetupCommand}" IsVisible="{Binding WantsSetup}" Content="Done" />
@@ -40,7 +40,7 @@
 
         <Border Classes="note" IsVisible="{Binding NeedsPermission}"><StackPanel Spacing="8">
           <TextBlock Text="{Binding PermissionTitle}" Classes="h2" TextWrapping="Wrap" /><TextBlock Text="{Binding PermissionText}" Classes="wrap" />
-          <Button x:Name="AllowButton" Classes="primary" HorizontalAlignment="Left" Margin="0,4,0,2" Command="{Binding AllowCommand}" Content="Allow for this namespace" />
+          <Button x:Name="AllowButton" Classes="primary" HorizontalAlignment="Left" Margin="0,4,0,2" Command="{Binding AllowCommand}" Content="Allow for this connection" />
         </StackPanel></Border>
 
         <StackPanel Spacing="10" IsVisible="{Binding IsEmpty}">

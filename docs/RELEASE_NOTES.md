@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- The app says "connection" wherever it means both Service Bus and RabbitMQ, and "namespace" only for Service Bus.
+
 ## 0.6.0 (2026-12-24)
 
 - A clearer connect screen: choose Azure Service Bus or RabbitMQ, then how to connect. The choices and buttons stay in place when you switch, and finding connections in a project has its own button.

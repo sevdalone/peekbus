@@ -59,7 +59,7 @@ public static class IntentParser
     private static bool IsQuestion(string input, string first, string rest) => rest.Length > 0 && !Verbs.ContainsKey(first) && (input.EndsWith('?') || Questions.Contains(first));
 
     private static Suggestion Ask(string input, string first, string rest) =>
-        new($"Ask AI “{(first.Equals("ask", StringComparison.OrdinalIgnoreCase) ? rest : input)}”", "Looks it up in this namespace and answers", "message-question",
+        new($"Ask AI “{(first.Equals("ask", StringComparison.OrdinalIgnoreCase) ? rest : input)}”", "Looks it up in this connection and answers", "message-question",
             new Intent.Ask(first.Equals("ask", StringComparison.OrdinalIgnoreCase) ? rest : input));
 
     private static IReadOnlyList<Suggestion> Starters(CommandContext context)
@@ -80,7 +80,7 @@ public static class IntentParser
         new("Flow map", "See how topics, subscriptions and queues connect", "route", new Intent.FlowMap()),
         new("Refresh", "Read counts and messages again", "refresh-cw", new Intent.Refresh()),
         new("Add a connection", "Azure Service Bus or RabbitMQ", "plus", new Intent.Connect()),
-        new("AI apps", "Let Claude Code and other AI apps read this namespace", "plug", new Intent.AiApps()),
+        new("AI apps", "Let Claude Code and other AI apps read this connection", "plug", new Intent.AiApps()),
         new("Settings", "Theme, unlock time, AI and what each connection allows", "settings", new Intent.Settings()),
     ];
 
@@ -117,7 +117,7 @@ public static class IntentParser
         var split = rest.LastIndexOf(" in ", StringComparison.OrdinalIgnoreCase);
         if (rest.EndsWith(" everywhere", StringComparison.OrdinalIgnoreCase) && split != rest.Length - " in everywhere".Length) return Everywhere(rest[..^" everywhere".Length], context);
         if (split < 0) return FindHere(rest, context);
-        if (rest[(split + 4)..].Trim().ToLowerInvariant() is "all" or "everywhere" or "namespace") return Everywhere(rest[..split], context);
+        if (rest[(split + 4)..].Trim().ToLowerInvariant() is "all" or "everywhere" or "connection" or "namespace") return Everywhere(rest[..split], context);
         var text = Unquote(rest[..split]);
         return text.Length == 0 ? [] : Rank(rest[(split + 4)..], context, e => e.HoldsMessages).Select(e => Find(e, text));
     }

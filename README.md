@@ -15,7 +15,7 @@ A fast desktop app for Azure Service Bus and RabbitMQ, on Windows, macOS and Lin
 - **Send messages.** Write a new one or copy an old one. On Service Bus, send it now, at a set time, or repeatedly. On RabbitMQ, send it to a queue or an exchange and see which queues get it.
 - **See the flow.** One map shows how messages travel: topics, subscriptions and queues on Service Bus, exchanges and queues on RabbitMQ. Trace an ID to where it is waiting.
 - **Say what you want.** Press ⌘K or Ctrl K and type `resend billing where error is Timeout`.
-- **Ask AI, if you like.** Use a model on your own computer or a cloud service with your own key. Claude Code, Codex and other AI apps can read the namespaces you allow, through a built-in MCP server.
+- **Ask AI, if you like.** Use a model on your own computer or a cloud service with your own key. Claude Code, Codex and other AI apps can read the connections you allow, through a built-in MCP server.
 
 ![Map of topics, subscriptions and queues, with one path highlighted](docs/flow-map.png)
 
@@ -57,7 +57,7 @@ The [manual](docs/MANUAL.md) covers the rest.
 - Every connection opens read-only. Changes need an unlock, which ends after 10 minutes. You can also turn changes off for a connection in Settings.
 - Connection strings, passwords, sign-ins and API keys stay in your system's keychain. On Windows, the Microsoft sign-in is in an encrypted file that only your account can read.
 - Message contents are written to disk only when you export them, and Peekbus collects no usage data.
-- AI only reads. Nothing goes to a cloud model until you allow it for that namespace. For RabbitMQ, AI sees the names and counts of queues, never messages.
+- AI only reads. Nothing goes to a cloud model until you allow it for that connection. For RabbitMQ, AI sees the names and counts of queues, never messages.
 
 ## Speed
 

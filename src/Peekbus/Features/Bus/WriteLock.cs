@@ -37,7 +37,7 @@ public sealed class WriteLock(TimeProvider clock, Func<bool>? isKeptReadOnly = n
     {
         Check();
         if (IsBarred) throw new NamespaceIsReadOnlyException("Changes are off for this connection. You can allow them in Settings.");
-        if (!IsOpen) throw new NamespaceIsReadOnlyException("This namespace is read-only. Unlock it to change messages.");
+        if (!IsOpen) throw new NamespaceIsReadOnlyException("This connection is read-only. Unlock it to change messages.");
     }
 }
 

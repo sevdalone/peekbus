@@ -47,7 +47,7 @@ public sealed partial class FlowMapViewModel(IBus bus, Action<BusEntity, Shelf, 
     public string SelectedCounts => Selected switch
     {
         null => "",
-        { Entity: null } => "Messages are forwarded here, but this namespace has no such queue or topic.",
+        { Entity: null } => "Messages are forwarded here, but this connection has no such queue or topic.",
         { Entity: { IsBinding: true } binding } => $"{binding.Topic} sends {(binding.Route == "every message" ? "every message" : $"messages with {binding.Route}")} to {binding.ForwardsTo}",
         { Entity: { Kind: EntityKind.Topic, IsRabbit: true }, After.Count: var count, Column: FlowColumn.Topics } => count == 1 ? "1 binding" : $"{count} bindings",
         { Entity: { Kind: EntityKind.Topic, IsRabbit: true } } => "exchange",

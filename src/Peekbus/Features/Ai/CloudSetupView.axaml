@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Ai" x:Class="Peekbus.Features.Ai.CloudSetupView" x:DataType="vm:CloudSetupViewModel">
   <StackPanel Spacing="8">
     <TextBlock Text="A cloud model, with your own API key" Classes="h2" />
-    <TextBlock Text="Your questions and what it looks up go to the service you choose, which bills your key. Peekbus asks before a namespace is used this way." Classes="wrap" />
+    <TextBlock Text="Your questions and what it looks up go to the service you choose, which bills your key. Peekbus asks before a connection is used this way." Classes="wrap" />
     <ItemsControl x:Name="Services" ItemsSource="{Binding Choices}" Margin="0,4,0,0" AutomationProperties.Name="Cloud service">
       <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CloudChoice">

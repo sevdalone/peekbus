@@ -61,7 +61,7 @@ public static class FlowLayout
                     var place = places.GetValueOrDefault(TargetOf(subscription));
                     target = targets[TargetOf(subscription)] = new FlowNode($"to {TargetOf(subscription)}", subscription.ShortTarget, FlowColumn.Targets, place)
                     {
-                        Note = place switch { null => "Not found in this namespace", { Kind: EntityKind.Topic, IsRabbit: true } => "exchange", { Kind: EntityKind.Topic } => "topic", { Forwards: true } => $"forwards to {place.ShortTarget}", _ => "" },
+                        Note = place switch { null => "Not found in this connection", { Kind: EntityKind.Topic, IsRabbit: true } => "exchange", { Kind: EntityKind.Topic } => "topic", { Forwards: true } => $"forwards to {place.ShortTarget}", _ => "" },
                     };
                 }
                 Link(stop, target);

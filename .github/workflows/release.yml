@@ -29,6 +29,10 @@ jobs:
       - name: Tag matches the version
         if: github.ref_type == 'tag'
         run: grep -qF "<Version>${GITHUB_REF_NAME#v}</Version>" Directory.Build.props
+      - name: Unit tests and speed limits
+        run: dotnet run --project tests/Peekbus.UnitTests -c Release
+      - name: Screen tests
+        run: dotnet run --project tests/Peekbus.UiTests -c Release
       - name: Native build
         run: dotnet publish src/Peekbus -c Release -r ${{ matrix.rid }} -o artifacts/app
       - name: Startup limit

@@ -58,12 +58,12 @@ public sealed class AiToolsTests
     public async Task Namespaces_without_permission_stay_closed()
     {
         await using var none = Tools();
-        Assert.Contains("No namespace allows AI apps", await Refused(none, "list_namespaces", "{}"));
-        Assert.Contains("No namespace allows AI apps", await Refused(none, "list_entities", "{}"));
+        Assert.Contains("No connection allows AI apps", await Refused(none, "list_namespaces", "{}"));
+        Assert.Contains("No connection allows AI apps", await Refused(none, "list_entities", "{}"));
         await using var one = Tools(Shop);
         Assert.Contains("doesn’t let AI apps read shop-secret", await Refused(one, "list_entities", """{"namespace":"shop-secret"}"""));
         await using var two = Tools(Shop, Connection.Sample);
-        Assert.Contains("Say which namespace", await Refused(two, "list_entities", "{}"));
+        Assert.Contains("Say which connection", await Refused(two, "list_entities", "{}"));
         await Ask(two, "list_entities", """{"namespace":"shop-prod"}""");
     }
 

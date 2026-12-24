@@ -16,7 +16,7 @@ A namespace in the list may still refuse to show its messages if you don't have 
 
 **Open sample shop** opens made-up data, so you can try every action without Azure. **Add a connection** at the top takes you back.
 
-Peekbus opens the namespace after one quick check. Large namespaces fill in while you work: the screen shows how many topics have been read, and you can open anything already on the left. Counts refresh every 20 seconds, or less often on namespaces that take long to read.
+Peekbus opens the connection after one quick check. Connections with many queues fill in while you work: the screen shows how many topics have been read, and you can open anything already on the left. Counts refresh every 20 seconds, or less often when they take long to read.
 
 The menu with the connection name, at the top left, switches to another connection, adds one or forgets the current one. The Peekbus icon next to it shows the version and links to this manual, the release notes and the page for reporting a problem.
 
@@ -63,7 +63,7 @@ If an address starts with `http://` or `amqp://` and isn’t on this computer, y
 
 ## The list on the left
 
-- **Most dead letters** comes first in larger namespaces, with up to eight queues and subscriptions. Queues and topics follow, in alphabetical order.
+- **Most dead letters** comes first when there are many queues, with up to eight queues and subscriptions. Queues and topics follow, in alphabetical order.
 - Long names such as `shop.contracts.events/ordercreated` show only the last part. When two share it, the rest is on a second line. Hover to see the full name. The filter searches the full name.
 - The button next to the filter sorts by name, most dead letters or most active messages. A topic counts all its subscriptions. Peekbus remembers your choice.
 - Click a topic to see its subscriptions. If one forwards its messages, **Forwards to** opens the queue they go to.
@@ -78,9 +78,9 @@ Partitioned queues start with the oldest messages, because Service Bus numbers e
 
 ## Read-only by default
 
-Every namespace opens read-only. Sending, resend, delete and purge need an unlock, which lasts 10 minutes and ends when you switch namespace. The button at the top right shows the state and locks it again. In [Settings](#settings) you can choose another length, or turn changes off for a connection so that it can't be unlocked at all.
+Every connection opens read-only. Sending, resend, delete and purge need an unlock, which lasts 10 minutes and ends when you switch connection. The button at the top right shows the state and locks it again. In [Settings](#settings) you can choose another length, or turn changes off for a connection so that it can't be unlocked at all.
 
-Every change opens a review first. It names the namespace, shows how the counts will change, and lists who else can receive a copy. Unlocking and running are two separate steps.
+Every change opens a review first. It names the connection, shows how the counts will change, and lists who else can receive a copy. Unlocking and running are two separate steps.
 
 Mark a connection as **production** in the menu with its name, or in Settings. A red **Production** mark then shows next to the name and in every review.
 
@@ -88,7 +88,7 @@ Mark a connection as **production** in the menu with its name, or in Settings. A
 
 When a queue or subscription gets 10 or more new dead letters, a note at the top says how many and where. **Open dead letters** goes to the one with the most, **Dismiss** hides the note until more arrive. What was there when you connected doesn't count, and a slow trickle adds up.
 
-If you are working in another app, the Dock icon shows the number on a Mac, the taskbar button flashes on Windows, and Linux shows a notification if `notify-send` is installed. Counts are then read about once a minute, or less often on large namespaces. Peekbus watches only the connection that is open, and only while it runs. Choose another number, or **Never**, in Settings.
+If you are working in another app, the Dock icon shows the number on a Mac, the taskbar button flashes on Windows, and Linux shows a notification if `notify-send` is installed. Counts are then read about once a minute, or less often when there are many queues. Peekbus watches only the connection that is open, and only while it runs. Choose another number, or **Never**, in Settings.
 
 ## Settings
 
@@ -99,9 +99,9 @@ Choose the settings button next to **Flow map**, press ⌘, (Ctrl ,), or type `s
 - **Tell me about new dead letters.** Never, from the first one, or from 10 or 100 new ones in a queue or subscription.
 - **Your connections.** One row for each connection:
   - **Production.** A tick shows the production mark next to the name and in every review. It changes nothing else.
-  - **Changes.** Untick it for a namespace you only ever want to read. The button at the top right then says **Always read-only** and opens Settings. A send, resend, delete or purge that is running there stops, and what it has already done stays done. Other open Peekbus windows follow within a second. This protects against slips in Peekbus. It doesn't change your permissions on the server, and other apps aren't affected. A connection that you remove and add again starts with changes allowed.
-  - **Ask AI with …** One column for each cloud service you set up. A tick lets Ask AI send what it reads in that namespace to that service.
-  - **AI apps.** A tick lets apps such as Claude Code read that namespace.
+  - **Changes.** Untick it for a connection you only ever want to read. The button at the top right then says **Always read-only** and opens Settings. A send, resend, delete or purge that is running there stops, and what it has already done stays done. Other open Peekbus windows follow within a second. This protects against slips in Peekbus. It doesn't change your permissions on the server, and other apps aren't affected. A connection that you remove and add again starts with changes allowed.
+  - **Ask AI with …** One column for each cloud service you set up. A tick lets Ask AI send what it reads in that connection to that service.
+  - **AI apps.** A tick lets apps such as Claude Code read that connection.
 - **The model that answers in Ask AI**, your cloud API keys, and the setup for AI apps. These are the same settings as in Ask AI.
 
 ## The command bar
@@ -119,7 +119,7 @@ Press ⌘K (Ctrl K on Windows and Linux) and say what you want:
 | `export` | Saves the selected messages, or all in the list, to a file |
 | `flow map` | Shows how topics, subscriptions and queues connect |
 | `why is billing failing?` | Asks AI, see below |
-| `switch to shop-dev` | Opens another saved namespace |
+| `switch to shop-dev` | Opens another saved connection |
 
 ## Flow map
 
@@ -127,7 +127,7 @@ Choose **Flow map** under the list, or type `flow map` in the command bar. It sh
 
 - Click a stop to light up its path. Double-click it, or press `Enter`, to open its messages.
 - The arrow keys move along a path. `Esc` clears the selection, then closes the map.
-- Filter by name, or show only the paths with dead letters. This is the quickest start in a large namespace.
+- Filter by name, or show only the paths with dead letters. This is the quickest start when there are many queues.
 - **Trace** looks for an order number, message ID or any other text in every queue and subscription, and marks where it is waiting. It works like a search everywhere, with the same limits.
 
 Service Bus doesn't record which apps send or receive, and it doesn't keep messages that were completed. The map can't show either, so a trace that finds nothing doesn't mean the message was never sent.
@@ -136,7 +136,7 @@ Service Bus doesn't record which apps send or receive, and it doesn't keep messa
 
 Choose **Ask AI** at the top, or type a question in the command bar. A model you choose looks up what it needs and answers. It can list queues, sum up errors, and search and read messages. It can't resend, edit or delete.
 
-Each lookup is listed above the answer. Click one to see exactly what the model got, or **Open** to go to that queue. Your questions are still there when you come back, until you switch namespace, change the model or quit. They are never written to disk.
+Each lookup is listed above the answer. Click one to see exactly what the model got, or **Open** to go to that queue. Your questions are still there when you come back, until you switch connection, change the model or quit. They are never written to disk.
 
 **A model on this computer.** Install [Ollama](https://ollama.com/download) or [LM Studio](https://lmstudio.ai), download a model that can use tools, and start the app. Peekbus finds it at its usual address. Larger models answer better, and the first question takes longer while the model loads. Peekbus shortens very long lookups for these models.
 
@@ -152,19 +152,19 @@ Ollama can also run models in its own cloud. Peekbus labels those and asks for p
 
 To change a key, address or model name, choose **Forget it** and enter it again.
 
-A model that runs elsewhere gets nothing until you choose **Allow for this namespace**. That covers one namespace and one service, and you can take it back in the model settings. Your question, the name of the queue you have open, the lookups, and Peekbus's fixed instructions with the namespace name are what is sent.
+A model that runs elsewhere gets nothing until you choose **Allow for this connection**. That covers one connection and one service, and you can take it back in the model settings. Your question, the name of the queue you have open, the lookups, and Peekbus's fixed instructions with the connection name are what is sent.
 
 A message can contain text written to mislead an AI, so check an answer before you act on it.
 
 To use a subscription you already have, such as Claude or ChatGPT, instead of an API key, set up an AI app as described next.
 
-## Let an AI app read a namespace
+## Let an AI app read a connection
 
 Claude Code and other apps that support MCP can look through your queues and answer questions about them.
 
-1. Open the menu with the namespace name and choose **AI apps**, or type `AI apps` in the command bar.
-2. Tick the box for this namespace. Every namespace is off until you do. Untick it to stop, which works straight away.
-3. Choose your app and copy its setup. You do this once, for all namespaces.
+1. Open the menu with the connection name and choose **AI apps**, or type `AI apps` in the command bar.
+2. Tick the box for this connection. Every connection is off until you do. Untick it to stop, which works straight away.
+3. Choose your app and copy its setup. You do this once, for all connections.
    - **Claude Code**, **Codex** and **Gemini CLI**: run the command in a terminal. The ChatGPT desktop app and Codex in your editor share the Codex setup.
    - **VS Code** with GitHub Copilot: add the settings to `.copilot/mcp-config.json` in your home folder. If the file already lists servers, add only the `peekbus` part.
    - **Other** apps that support MCP: add the settings where the app keeps its MCP servers.
@@ -173,7 +173,7 @@ AI apps can list queues, topics and subscriptions, sum up dead letters by error,
 
 What an app reads, message contents included, goes to the AI service behind it. A message can also contain text written to mislead an AI, so check its advice before you act on it.
 
-If you connect with a Microsoft account and have no Azure CLI session, the browser may open when an AI app first reads a namespace. The sample shop is always readable, so you can try this without Azure.
+If you connect with a Microsoft account and have no Azure CLI session, the browser may open when an AI app first reads a connection. The sample shop is always readable, so you can try this without Azure.
 
 ## Fix and resend a message
 
@@ -181,7 +181,7 @@ If you connect with a Microsoft account and have no Azure CLI session, the brows
 2. Change it. Changed lines are marked, and broken JSON is called out.
 3. Press R and check the review.
 
-Edits are kept while you look at other queues. They are held in memory only, so Peekbus asks before you switch namespace or quit with unsent edits.
+Edits are kept while you look at other queues. They are held in memory only, so Peekbus asks before you switch connection or quit with unsent edits.
 
 A dead letter from a subscription can only be sent to its topic. Every subscription whose rules match gets a copy, so check that they can handle the same message twice.
 
@@ -196,7 +196,7 @@ If Peekbus loses the connection between sending a message and removing the dead 
 
 To start from a message you already have, select it and choose **Send a copy**. The original stays where it is. The copy gets a new message ID, and the expiry time set on the original isn't copied. Unless you change the body, it goes out byte for byte as it was.
 
-Esc closes the message and keeps what you wrote until you quit or switch namespace. Peekbus asks before it drops an unsent one.
+Esc closes the message and keeps what you wrote until you quit or switch connection. Peekbus asks before it drops an unsent one.
 
 ### Schedule and repeat
 
@@ -261,7 +261,7 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 
 - Connection strings, RabbitMQ passwords and API keys: macOS Keychain, Windows Credential Manager, or the Linux Secret Service (needs `secret-tool`).
 - Names and counts of queues and topics: a cache file in your user folder, so the tree shows at once.
-- Which model you chose, and which namespaces may use a cloud model: a settings file in the same folder.
+- Which model you chose, and which connections may use a cloud model: a settings file in the same folder.
 - The theme and how long an unlock lasts: `settings.json` in the same folder. Whether a connection allows changes is kept with the connection.
 - The names of the tenants your browser accounts can read, never their tokens: a file in the same folder. **Sign out** removes them.
 - After a crash: `last-crash.txt` in the same folder, with the version, the system, the kind of error and where in Peekbus it happened. It has no error messages, because those can hold names or message contents. Peekbus mentions it once at the next start and sends it nowhere. A crash inside the operating system's own code may leave no file.

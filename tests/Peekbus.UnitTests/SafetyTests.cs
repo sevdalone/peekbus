@@ -116,7 +116,7 @@ public class SafetyTests
         using var asked = JsonDocument.Parse("""{"entity":"orders/billing"}""");
         var answer = await tools.Run("find_messages", asked.RootElement, TestContext.Current.CancellationToken);
         Assert.True(answer.Failed);
-        Assert.Contains("No namespace allows AI apps", answer.Text);
+        Assert.Contains("No connection allows AI apps", answer.Text);
     }
 
     [Theory]

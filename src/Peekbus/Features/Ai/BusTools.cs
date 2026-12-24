@@ -33,7 +33,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
     private static readonly TimeSpan ListingLasts = TimeSpan.FromSeconds(60);
 
     private const string Namespace = """
-        "namespace":{"type":"string","description":"Namespace name from list_namespaces. Leave out when there is only one."}
+        "namespace":{"type":"string","description":"Connection name from list_namespaces: a Service Bus namespace or a RabbitMQ virtual host. Leave out when there is only one."}
         """;
     private const string Entity = """
         "entity":{"type":"string","description":"A queue name, or topic/subscription."}
@@ -44,7 +44,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
 
     public static IReadOnlyList<BusTool> All { get; } =
     [
-        new("list_namespaces", "List namespaces", "Lists the Service Bus namespaces the person allows AI apps to read.", Schema("")),
+        new("list_namespaces", "List connections", "Lists the Service Bus namespaces and RabbitMQ servers the person allows AI apps to read.", Schema("")),
         new("list_entities", "List queues and subscriptions",
             "Lists queues, topics and subscriptions with their active and dead-lettered message counts and where they forward to. Most dead letters first, at most 200.",
             Schema("", Namespace, """
@@ -250,12 +250,12 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
         var matching = allowed.Where(c => name.Length == 0 || c.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || c.Host.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
         var choices = string.Join(", ", allowed.Select(c => c.Host));
         if (matching.Count == 0) throw new ToolProblem($"Peekbus doesn’t let AI apps read {name}. Allowed: {choices}.");
-        if (matching.Count > 1) throw new ToolProblem($"Say which namespace: {choices}.");
+        if (matching.Count > 1) throw new ToolProblem($"Say which connection: {choices}.");
         return _sessions.GetOrAdd(matching[0].Id, _ => new Session(() => new GuardedBus(open(matching[0]), new WriteLock(clock)), clock));
     }
 
     private static ToolProblem NothingAllowed() =>
-        new("No namespace allows AI apps yet. In Peekbus, open the menu with the namespace name and choose AI apps.");
+        new("No connection allows AI apps yet. In Peekbus, open the menu with the connection name and choose AI apps.");
 
     public async ValueTask DisposeAsync()
     {
