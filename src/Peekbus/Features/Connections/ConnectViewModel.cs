@@ -25,19 +25,19 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private bool _cameFromRabbit;
     private CancellationTokenSource _checking = new();
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(InvitesSignIn), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(HasNews), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
     private bool _usesConnectionString = true;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(InvitesSignIn), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(HasNews), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
     private bool _typesName;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(IsChoosing), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWelcoming), nameof(InvitesSignIn), nameof(IsChoosing), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(HasNews), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect))]
     private bool _hasList;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(UsesServiceBus))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(InvitesSignIn), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(HasNews), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(UsesServiceBus))]
     private bool _usesRabbit;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(UsesServiceBus), nameof(HasFindings))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(InvitesSignIn), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(HasNews), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(UsesServiceBus), nameof(HasFindings))]
     private bool _usesProject;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasFindings), nameof(MayConnect))]
@@ -97,7 +97,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty, NotifyPropertyChangedFor(nameof(OffersCommandLine))]
     private string _commandLineText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowsMissing))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowsMissing), nameof(HasNews))]
     private string _missingText = "";
 
     [ObservableProperty]
@@ -108,13 +108,13 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty]
     private bool _foundNothing;
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNews))]
     private string _problem = "";
 
     [ObservableProperty]
     private string _activity = "";
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(UseCommandLineCommand), nameof(AddAccountCommand), nameof(RenewCommand), nameof(SignOutCommand), nameof(ScanCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(UseCommandLineCommand), nameof(AddAccountCommand), nameof(RenewCommand), nameof(SignOutCommand), nameof(ScanCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel), nameof(InvitesSignIn), nameof(HasNews))]
     private bool _isChecking;
 
     public bool MayCancel => canCancel && !IsChecking;
@@ -124,6 +124,8 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     public bool IsNaming => IsSignIn && TypesName;
     public bool IsChoosing => IsSignIn && !TypesName && HasList;
     public bool IsWelcoming => IsSignIn && !TypesName && !HasList;
+    public bool InvitesSignIn => IsWelcoming && !IsChecking;
+    public bool HasNews => ShowsMissing || IsChecking || Problem.Length > 0;
     public bool HasNamespaces => _all.Count > 0;
     public bool IsListing => IsChoosing && HasNamespaces;
     public bool IsEmpty => IsChoosing && !HasNamespaces;

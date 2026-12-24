@@ -13,6 +13,7 @@ public sealed partial class ConnectView : UserControl
     public ConnectView()
     {
         InitializeComponent();
+        SizeChanged += (_, size) => Frame.Classes.Set("low", size.NewSize.Height < 680);
         AttachedToVisualTree += (_, _) => FocusStep();
         DataContextChanged += (_, _) =>
         {
@@ -48,7 +49,7 @@ public sealed partial class ConnectView : UserControl
     private void FocusStep()
     {
         if (DataContext is not ConnectViewModel form) return;
-        Control target = form.UsesConnectionString ? ConnectionBox : form.UsesRabbit ? RabbitAddressBox : form.HasFindings ? Findings : form.UsesProject ? OtherFolderButton : form.IsNaming ? HostBox : form.IsEmpty ? RenewButton : form.IsChoosing ? NamespaceFilter : ConnectButton;
+        Control target = form.UsesConnectionString ? ConnectionBox : form.UsesRabbit ? RabbitAddressBox : form.HasFindings ? Findings : form.UsesProject ? FolderButton : form.IsNaming ? HostBox : form.IsEmpty ? RenewButton : form.IsChoosing ? NamespaceFilter : ConnectButton;
         target.Focus();
     }
 

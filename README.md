@@ -33,7 +33,7 @@ The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt
 
 ## Connect
 
-Choose **Open sample shop** to try everything on made-up data, without Azure. Or choose **Choose a folder** and pick your code: Peekbus lists the addresses in its settings files.
+Choose **Open sample shop** to try everything on made-up data, without Azure. Or choose **Search a project** and pick your code: Peekbus lists the addresses in its settings files.
 
 ### Azure Service Bus
 

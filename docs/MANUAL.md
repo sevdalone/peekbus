@@ -22,7 +22,7 @@ The menu with the connection name, at the top left, switches to another connecti
 
 ### Find connections in a project
 
-Choose **Choose a folder** at the bottom of the connect screen and pick the folder with your code. Peekbus lists the Service Bus and RabbitMQ addresses it finds, with the file each one is in. Hover a row to see every file.
+Choose **Search a project** at the bottom of the connect screen and pick the folder with your code. Peekbus lists the Service Bus and RabbitMQ addresses it finds, with the file each one is in. Hover a row to see every file.
 
 - A connection string connects straight away.
 - A namespace without a key takes you to **Microsoft account** with the name filled in.

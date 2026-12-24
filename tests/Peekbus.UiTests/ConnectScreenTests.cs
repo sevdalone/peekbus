@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
+using Peekbus.Features.Connections;
 
 namespace Peekbus.UiTests;
 
@@ -14,7 +15,7 @@ public sealed class ConnectScreenTests
     public async Task NothingMovesBetweenTheChoices(string name, int width, int height)
     {
         using var stage = await Stage.Welcome(name == "dark" ? ThemeVariant.Dark : ThemeVariant.Light, width, height);
-        (double, double) Places() => (Top(stage, "RabbitTab"), Top(stage, "SampleButton"));
+        (double, double, double) Places() => (Top(stage, "RabbitTab"), Top(stage, "ConnectButton"), Top(stage, "SampleButton"));
         var start = Places();
         stage.Shoot($"connect-{name}-1-string");
         await stage.Click(stage.Find<RadioButton>("AccountWay"));
@@ -28,6 +29,35 @@ public sealed class ConnectScreenTests
         Assert.Equal(start, Places());
         await stage.Click(stage.Find<Button>("ServiceBusTab"));
         Assert.True(stage.Shell.Connect.IsSignIn);
+        Assert.Equal(start, Places());
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task NothingMovesWhenARememberedAccountListsItsNamespaces(string theme)
+    {
+        using var stage = await Stage.Welcome(theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);
+        var reading = new TaskCompletionSource<IReadOnlyList<FoundNamespace>>();
+        stage.Azure.Browser.Add(FakeAzure.Sam);
+        stage.Azure.Answer = _ => reading.Task;
+        var form = stage.Shell.Connect!;
+        (double, double, double) Places() => (Top(stage, "RabbitTab"), Top(stage, "ConnectButton"), Top(stage, "SampleButton"));
+        var start = Places();
+        await stage.Click(stage.Find<RadioButton>("AccountWay"));
+        await stage.Until(() => form.IsChecking);
+        await stage.Settle();
+        stage.Shoot($"connect-{theme}-5-reading");
+        Assert.Equal(start, Places());
+        reading.SetResult([.. Enumerable.Range(1, 9).Select(n => new FoundNamespace($"shop-{n}", $"shop-{n}.servicebus.windows.net", "Shop", "westeurope", "Standard"))]);
+        await stage.Until(() => form.IsChoosing && !form.IsChecking);
+        await stage.Settle();
+        stage.Shoot($"connect-{theme}-6-list");
+        Assert.Equal(start, Places());
+        await stage.Click(stage.Find<Button>("RabbitTab"));
+        form.RabbitAddress = "http://rabbit.shop.example:15672";
+        await stage.Click(stage.Find<Button>("ConnectButton"));
+        await stage.Settle();
+        stage.Shoot($"connect-{theme}-7-problem");
+        Assert.NotEqual("", form.Problem);
         Assert.Equal(start, Places());
     }
 

@@ -346,6 +346,8 @@ public class ScreenTests
         Assert.Equal("s", Assert.Single(stage.Azure.Asked).Subscription);
         Assert.Contains("az login --tenant old.example", form.MissingText);
         stage.Azure.Unread = [];
+        stage.Find<Button>("AddAccountButton").BringIntoView();
+        await stage.Settle();
         await stage.Click(stage.Find<Button>("AddAccountButton"));
         await stage.Until(() => form.People.Count == 2 && !form.IsChecking);
         Assert.Equal(["sam", ""], stage.Azure.Asked.Select(a => a.Home));

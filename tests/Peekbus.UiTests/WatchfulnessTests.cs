@@ -126,7 +126,7 @@ public sealed class WatchfulnessTests : IDisposable
         await stage.Shell.Connect!.ScanCommand.ExecuteAsync(_project);
         await stage.Settle();
         Assert.Contains("no settings files", stage.Shell.Connect.ScanText);
-        Assert.True(stage.Find<Button>("OtherFolderButton").IsVisible);
+        Assert.True(stage.Find<Button>("FolderButton").IsVisible);
         stage.Shoot("project-empty");
     }
 
