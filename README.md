@@ -33,7 +33,7 @@ The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt
 
 Choose **Open sample shop** to try everything on made-up data, without Azure.
 
-For **RabbitMQ**, enter the address of its management page, a user and a password. Peekbus only reads RabbitMQ for now, and asks before it reads messages.
+For **RabbitMQ**, enter the address of its management page, a user and a password. You can read, send, resend, delete and purge. Peekbus asks before it reads messages, because RabbitMQ marks them as redelivered.
 
 For your own Service Bus namespace, paste a connection string or use Microsoft sign-in, through your browser or the Azure CLI. Peekbus then lists your namespaces. You need Manage rights, or the **Azure Service Bus Data Owner** role. The [manual](docs/MANUAL.md) covers the rest.
 

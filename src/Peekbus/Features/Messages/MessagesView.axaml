@@ -40,15 +40,16 @@
       </ItemsControl>
       </Grid>
       <Border Grid.Row="3" Background="{DynamicResource Checked}" CornerRadius="7" Margin="18,0,18,6" Padding="12,5,6,5" IsVisible="{Binding Messages.HasChecked}">
-        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
           <TextBlock Text="{Binding Messages.CheckedText}" Classes="strong" />
-          <Button Grid.Column="1" Classes="link" Margin="8,0,0,0" Command="{Binding Messages.ToggleAllCommand}">
-            <Panel><TextBlock Text="Select all shown" IsVisible="{Binding !Messages.AllChecked}" /><TextBlock Text="Clear selection" IsVisible="{Binding Messages.AllChecked}" /></Panel>
+          <Button Grid.Column="1" Classes="link" Margin="8,0,6,0" HorizontalAlignment="Left" Command="{Binding Messages.ToggleAllCommand}">
+            <Panel><TextBlock Text="Select all shown" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Messages.AllChecked}" /><TextBlock Text="Clear" IsVisible="{Binding Messages.AllChecked}" /></Panel>
           </Button>
-          <Button Grid.Column="3" Classes="small" Command="{Binding PlanDeleteCommand}" Margin="0,0,6,0"><TextBlock Text="Delete" Classes="danger" /></Button>
-          <Button Grid.Column="4" Classes="small primary" Command="{Binding PlanResendCommand}" Content="Resend" />
+          <Button Grid.Column="2" Classes="small" Command="{Binding PlanDeleteCommand}" Margin="0,0,6,0"><TextBlock Text="Delete" Classes="danger" /></Button>
+          <Button Grid.Column="3" Classes="small primary" Command="{Binding PlanResendCommand}" Content="Resend" />
         </Grid>
       </Border>
+      <TextBlock Grid.Row="3" x:Name="FixNote" Text="{Binding Messages.FixNote}" Classes="muted wrap" Margin="18,10,18,8" IsVisible="{Binding Messages.FixNote.Length}" />
       <Border Grid.Row="4" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" IsVisible="{Binding Messages.Rows.Count}">
         <Grid ColumnDefinitions="48,Auto,118,3*,5*,Auto,Auto" Height="28">
           <CheckBox IsChecked="{Binding Messages.AllChecked, Mode=OneWay}" Command="{Binding Messages.ToggleAllCommand}" IsVisible="{Binding Messages.CanChange}" Margin="18,0,0,0" AutomationProperties.Name="Select all shown" />

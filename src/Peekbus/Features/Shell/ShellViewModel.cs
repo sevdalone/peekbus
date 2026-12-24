@@ -39,6 +39,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private CancellationTokenSource _reading = new();
     private int _entries;
     private bool _tickedByReview;
+    private Action? _afterReading;
     private bool _isOpeningByIntent;
     private readonly TimeProvider _clock;
 
@@ -69,7 +70,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Messages.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(MessagesViewModel.CheckedCount)) FollowSelection();
-            if (change.PropertyName == nameof(MessagesViewModel.CanChange)) OnPropertyChanged(nameof(CanFix));
+            if (change.PropertyName is nameof(MessagesViewModel.CanChange) or nameof(MessagesViewModel.AsksFirst)) OnPropertyChanged(nameof(CanFix));
             if (change.PropertyName == nameof(MessagesViewModel.Entity))
             {
                 ShowSubscriptions();
@@ -152,7 +153,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsSettingUpAi => AiApps is not null;
     public bool IsPlanning => Plan is not null;
     public bool IsInspecting => Plan is null && Compose is null;
-    public bool MayWrite => Messages.Entity is { MayChange: true };
+    public bool MayWrite => Messages.Entity is { MaySend: true };
     private bool NeedsUnlockToRead => Messages.Entity?.ReadCost == ReadCost.UsesDelivery && !IsUnlocked;
     public string ReadLabel => NeedsUnlockToRead ? "Unlock for 10 minutes" : Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Read once" : "Read messages";
     public string ReadNote => Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Peekbus asks again before every read of this queue." : $"Peekbus won’t ask again until you leave {ConnectionName}.";
@@ -164,13 +165,12 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsMapping => Flow is not null;
     public bool IsNotMapping => Flow is null;
     public bool IsReadingEntity => Everywhere is null && Ask is null && Flow is null && Compose is null;
-    public bool CanFix => Messages.CanChange && IsReadingEntity;
+    public bool CanFix => Messages is { CanChange: true, AsksFirst: false } && IsReadingEntity;
     public bool IsAsking => Question is not null;
     public bool IsUnlocked => _writeLock.IsOpen;
     public bool IsReadOnly => !IsUnlocked;
-    private bool MayUnlock => CommandContext.CanUnlock(_entities);
     public string LockText => IsUnlocked ? $"Unlocked, {Math.Ceiling(_writeLock.Remaining.TotalMinutes):F0} min left" : "Read-only";
-    public string LockHint => IsUnlocked ? "Make read-only now" : !MayUnlock ? "Peekbus only reads RabbitMQ for now" : Connection is { IsRabbit: true } ? "Allow reads that can remove messages for 10 minutes" : "Allow send, resend, delete and purge for 10 minutes";
+    public string LockHint => IsUnlocked ? "Make read-only now" : "Allow send, resend, delete and purge for 10 minutes";
 
     partial void OnEverywhereChanged(EverywhereViewModel? value)
     {
@@ -362,7 +362,7 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             Messages.ForgetEdits(done.Plan.Entity, done.Sequences);
             if (Messages.Entity?.Key == done.Plan.Entity.Key && Messages.Shelf == done.Plan.Shelf)
-                Messages.RemoveRows(done.Plan.Action == PlanAction.Purge ? [.. Messages.Rows.Select(r => r.Message.Sequence)] : done.Sequences);
+                Messages.RemoveRows(done.Plan.Action == PlanAction.Purge ? [.. Messages.Rows.Select(r => r.Message.Key)] : done.Sequences);
         }
         await Recount(done.Plan.Entity);
         if (Messages.Entity?.Key == done.Plan.Entity.Key && await Messages.Reload(true) && await Messages.Whole) Messages.ForgetMissingEdits();
@@ -454,8 +454,6 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         _entities = entities;
         Tree.Show(entities);
-        ToggleLockCommand.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(LockHint));
         Flow?.Show(entities);
         foreach (var draft in _drafts.Values) draft.Show(entities);
         if (Messages.Entity is { } open && entities.FirstOrDefault(e => e.Key == open.Key && e.Kind == open.Kind) is { } updated) Messages.Counted(updated);
@@ -474,11 +472,10 @@ public sealed partial class ShellViewModel : ObservableObject
             : (_clock.GetUtcNow() - _countsRead).TotalSeconds is var age and >= 5 ? $"Counts read {age:F0} s ago" : "Counts are current";
     }
 
-    [RelayCommand(CanExecute = nameof(MayUnlock))]
+    [RelayCommand]
     private void ToggleLock()
     {
         if (_writeLock.IsOpen) _writeLock.Close();
-        else if (!MayUnlock) return;
         else _writeLock.Open();
         ShowLock();
     }
@@ -504,7 +501,19 @@ public sealed partial class ShellViewModel : ObservableObject
     private async Task ReadMessages()
     {
         if (NeedsUnlockToRead) ToggleLock();
-        else if (Messages.AsksFirst) await Messages.ReadAnyway();
+        else if (Messages.AsksFirst)
+        {
+            var next = _afterReading;
+            _afterReading = null;
+            if (await Messages.ReadAnyway()) await SelectAll(next);
+        }
+    }
+
+    private async Task SelectAll(Action? review)
+    {
+        if (review is null || !await Messages.Whole || Messages.Rows.Count == 0) return;
+        Messages.CheckAll(true);
+        review();
     }
 
     private void BeforeReadingAll(Action read)
@@ -533,6 +542,7 @@ public sealed partial class ShellViewModel : ObservableObject
             if (Messages.Entity is { } busy) Tree.Select(busy);
             return false;
         }
+        _afterReading = null;
         Plan = null;
         Compose = null;
         Everywhere?.Close();
@@ -551,7 +561,8 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         RememberTick();
         if (Messages is { CanChange: true, Entity: { } entity } && Messages.Targets() is { Count: > 0 } targets)
-            Review(ActionPlan.Resend(entity, targets.Count, _entities).Including(NotLoaded()), targets);
+            Review((entity.IsRabbit ? ActionPlan.SendBack(entity, Messages.Chosen(), _entities) : ActionPlan.Resend(entity, targets.Count, _entities)).Including(NotLoaded()),
+                entity.IsRabbit ? ActionPlan.MayGoBack(Messages.Chosen(), _entities) : targets);
     }
 
     [RelayCommand]
@@ -582,7 +593,8 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     private string NotLoaded() => Messages is { HasMore: true, AllChecked: true }
-        ? $"Only the {Messages.Rows.Count:N0} messages loaded so far are included. {(Messages.IsLoadingRest ? "The rest is still loading." : "Use Load more at the bottom to add the rest.")}" : "";
+        ? $"Only the {Messages.Rows.Count:N0} messages loaded so far are included. {(Messages.IsLoadingRest ? "The rest is still loading." : "Use Load more at the bottom to add the rest.")}"
+        : Messages is { IsCapped: true, AllChecked: true } ? $"Only the first {Messages.Rows.Count:N0} messages are included, because RabbitMQ hands out no more at once. Repeat this for the rest." : "";
 
     private void FollowSelection()
     {
@@ -600,8 +612,8 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (plan.Action != PlanAction.Resend) return [];
         var edits = Messages.Edits;
-        return [.. Messages.Rows.Where(r => r.IsChecked && edits.ContainsKey(r.Message.Sequence))
-            .Select(r => new Edit(r.Message.Sequence, InspectorViewModel.Format(r.Message), edits[r.Message.Sequence]))];
+        return [.. Messages.Rows.Where(r => targets.Contains(r.Message.Key) && edits.ContainsKey(r.Message.Key))
+            .Select(r => new Edit(r.Message.Key, InspectorViewModel.Format(r.Message), edits[r.Message.Key]))];
     }
 
     private void Review(ActionPlan plan, IReadOnlyList<long> targets)
@@ -665,19 +677,22 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     public void NewMessage()
     {
-        if (Messages.Entity is { MayChange: true } entity) Write(entity);
+        if (Messages.Entity is { MaySend: true } entity) Write(entity);
     }
 
     [RelayCommand]
     private void SendCopy()
     {
-        if (Inspector.Message is not { IsEditable: true } message || (Everywhere?.Selected?.Entity ?? Messages.Entity) is not { } entity) return;
+        if (Inspector.Message is not { IsEditable: true } message || (Everywhere?.Selected?.Entity ?? Messages.Entity) is not { } shown) return;
+        var entity = shown.IsRabbit && message.Origin.Length > 0 && _entities.FirstOrDefault(e => e.Kind == EntityKind.Queue && e.Name == message.Origin) is { } origin ? origin : shown;
         var edited = Inspector.HasEdits ? Inspector.Document.Text : null;
-        if (_drafts.TryGetValue(entity.SendTarget, out var draft) && draft.IsRunning) Write(entity);
+        if (_drafts.TryGetValue(DraftKey(entity), out var draft) && draft.IsRunning) Write(entity);
         else if (draft is { IsDirty: true })
             Question = new Question($"You’re already writing a message to {entity.SendTarget}. Replace it with this copy?", "Replace it", () => Write(entity)?.Copy(message, edited));
         else Write(entity)?.Copy(message, edited);
     }
+
+    private static string DraftKey(BusEntity entity) => entity.Kind == EntityKind.Subscription ? entity.SendTarget : entity.Key;
 
     private ComposeViewModel? Write(BusEntity entity)
     {
@@ -687,11 +702,11 @@ public sealed partial class ShellViewModel : ObservableObject
         Everywhere?.Close();
         Flow?.Close();
         Ask = null;
-        if (!_drafts.TryGetValue(entity.SendTarget, out var draft))
+        if (!_drafts.TryGetValue(DraftKey(entity), out var draft))
         {
-            var target = _entities.FirstOrDefault(e => e.Kind != EntityKind.Subscription && e.Name == entity.SendTarget)
-                ?? new BusEntity(entity.Kind == EntityKind.Queue ? EntityKind.Queue : EntityKind.Topic, entity.SendTarget);
-            _drafts[entity.SendTarget] = draft = new ComposeViewModel(connection.Name, target, bus, _writeLock, runs, _clock);
+            var target = entity.Kind != EntityKind.Subscription ? entity
+                : _entities.FirstOrDefault(e => e.Kind == EntityKind.Topic && e.Name == entity.SendTarget) ?? new BusEntity(EntityKind.Topic, entity.SendTarget);
+            _drafts[DraftKey(entity)] = draft = new ComposeViewModel(connection.Name, target, bus, _writeLock, runs, _clock);
             draft.Closed += () => Compose = null;
             draft.Unlocked += ShowLock;
             draft.Sent += () =>
@@ -739,6 +754,13 @@ public sealed partial class ShellViewModel : ObservableObject
         else await asked.Look();
     }
 
+    private async Task Review(BusEntity entity, MessageFilter filter, Action review)
+    {
+        if (!await Open(entity, Shelf.DeadLetters, filter)) return;
+        if (Messages.AsksFirst) _afterReading = review;
+        else await SelectAll(review);
+    }
+
     private async Task Run(Intent intent)
     {
         switch (intent)
@@ -750,14 +772,10 @@ public sealed partial class ShellViewModel : ObservableObject
                 await Open(find.Entity, find.Shelf, new MessageFilter("", find.Text));
                 break;
             case Intent.Resend resend:
-                if (!await Open(resend.Entity, Shelf.DeadLetters, resend.Filter) || !await Messages.Whole || Messages.Rows.Count == 0) break;
-                Messages.CheckAll(true);
-                PlanResend();
+                await Review(resend.Entity, resend.Filter, PlanResend);
                 break;
             case Intent.Delete delete:
-                if (!await Open(delete.Entity, Shelf.DeadLetters, delete.Filter) || !await Messages.Whole || Messages.Rows.Count == 0) break;
-                Messages.CheckAll(true);
-                PlanDelete();
+                await Review(delete.Entity, delete.Filter, PlanDelete);
                 break;
             case Intent.Purge purge:
                 if (await Open(purge.Entity, purge.Shelf, MessageFilter.None)) PlanPurge();

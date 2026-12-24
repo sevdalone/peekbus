@@ -10,6 +10,8 @@ public sealed record Outgoing(ReadOnlyMemory<byte> Body)
     public string ReplyTo { get; init; } = "";
     public string ReplyToSessionId { get; init; } = "";
     public string To { get; init; } = "";
+    public string RoutingKey { get; init; } = "";
+    public IReadOnlyDictionary<string, string> Carried { get; init; } = new Dictionary<string, string>();
     public IReadOnlyDictionary<string, object> Properties { get; init; } = new Dictionary<string, object>();
 
     public string IdFor(int index, int total) =>

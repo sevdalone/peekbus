@@ -22,7 +22,7 @@ public sealed partial class MainWindow : Window
         Columns.ColumnDefinitions[0].MinWidth = 180;
         Columns.ColumnDefinitions[2].MinWidth = 340;
         Columns.ColumnDefinitions[4].MinWidth = 340;
-        SizeChanged += (_, change) => CommandBox.Width = Math.Clamp(change.NewSize.Width - 560, 340, 520);
+        SizeChanged += (_, change) => CommandBox.Width = Math.Clamp(change.NewSize.Width - 630, 340, 520);
         CommandKey.Text = OperatingSystem.IsMacOS() ? "⌘K" : "Ctrl K";
         SendKey.Text = OperatingSystem.IsMacOS() ? "⌘Enter" : "Ctrl Enter";
         CommandBox.GotFocus += (_, _) => Shell?.Commands.Open();

@@ -6,10 +6,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Peekbus.Features.Bus;
+using RabbitMQ.Client;
 
 namespace Peekbus.Features.Rabbit;
 
-public sealed class RabbitException(string message, HttpStatusCode? status = null) : InvalidOperationException(message)
+public class RabbitException(string message, HttpStatusCode? status = null) : InvalidOperationException(message)
 {
     public HttpStatusCode? Status => status;
 }
@@ -25,14 +26,28 @@ public sealed class RabbitBus : IBus
     private const long LargestAnswer = 128L * 1024 * 1024;
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
+    private const int Window = 50;
+    private const long WindowBytes = 16L * 1024 * 1024;
+    private static readonly TimeSpan LineRest = TimeSpan.FromMinutes(1);
+
     private readonly HttpClient _client;
+    private readonly RabbitAddress _address;
+    private readonly IRabbitLine _line;
+    private long _lineRestsUntil;
+    private List<RabbitListener>? _listeners;
     private readonly string _virtualHost;
     private readonly ConcurrentDictionary<string, (long Turn, IReadOnlyList<BusMessage> Messages)> _read = new();
     private long _turn;
     private Version? _version;
 
-    public RabbitBus(RabbitAddress address, string password, HttpMessageHandler? handler = null)
+    public RabbitBus(RabbitAddress address, string password) : this(address, password, null, null)
     {
+    }
+
+    internal RabbitBus(RabbitAddress address, string password, HttpMessageHandler? handler, IRabbitLine? line)
+    {
+        _address = address;
+        _line = line ?? new RabbitLine(FindLine, address, password);
         _virtualHost = Uri.EscapeDataString(address.VirtualHost);
         _client = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All, UseProxy = !address.Management.IsLoopback, MaxConnectionsPerServer = 8 })
         {
@@ -52,6 +67,7 @@ public sealed class RabbitBus : IBus
         {
             throw new RabbitException($"The user name and password work, but there is no virtual host {Uri.UnescapeDataString(_virtualHost)} this user may see.", missing.Status);
         }
+        if (_address.Messages.Length > 0 && _line is RabbitLine line) await line.Open(cancel);
     }
 
     public Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel) => Task.Run(() => List(cancel), cancel);
@@ -71,6 +87,7 @@ public sealed class RabbitBus : IBus
     public async Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel)
     {
         if (!entity.HoldsMessages) return entity;
+        if (entity.QueueType == "quorum" && await TryLine(async () => RabbitTopology.Counted(entity, await _line.Count(entity, cancel))) is { } counted) return counted;
         var queue = await Get($"api/queues/{_virtualHost}/{Uri.EscapeDataString(entity.Name)}?disable_stats=true&enable_queue_totals=true", RabbitJson.Default.RabbitQueue, cancel);
         return RabbitTopology.Counted(entity, queue.MessagesReady ?? 0);
     }
@@ -97,18 +114,45 @@ public sealed class RabbitBus : IBus
 
     private async Task<IReadOnlyList<BusMessage>> Read(BusEntity queue, CancellationToken cancel)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/queues/{_virtualHost}/{Uri.EscapeDataString(queue.Name)}/get")
+        var isQuorum = queue is { QueueType: "quorum", ReadCost: ReadCost.MarksRedelivered };
+        if (isQuorum && await TryLine(() => _line.Hold(queue, MostAtOnce, [], cancel)) is { } hold)
+            await using (hold) return [.. hold.Messages.Select(m => m.Message)];
+        using var request = Ask(HttpMethod.Post, $"api/queues/{_virtualHost}/{Uri.EscapeDataString(queue.Name)}/get");
+        request.Content = JsonContent.Create(new RabbitGet(isQuorum ? MostFromQuorum : MostAtOnce, "ack_requeue_true", "base64", BodyLimit), RabbitJson.Default.RabbitGet);
+        return RabbitMessages.ToBusMessages(await Send(request, RabbitJson.Default.ListRabbitMessage, cancel), queue.Name);
+    }
+
+    private async Task<T?> TryLine<T>(Func<Task<T>> use) where T : class
+    {
+        if (Environment.TickCount64 < Volatile.Read(ref _lineRestsUntil)) return null;
+        try
         {
-            Content = JsonContent.Create(new RabbitGet(queue is { QueueType: "quorum", ReadCost: ReadCost.MarksRedelivered } ? MostFromQuorum : MostAtOnce, "ack_requeue_true", "base64", BodyLimit), RabbitJson.Default.RabbitGet),
-        };
-        var messages = await Send(request, RabbitJson.Default.ListRabbitMessage, cancel);
-        return [.. messages.Select((m, i) => RabbitMessages.ToBusMessage(m, i + 1))];
+            return await use();
+        }
+        catch (RabbitUnreachable)
+        {
+            Volatile.Write(ref _lineRestsUntil, Environment.TickCount64 + (long)LineRest.TotalMilliseconds);
+            return null;
+        }
+    }
+
+    private static HttpRequestMessage Ask(HttpMethod method, string path) => new(method, path);
+
+    private async Task<AmqpPlace> FindLine(CancellationToken cancel)
+    {
+        var isEncrypted = _address.Management.Scheme == Uri.UriSchemeHttps;
+        if (AmqpPlace.Parse(_address.Messages, isEncrypted) is { } typed) return typed;
+        if (_listeners is null) await ReadVersion(cancel);
+        var port = _listeners?.Find(l => l.Protocol == (isEncrypted ? "amqp/ssl" : "amqp"))?.Port;
+        return new AmqpPlace(_address.Management.Host.Trim('[', ']'), port ?? (isEncrypted ? AmqpPlace.EncryptedPort : AmqpPlace.UsualPort), isEncrypted);
     }
 
     private async Task<Version> ReadVersion(CancellationToken cancel)
     {
         if (_version is { } known) return known;
-        var text = (await Get("api/overview", RabbitJson.Default.RabbitOverview, cancel)).RabbitmqVersion ?? "";
+        var overview = await Get("api/overview", RabbitJson.Default.RabbitOverview, cancel);
+        _listeners = overview.Listeners ?? [];
+        var text = overview.RabbitmqVersion ?? "";
         return Version.TryParse(new string([.. text.TakeWhile(c => char.IsAsciiDigit(c) || c == '.')]).TrimEnd('.'), out var version) ? version : new Version(0, 0);
     }
 
@@ -138,13 +182,16 @@ public sealed class RabbitBus : IBus
         return await Send(request, type, cancel);
     }
 
-    private async Task<T> Send<T>(HttpRequestMessage request, JsonTypeInfo<T> type, CancellationToken cancel)
+    private Task<T> Send<T>(HttpRequestMessage request, JsonTypeInfo<T> type, CancellationToken cancel) =>
+        Send(request, async response => await response.Content.ReadFromJsonAsync(type, cancel) ?? throw NotRabbit(), cancel);
+
+    private async Task<T> Send<T>(HttpRequestMessage request, Func<HttpResponseMessage, Task<T>> read, CancellationToken cancel)
     {
         try
         {
             using var response = await _client.SendAsync(request, cancel);
             if (!response.IsSuccessStatusCode) throw await Refused(response, cancel);
-            return await response.Content.ReadFromJsonAsync(type, cancel) ?? throw NotRabbit();
+            return await read(response);
         }
         catch (HttpRequestException failure)
         {
@@ -184,6 +231,8 @@ public sealed class RabbitBus : IBus
         return new RabbitException(response.StatusCode switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden when reason.Contains("read access", StringComparison.Ordinal) => "This user may see the queue but not read its messages. It needs read permission on it.",
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden when reason.Contains("write access", StringComparison.Ordinal) => "This user may not send here. It needs write permission on the exchange.",
+            HttpStatusCode.RequestEntityTooLarge => "The message is too large to send through RabbitMQ’s management plugin.",
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "RabbitMQ refused this user. Check the user name and password, and that the user has the management tag.",
             HttpStatusCode.NotFound => "RabbitMQ doesn’t have this any more. Refresh to update the list.",
             >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest => "This address sends Peekbus to another one. Type the final address, so your password goes only there.",
@@ -192,16 +241,135 @@ public sealed class RabbitBus : IBus
         }, response.StatusCode);
     }
 
-    private static NotSupportedException NotYet() => new("Peekbus only reads RabbitMQ for now.");
-    public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) => throw NotYet();
-    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) => throw NotYet();
-    public Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel) => throw NotYet();
-    public Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel) => throw NotYet();
-    public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel) => throw NotYet();
+    public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
+        Change(entity, sequences, (hold, chosen, tally) => Resend(hold, chosen, options, tally, progress, cancel), cancel);
 
-    public ValueTask DisposeAsync()
+    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) =>
+        Change(entity, sequences, async (hold, chosen, tally) =>
+        {
+            foreach (var group in chosen.Chunk(Window))
+            {
+                if (cancel.IsCancellationRequested) break;
+                await hold.Remove(group);
+                progress.Report(tally.Done += group.Length);
+            }
+        }, cancel);
+
+    private sealed class Tally
+    {
+        public int Done { get; set; }
+        public int Unsure { get; set; }
+        public int NoQueue { get; set; }
+        public int Refused { get; set; }
+        public int TooLarge { get; set; }
+        public int Alike { get; set; }
+
+        public string Problem => string.Join(" ", new[]
+        {
+            Alike > 0 ? $"{Plans.ActionPlan.Messages(Alike)} over 32 KB can’t be told apart from others here." : "",
+            TooLarge > 0 ? $"{Plans.ActionPlan.Messages(TooLarge)} didn’t fit in one go. Resend fewer at a time." : "",
+            NoQueue > 0 ? $"RabbitMQ found no queue for {Plans.ActionPlan.Messages(NoQueue)}." : "",
+            Refused > 0 ? $"The queue refused {Plans.ActionPlan.Messages(Refused)}, perhaps because it is full." : "",
+        }.Where(t => t.Length > 0));
+    }
+
+    private async Task<BatchOutcome> Change(BusEntity entity, IReadOnlyCollection<long> keys, Func<IRabbitHold, List<HeldMessage>, Tally, Task> change, CancellationToken cancel)
+    {
+        if (!entity.MayFix) throw new NotSupportedException("Peekbus can’t change single messages in this queue.");
+        var tally = new Tally();
+        var missing = keys.Count;
+        try
+        {
+            await using var hold = await _line.Hold(entity, MostAtOnce, keys, cancel);
+            var wanted = keys.ToHashSet();
+            var chosen = hold.Messages.Where(m => wanted.Contains(m.Message.Key)).ToList();
+            missing = keys.Count - chosen.Count;
+            var alike = hold.Messages.Where(m => m.Whole.Length > 0).GroupBy(m => m.Look).Where(g => g.Select(m => m.Whole).Distinct().Skip(1).Any()).Select(g => g.Key).ToHashSet();
+            tally.Alike = chosen.RemoveAll(m => alike.Contains(m.Look));
+            await change(hold, chosen, tally);
+            await hold.Settle();
+        }
+        catch (RabbitException broken) when (tally.Done + tally.Unsure > 0)
+        {
+            return new BatchOutcome(tally.Done, missing, 0, string.Join(" ", new[] { tally.Problem, broken.Message, $"RabbitMQ may not have finished the last {Plans.ActionPlan.Messages(Math.Min(Window, tally.Done + tally.Unsure))}, so check them before you try again." }.Where(t => t.Length > 0)));
+        }
+        return new BatchOutcome(tally.Done, missing, 0, tally.Problem.Length == 0 && cancel.IsCancellationRequested && tally.Done < keys.Count - missing ? "Stopped." : tally.Problem);
+    }
+
+    private async Task Resend(IRabbitHold hold, List<HeldMessage> chosen, ResendOptions options, Tally tally, IProgress<int> progress, CancellationToken cancel)
+    {
+        for (var at = 0; at < chosen.Count && !cancel.IsCancellationRequested;)
+        {
+            var group = new List<HeldMessage>();
+            for (var bytes = 0L; at < chosen.Count && group.Count < Window && bytes < WindowBytes; at++)
+            {
+                var message = chosen[at];
+                if (message.Message.Origin.Length == 0) tally.NoQueue++;
+                else if (message.Body.IsEmpty && message.Message.FullSize > 0) tally.TooLarge++;
+                else
+                {
+                    group.Add(message);
+                    bytes += message.Body.Length;
+                }
+            }
+            if (group.Count == 0) continue;
+            tally.Unsure = group.Count;
+            var answers = await _line.Publish([.. group.Select(m => new Parcel(m.Message.Origin, Fresh(m.Properties), options.EditedBodies.TryGetValue(m.Message.Key, out var edited) ? Encoding.UTF8.GetBytes(edited) : m.Body))]);
+            tally.NoQueue += answers.Count(a => a == Delivery.NoQueue);
+            tally.Refused += answers.Count(a => a == Delivery.Refused);
+            var taken = group.Where((_, i) => answers[i] == Delivery.Taken).ToList();
+            await hold.Remove(taken);
+            tally.Unsure = 0;
+            progress.Report(tally.Done += taken.Count);
+        }
+    }
+
+    private static BasicProperties Fresh(IReadOnlyBasicProperties original)
+    {
+        var fresh = new BasicProperties(original) { Persistent = true };
+        fresh.ClearUserId();
+        if (original.Headers is { } headers) fresh.Headers = headers.Where(h => !RabbitMessages.IsAdded(h.Key)).ToDictionary(h => h.Key, h => h.Value);
+        return fresh;
+    }
+
+    public async Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel)
+    {
+        if (times.Any(t => t is not null)) throw new NotSupportedException("RabbitMQ can’t schedule messages.");
+        var isExchange = target.Kind == EntityKind.Topic;
+        for (var i = 0; i < times.Count; i++)
+        {
+            using var request = Ask(HttpMethod.Post, $"api/exchanges/{_virtualHost}/{(isExchange ? Uri.EscapeDataString(target.Name) : "amq.default")}/publish");
+            request.Content = new ByteArrayContent(RabbitOutgoing.Write(message, isExchange ? message.RoutingKey : target.Name, message.MessageId.Length == 0 && times.Count == 1 ? Guid.NewGuid().ToString("N") : message.IdFor(i, times.Count))) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } };
+            try
+            {
+                if (!(await Send(request, RabbitJson.Default.RabbitRouted, cancel)).Routed)
+                    return new SendOutcome(i, [], isExchange ? "No queue takes messages with this routing key and headers, so RabbitMQ dropped it." : "This queue no longer exists.");
+            }
+            catch (RabbitException failure)
+            {
+                return new SendOutcome(i, [], failure.Message);
+            }
+            progress.Report(i + 1);
+        }
+        return new SendOutcome(times.Count, [], "");
+    }
+
+    public Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel) => throw new NotSupportedException("RabbitMQ can’t schedule messages.");
+
+    public async Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel)
+    {
+        if (!entity.MayPurge) throw new NotSupportedException("RabbitMQ can’t purge a stream.");
+        var now = (await Recount(entity, cancel)).Count(shelf);
+        var before = (int)Math.Min(int.MaxValue, now > 0 ? now : entity.Count(shelf));
+        using var request = Ask(HttpMethod.Delete, $"api/queues/{_virtualHost}/{Uri.EscapeDataString(entity.Name)}/contents");
+        await Send(request, _ => Task.FromResult(true), CancellationToken.None);
+        progress.Report(before);
+        return new BatchOutcome(before, 0, 0, "");
+    }
+
+    public async ValueTask DisposeAsync()
     {
         _client.Dispose();
-        return ValueTask.CompletedTask;
+        if (_line is IAsyncDisposable line) await line.DisposeAsync();
     }
 }

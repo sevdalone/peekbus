@@ -66,12 +66,12 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public string EditedText => edits.Count == 1 ? "1 message goes out with your edit" : $"{edits.Count:N0} messages go out with your edits";
     public bool HasBrokenEdits => edits.Any(e => e.IsBroken);
     public IReadOnlyList<EditedLine> EditedLines { get; } = edits.Count == 1 ? Compare(edits[0]) : [];
-    public string RunLabel => IsLocked ? "Unlock for 10 minutes" : plan.Title;
-    public string RunIcon => IsLocked ? "lock-open" : plan.Action == PlanAction.Resend ? "send" : "trash-2";
+    public string RunLabel => IsLocked && plan.Count > 0 ? "Unlock for 10 minutes" : plan.Title;
+    public string RunIcon => IsLocked && plan.Count > 0 ? "lock-open" : plan.Action == PlanAction.Resend ? "send" : "trash-2";
 
     public event Action<bool>? Closed;
 
-    private bool CanRun => !IsRunning && !IsDone && (!plan.NeedsTypedName || TypedName.Trim() == ConfirmName);
+    private bool CanRun => plan.Count > 0 && !IsRunning && !IsDone && (!plan.NeedsTypedName || TypedName.Trim() == ConfirmName);
 
     private static IReadOnlyList<EditedLine> Compare(Edit edit)
     {
@@ -138,12 +138,12 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         var past = plan.Action switch { PlanAction.Resend => "resent", PlanAction.Delete => "deleted", _ => "purged" };
         IsClean = outcome.IsClean;
         var notes = new List<string>();
-        if (outcome.Problem.Length > 0) notes.Add($"{outcome.Problem} The rest are still in {(plan.Shelf == Shelf.Active ? "this queue" : "dead letters")}.");
-        if (outcome.NotFound > 0) notes.Add($"{ActionPlan.Messages(outcome.NotFound)} had already gone.");
+        if (outcome.Problem.Length > 0) notes.Add($"{outcome.Problem} {(outcome.Done > 0 ? "The rest are" : plan.Count == 1 ? "It is" : "They are")} still in {(plan.Shelf == Shelf.Active ? "this queue" : plan.Entity.IsRabbit ? plan.Entity.Name : "dead letters")}.");
+        if (outcome.NotFound > 0) notes.Add($"{ActionPlan.Messages(outcome.NotFound)} had already gone{(plan.Entity.IsRabbit ? " or changed" : "")}.");
         if (outcome.SentButNotRemoved > 0) notes.Add($"{ActionPlan.Messages(outcome.SentButNotRemoved)} went out but stayed in dead letters. Delete them so they aren’t sent twice.");
-        if (notes.Count == 0) notes.Add(plan.Action == PlanAction.Resend ? $"They went to {plan.Entity.SendTarget}." : $"They are gone from {plan.Entity.Name}.");
+        if (notes.Count == 0) notes.Add(plan.Action == PlanAction.Resend ? $"{(outcome.Done == 1 ? "It" : "They")} went {(plan.Entity.IsRabbit ? "back " : "")}to {plan.Destination}." : $"{(outcome.Done == 1 ? "It is" : "They are")} gone from {plan.Entity.Name}.");
         ResultText = string.Join(" ", notes);
-        ResultTitle = $"{ActionPlan.Messages(outcome.Done)} {past}";
+        ResultTitle = outcome is { Done: 0, SentButNotRemoved: 0 } ? $"Nothing was {past}" : $"{ActionPlan.Messages(outcome.Done)} {past}";
     }
 
     [RelayCommand]

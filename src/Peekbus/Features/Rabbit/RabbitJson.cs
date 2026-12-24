@@ -3,7 +3,11 @@ using System.Text.Json.Serialization;
 
 namespace Peekbus.Features.Rabbit;
 
-internal sealed record RabbitOverview(string? RabbitmqVersion);
+internal sealed record RabbitOverview(string? RabbitmqVersion, List<RabbitListener>? Listeners);
+
+internal sealed record RabbitListener(string Protocol, int Port);
+
+internal sealed record RabbitRouted(bool Routed);
 
 internal sealed record RabbitPage<T>(List<T> Items, int PageCount);
 
@@ -27,5 +31,6 @@ internal sealed record RabbitMessage(long PayloadBytes, bool Redelivered, string
 [JsonSerializable(typeof(List<RabbitPolicy>))]
 [JsonSerializable(typeof(RabbitQueue))]
 [JsonSerializable(typeof(RabbitGet))]
+[JsonSerializable(typeof(RabbitRouted))]
 [JsonSerializable(typeof(List<RabbitMessage>))]
 internal sealed partial class RabbitJson : JsonSerializerContext;

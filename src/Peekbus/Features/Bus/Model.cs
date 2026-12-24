@@ -28,12 +28,16 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
     public long DeliveryLimit { get; init; }
     public string QueueType { get; init; } = "";
     public string Route { get; init; } = "";
+    public string BindingKey { get; init; } = "";
     public string DeadLettersTo { get; init; } = "";
     public bool IsDeadLetterQueue { get; init; }
 
     public bool IsRabbit => Broker == Broker.RabbitMq;
     public bool IsBinding => IsRabbit && Kind == EntityKind.Subscription;
-    public bool MayChange => !IsRabbit;
+    public bool TakesNoMessages { get; init; }
+    public bool MaySend => !IsBinding && !TakesNoMessages;
+    public bool MayFix => !IsRabbit || Kind == EntityKind.Queue && ReadCost == ReadCost.MarksRedelivered;
+    public bool MayPurge => !IsRabbit || Kind == EntityKind.Queue && ReadCost != ReadCost.Unreadable;
     public bool MayRead => ReadCost is ReadCost.None or ReadCost.MarksRedelivered;
     public Shelf? OnlyShelf => IsRabbit && Kind == EntityKind.Queue ? IsDeadLetterQueue ? Shelf.DeadLetters : Shelf.Active : null;
     public bool ToExchange { get; init; }
@@ -52,13 +56,19 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
     public string CountText(Shelf shelf) => $"{Count(shelf):N0}{(MayHoldMore(shelf) ? "+" : "")}";
 }
 
-public sealed record MessageProperty(string Name, string Value, object? Raw = null);
+public sealed record MessageProperty(string Name, string Value, object? Raw = null)
+{
+    public bool IsOwn { get; init; } = true;
+}
 
 public sealed class BusMessage
 {
+    private readonly long? _key;
     private string? _text;
 
     public required long Sequence { get; init; }
+    public long Key { get => _key ?? Sequence; init => _key = value; }
+    public string Origin { get; init; } = "";
     public required DateTimeOffset Enqueued { get; init; }
     public bool IsTimed => Enqueued != default;
     public string Exchange { get; init; } = "";
@@ -67,6 +77,7 @@ public sealed class BusMessage
     public bool IsCut => FullSize > Body.Length;
     public required ReadOnlyMemory<byte> Body { get; init; }
     public string Subject { get; init; } = "";
+    public bool IsSubjectOwn { get; init; } = true;
     public string MessageId { get; init; } = "";
     public string CorrelationId { get; init; } = "";
     public string SessionId { get; init; } = "";

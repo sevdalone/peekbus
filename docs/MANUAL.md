@@ -21,23 +21,34 @@ The menu with the namespace name, at the top left, switches to another namespace
 
 ## RabbitMQ
 
-Peekbus reads RabbitMQ. It can’t send, resend, delete or purge there yet.
-
 1. Choose **RabbitMQ** on the connect screen and type the address you open in a browser to manage the server, for example `http://localhost:15672`. The management plugin must be on.
-2. Enter a user with the management tag, and the virtual host. The user needs read permission on a queue to read its messages.
+2. Enter a user with the management tag, and the virtual host. The user needs read permission on a queue to read, delete or purge its messages, and write permission to send and resend.
+3. Leave **Messages address** empty. Peekbus finds the address your apps use for messages by itself. Type it only if it is on another host or port, for example `amqps://rabbit.example:5671`.
 
 Queues, exchanges and bindings appear on the left and in the flow map, with live counts. Queues that receive dead letters from another queue, or whose name ends in `_error`, count as dead letters.
 
 **Reading is not free in RabbitMQ.** It has no way to only look, so it delivers the messages to Peekbus and Peekbus puts them back in the same place. Your apps then see them marked as redelivered. Peekbus therefore reads nothing until you choose **Read messages**, and asks again before it searches or traces across queues.
 
 - **Quorum queues before RabbitMQ 4.3** count every read as a failed delivery. After too many, 20 by default since version 4.0, RabbitMQ deletes the message or moves it to the dead letters. Reading them needs the unlock and a confirmation every time, and searches skip them. On versions before 4.0 the server doesn’t report its limit, so Peekbus treats those queues the same way.
-- **Quorum queues from RabbitMQ 4.3 on** show their first 32 messages. Reading more in one go through the management plugin still counts as failed deliveries.
+- **Quorum queues from RabbitMQ 4.3 on** are read over the messages address. If Peekbus can’t reach it, you see the first 32 messages. A quorum queue that serves only one app at a time can’t be read while that app is connected.
 - **Streams** can’t be read this way. Peekbus shows them without messages or counts.
 - RabbitMQ hands out only the first 1,000 messages of a queue, oldest first. Bodies over 32 KB are cut, and the message says so.
 - RabbitMQ doesn’t record when a message arrived. The time shown is the one the sender set, or when the message was dead-lettered. It can be empty.
 - Ask AI and AI apps see names and counts of RabbitMQ queues, never messages.
 
-If the address starts with `http://` and isn’t on this computer, your password travels unencrypted. Peekbus warns you. Use https where the server has it.
+### Changing messages in RabbitMQ
+
+The steps are the same as for Service Bus: unlock, review, run. These things differ:
+
+- **New message** goes to a queue or an exchange. For an exchange, type the routing key; the review shows which queues get a copy. If no queue takes the message, RabbitMQ drops it and Peekbus says so. RabbitMQ can’t schedule messages.
+- **Resend** returns each dead letter to the queue it came from, with your edits. The review lists the queues. Peekbus removes the old message only after RabbitMQ confirms the new one, so a broken connection can leave a duplicate but never loses a message. The app gets the queue’s name as the routing key. Messages whose queue is gone or unknown stay.
+- **Resend and delete** hold the first 1,000 messages of the queue for a moment. Your apps can’t get them meanwhile, and RabbitMQ marks the ones that go back as redelivered. For longer queues, repeat the action.
+- **Resend and delete are off** for quorum queues with a delivery limit before RabbitMQ 4.3, because returning the other messages uses up one of their deliveries. Purge works there.
+- **Purge** leaves messages an app is working on. It works before you read the queue.
+- Messages over 32 KB that look the same at the start can’t be told apart, so Peekbus leaves them alone and tells you.
+- Send and purge use the management address. Resend and delete need the messages address; if a firewall blocks it, Peekbus tells you and changes nothing.
+
+If an address starts with `http://` or `amqp://` and isn’t on this computer, your password travels unencrypted. Peekbus warns you. Use https and amqps where the server has them.
 
 ## The list on the left
 

@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+- RabbitMQ: send a message to a queue or an exchange, with a routing key and headers. The review shows which queues get it, and Peekbus says so when none does.
+- RabbitMQ: resend dead letters to the queue they came from, with edits, delete the messages you pick, and purge a queue.
+- RabbitMQ: quorum queues from version 4.3 on show their first 1,000 messages without using up deliveries.
+
 Fixes
 
+- A command that needs messages from RabbitMQ, such as resend, now continues after you choose Read messages.
+- When a change fails before it starts, the result says that nothing was changed.
+- The buttons at the top and above the messages fit in the smallest window.
 - Reading a quorum queue on RabbitMQ 4.3 or later could still use up deliveries of the messages after the first 33. A queue read 20 times could lose them. 0.2.0 has this problem.
 
 ## 0.2.0 (2026-12-24)

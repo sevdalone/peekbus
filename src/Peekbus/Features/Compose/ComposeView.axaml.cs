@@ -21,7 +21,7 @@ public sealed partial class ComposeView : UserControl
         Editor.TextArea.GotFocus += (_, _) => EditorEdge.BorderBrush = Brush("Accent");
         Editor.TextArea.LostFocus += (_, _) => EditorEdge.ClearValue(Border.BorderBrushProperty);
         Scroller.SizeChanged += (_, change) => ((Control)Scroller.Content!).MinHeight = Math.Max(0, change.NewSize.Height - 20);
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => SubjectBox.Focus(), DispatcherPriority.Loaded);
+        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => (DataContext is ComposeViewModel { NeedsRoutingKey: true } ? RoutingKeyBox : SubjectBox).Focus(), DispatcherPriority.Loaded);
     }
 
     private IBrush Brush(string key) => this.TryFindResource(key, ActualThemeVariant, out var found) && found is IBrush brush ? brush : Brushes.Gray;

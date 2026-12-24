@@ -25,12 +25,14 @@ public sealed partial class ComposeViewModel : ObservableObject
 {
     private const int CheckedSize = 1024 * 1024;
     private const int LongestId = 128;
+    private const int LongestRabbitId = 255;
+    private static readonly HashSet<string> Carried = ["app_id", "priority"];
     private const int MostDepartures = 6;
     private const int RepeatGuard = 400;
 
     private static readonly HashSet<string> Written =
     [
-        nameof(Subject), nameof(MessageId), nameof(SessionId), nameof(CorrelationId), nameof(ContentType), nameof(ReplyTo), nameof(ReplyToSessionId), nameof(To),
+        nameof(RoutingKey), nameof(Subject), nameof(MessageId), nameof(SessionId), nameof(CorrelationId), nameof(ContentType), nameof(ReplyTo), nameof(ReplyToSessionId), nameof(To),
         nameof(IsLater), nameof(When), nameof(Repeats), nameof(StepText), nameof(UnitIndex), nameof(CountText),
     ];
 
@@ -65,6 +67,9 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     [ObservableProperty]
     private string _subject = "";
+
+    [ObservableProperty]
+    private string _routingKey = "";
 
     [ObservableProperty]
     private string _messageId = "";
@@ -170,6 +175,16 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     public TextDocument Document { get; } = new();
     public ObservableCollection<PropertyRow> Properties { get; } = [];
+    public bool IsRabbit => Target.IsRabbit;
+    public bool IsServiceBus => !IsRabbit;
+    public bool NeedsRoutingKey => IsRabbit && Target.Kind == EntityKind.Topic;
+    public string SubjectLabel => IsRabbit ? "Type" : "Subject";
+    public string PropertiesLabel => IsRabbit ? "Headers" : "Properties";
+    public string AddPropertyLabel => IsRabbit ? "Add header" : "Add property";
+    public string KeyHint => !NeedsRoutingKey ? "" : Target.QueueType == "fanout" ? "This exchange ignores the routing key." : Target.QueueType == "headers" ? "This exchange looks at the headers, not at the routing key."
+        : Bindings.Select(b => b.BindingKey).Where(k => k.Length > 0).Distinct().ToList() is { Count: > 0 } keys ? $"Bound here: {ActionPlan.Join(keys)}" : "";
+    private IEnumerable<BusEntity> Bindings => _entities.Where(e => e.Kind == EntityKind.Subscription && e.Topic == Target.Name);
+    private int IdLimit => IsRabbit ? LongestRabbitId : LongestId;
     public string Heading => $"Message to {Target.ShortName}";
     public bool NeedsFixing => SessionError.Length > 0 || IdError.Length > 0 || Properties.Any(p => p.Error.Length > 0);
     public string Place => $"in {_place}";
@@ -196,6 +211,7 @@ public sealed partial class ComposeViewModel : ObservableObject
     {
         _entities = entities;
         if (entities.FirstOrDefault(e => e.Kind == Target.Kind && e.Name == Target.Name) is { } updated) Target = updated;
+        OnPropertyChanged(nameof(KeyHint));
         Check();
     }
 
@@ -213,7 +229,8 @@ public sealed partial class ComposeViewModel : ObservableObject
         IsBinary = message is not null && !IsText(message.Body);
         Document.Text = text;
         Document.UndoStack.ClearAll();
-        Subject = message?.Subject ?? "";
+        Subject = message is { IsSubjectOwn: true } ? message.Subject : "";
+        RoutingKey = "";
         MessageId = "";
         SessionId = message?.SessionId ?? "";
         CorrelationId = message?.CorrelationId ?? "";
@@ -224,7 +241,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         ShowsMore = ReplyTo.Length + ReplyToSessionId.Length + To.Length > 0;
         foreach (var row in Properties) row.PropertyChanged -= OnPropertyEdited;
         Properties.Clear();
-        foreach (var property in message?.Properties ?? []) Add(new PropertyRow(property));
+        foreach (var property in message?.Properties.Where(p => p.IsOwn) ?? []) Add(new PropertyRow(property));
         (IsLater, When, Repeats) = (false, "", false);
         ResultTitle = "";
         IsDirty = false;
@@ -329,8 +346,12 @@ public sealed partial class ComposeViewModel : ObservableObject
     {
         SessionError = SessionId.Trim().Length > LongestId ? $"Use up to {LongestId} characters"
             : Target.RequiresSession && SessionId.Trim().Length == 0 ? $"{Target.ShortName} only takes messages with a session ID" : "";
-        IdError = MessageId.Trim().Length > LongestId - (Repeats ? 5 : 0) ? $"Use up to {LongestId - (Repeats ? 5 : 0)} characters" : "";
-        foreach (var row in Properties) row.Error = row.Check(Properties);
+        IdError = MessageId.Trim().Length > IdLimit - (Repeats ? 5 : 0) ? $"Use up to {IdLimit - (Repeats ? 5 : 0)} characters" : "";
+        foreach (var row in Properties)
+        {
+            row.Error = row.Check(Properties);
+            if (IsRabbit && row.Error.Length == 0 && Rabbit.RabbitMessages.IsAdded(row.Name.Trim())) row.Error = "RabbitMQ uses this name itself";
+        }
     }
 
     private void CheckTimes()
@@ -390,6 +411,15 @@ public sealed partial class ComposeViewModel : ObservableObject
                 ? [new PlanStep(Target.Name, "queue, forwards everything it gets", each), new PlanStep(Target.ForwardsTo, "receives the messages", "")]
                 : [new PlanStep(Target.Name, "queue", each)];
         }
+        else if (IsRabbit)
+        {
+            var exchange = new PlanStep(Target.Name, $"{Target.QueueType} exchange, passes it on".TrimStart(), each);
+            var takers = Takers(true);
+            var maybe = Takers(null);
+            Steps = [exchange,
+                .. takers.Count == 0 ? Array.Empty<PlanStep>() : [new PlanStep(ActionPlan.Join(takers), takers.Count == 1 ? "gets a copy" : "each get a copy", "")],
+                .. maybe.Count == 0 ? Array.Empty<PlanStep>() : [new PlanStep(ActionPlan.Join(maybe), $"{(maybe.Count == 1 ? "gets" : "get")} a copy if the headers match", "")]];
+        }
         else
         {
             var receivers = _entities.Where(e => e.Kind == EntityKind.Subscription && e.Topic == Target.Name).Select(e => e.Name).ToList();
@@ -400,9 +430,13 @@ public sealed partial class ComposeViewModel : ObservableObject
         Caution = string.Join(" ", Cautions());
     }
 
+    private List<string> Takers(bool? answer) => [.. Bindings.Where(b => Rabbit.RabbitRoutes.Takes(Target.QueueType, b, RoutingKey.Trim()) == answer).Select(b => b.Name).Distinct()];
+
     private IEnumerable<string> Cautions()
     {
-        if (Target.Kind == EntityKind.Topic)
+        if (NeedsRoutingKey && Takers(true).Count + Takers(null).Count == 0)
+            yield return Bindings.Any() ? $"Nothing bound here takes {(RoutingKey.Trim().Length == 0 ? "a message without a routing key" : "this routing key")}, so RabbitMQ would drop it." : "Nothing is bound to this exchange, so RabbitMQ would drop it.";
+        if (!IsRabbit && Target.Kind == EntityKind.Topic)
         {
             var subscriptions = _entities.Where(e => e.Kind == EntityKind.Subscription && e.Topic == Target.Name).ToList();
             if (subscriptions.Count == 0) yield return "Peekbus knows no subscriptions on this topic. Without one, Service Bus drops what you send.";
@@ -499,7 +533,8 @@ public sealed partial class ComposeViewModel : ObservableObject
         return new Outgoing(body)
         {
             Subject = Subject.Trim(), MessageId = MessageId.Trim(), SessionId = SessionId.Trim(), CorrelationId = CorrelationId.Trim(), ContentType = ContentType.Trim(),
-            ReplyTo = ReplyTo.Trim(), ReplyToSessionId = ReplyToSessionId.Trim(), To = To.Trim(),
+            ReplyTo = ReplyTo.Trim(), ReplyToSessionId = ReplyToSessionId.Trim(), To = To.Trim(), RoutingKey = RoutingKey.Trim(),
+            Carried = _original?.Properties.Where(p => IsRabbit && !p.IsOwn && Carried.Contains(p.Name)).ToDictionary(p => p.Name, p => p.Value) ?? [],
             Properties = Properties.Where(p => !p.IsBlank).ToDictionary(p => p.Name.Trim(), p => p.Value()!),
         };
     }
@@ -508,7 +543,7 @@ public sealed partial class ComposeViewModel : ObservableObject
     {
         IsClean = outcome.Problem.Length == 0;
         if (IsClean) IsDirty = false;
-        ResultText = !IsClean ? $"{outcome.Problem} Service Bus confirmed {outcome.Done:N0} of {wanted:N0}."
+        ResultText = !IsClean ? IsRabbit ? outcome.Problem : $"{outcome.Problem} Service Bus confirmed {outcome.Done:N0} of {wanted:N0}."
             : outcome.Scheduled.Count == 0 ? $"It went to {Target.Name}."
             : outcome.Sent > 0 ? "The first one is out. Service Bus delivers the rest on time, even when Peekbus is closed."
             : $"Service Bus delivers {(outcome.Done == 1 ? "it" : "them")} on time, even when Peekbus is closed.";

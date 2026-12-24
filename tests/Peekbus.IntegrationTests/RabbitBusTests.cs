@@ -10,14 +10,17 @@ namespace Peekbus.IntegrationTests;
 public abstract class RabbitServer(string image) : IAsyncLifetime
 {
     private const int ManagementPort = 15672;
-    private readonly IContainer _container = new ContainerBuilder(image).WithPortBinding(ManagementPort, true)
+    private const int MessagesPort = 5672;
+    private readonly IContainer _container = new ContainerBuilder(image).WithPortBinding(ManagementPort, true).WithPortBinding(MessagesPort, true)
         .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Server startup complete")).Build();
     private HttpClient? _client;
 
     private HttpClient Client => _client ??= new HttpClient { BaseAddress = Address(), DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String("guest:guest"u8)) } };
     private Uri Address() => new($"http://{_container.Hostname}:{_container.GetMappedPublicPort(ManagementPort)}/");
 
-    public RabbitBus Bus(string user = "guest", string password = "guest", string host = "/") => new(new RabbitAddress(Address(), user, host), password);
+    public RabbitBus Bus(string user = "guest", string password = "guest", string host = "/") => new(new RabbitAddress(Address(), user, host) { Messages = $"amqp://{_container.Hostname}:{_container.GetMappedPublicPort(MessagesPort)}" }, password);
+    public Uri MessagesUri => new($"amqp://guest:guest@{_container.Hostname}:{_container.GetMappedPublicPort(MessagesPort)}");
+    public RabbitBus WithoutLine() => new(new RabbitAddress(Address(), "guest", "/") { Messages = "amqp://127.0.0.1:1" }, "guest");
 
     public async Task Call(HttpMethod method, string path, string json)
     {
@@ -106,7 +109,9 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         await using var bus = current.Bus();
         var queue = await Listed(bus, name, 60);
         Assert.Equal(ReadCost.MarksRedelivered, queue.ReadCost);
-        for (var i = 0; i < 30; i++) Assert.Equal(RabbitBus.MostFromQuorum, (await bus.Peek(queue, Shelf.Active, 0, RabbitBus.MostAtOnce, default)).Count);
+        for (var i = 0; i < 30; i++) Assert.Equal(60, (await bus.Peek(queue, Shelf.Active, 0, RabbitBus.MostAtOnce, default)).Count);
+        await using var narrow = current.WithoutLine();
+        for (var i = 0; i < 30; i++) Assert.Equal(RabbitBus.MostFromQuorum, (await narrow.Peek(queue, Shelf.Active, 0, RabbitBus.MostAtOnce, default)).Count);
         Assert.Equal(60, (await bus.Recount(queue, default)).Active);
     }
 
@@ -141,5 +146,120 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         Assert.Contains("user name and password", (await Assert.ThrowsAsync<RabbitException>(() => wrong.Check(default))).Message);
         await using var elsewhere = current.Bus(host: "nowhere");
         Assert.Contains("virtual host nowhere", (await Assert.ThrowsAsync<RabbitException>(() => elsewhere.Check(default))).Message);
+    }
+
+    private static readonly IProgress<int> Quiet = new Progress<int>();
+
+    private async Task<(string Work, BusEntity Failed)> Failures(RabbitBus bus, string type, int count, int size = 0)
+    {
+        var name = $"work-{Guid.NewGuid():N}";
+        await current.Call(HttpMethod.Put, $"api/queues/%2F/{name}.failed", $$$"""{"durable":true,"arguments":{"x-queue-type":"{{{type}}}"}}""");
+        await current.Call(HttpMethod.Put, $"api/queues/%2F/{name}", $$$"""{"durable":true,"arguments":{"x-dead-letter-exchange":"","x-dead-letter-routing-key":"{{{name}}}.failed"}}""");
+        await Parallel.ForEachAsync(Enumerable.Range(1, count), new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (i, _) =>
+            await current.Call(HttpMethod.Post, "api/exchanges/%2F/amq.default/publish", $$$$"""{"routing_key":"{{{{name}}}}","payload":"{\"n\":{{{{i}}}},\"pad\":\"{{{{new string('x', size)}}}}\"}","payload_encoding":"string","properties":{"message_id":"m{{{{i}}}}","type":"OrderPlaced","timestamp":1797000000,"headers":{"tenant":"norð","attempt":2,"vip":true,"rate":1.5,"deep":{"a":[1,"b"]} } } }"""));
+        await Listed(bus, name, count);
+        for (var left = count; left > 0; left -= 100) await current.Reject(name);
+        return (name, await Listed(bus, $"{name}.failed", count));
+    }
+
+    [Theory, InlineData("classic"), InlineData("quorum")]
+    public async Task Chosen_dead_letters_go_back_and_the_rest_stays_in_order(string type)
+    {
+        await using var bus = current.Bus();
+        var (work, failed) = await Failures(bus, type, 120);
+        var shown = await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default);
+        Assert.Equal(120, shown.Count);
+        Assert.All(shown, m => Assert.Equal(work, m.Origin));
+        var chosen = new[] { shown[3], shown[50], shown[119] };
+        var edits = new Dictionary<long, string> { [shown[50].Key] = """{"n":"fixed"}""" };
+        Assert.Equal(new BatchOutcome(3, 1, 0, ""), await bus.ResendDeadLetters(failed, [.. chosen.Select(m => m.Key), 42], new ResendOptions(true, edits), Quiet, default));
+        var back = await bus.Peek(await Listed(bus, work, 3), Shelf.Active, 0, 10, default);
+        Assert.Equal(chosen.Select(m => m.MessageId).Order(), back.Select(m => m.MessageId).Order());
+        Assert.Equal("""{"n":"fixed"}""", back.Single(m => m.MessageId == shown[50].MessageId).Text);
+        Assert.All(back, m => Assert.Equal(["attempt", "deep", "rate", "tenant", "vip"], m.Properties.Where(p => p.IsOwn).Select(p => p.Name).Order()));
+        Assert.All(back, m => Assert.Equal(("OrderPlaced", 0, "norð"), (m.Subject, m.Properties.Count(p => p.Name.StartsWith("x-", StringComparison.Ordinal)), m.Properties.Single(p => p.Name == "tenant").Value)));
+        var left = await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default);
+        Assert.Equal(shown.Except(chosen).Select(m => m.MessageId), left.Select(m => m.MessageId));
+        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.DeleteDeadLetters(failed, [left[0].Key, left[90].Key], Quiet, default));
+        Assert.Equal(115, (await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default)).Count);
+        Assert.Equal(115, (await bus.Purge(failed, Shelf.DeadLetters, Quiet, default)).Done);
+        Assert.Empty(await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default));
+    }
+
+    [Fact]
+    public async Task Both_ways_of_reading_agree_on_which_message_is_which()
+    {
+        await using var bus = current.Bus();
+        await using var narrow = current.WithoutLine();
+        var (_, failed) = await Failures(bus, "quorum", 10, 40_000);
+        var line = await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default);
+        var plugin = await narrow.Peek(failed, Shelf.DeadLetters, 0, 1000, default);
+        Assert.Equal(10, line.Count);
+        Assert.All(line, m => Assert.True(m.IsCut));
+        Assert.Equal(line.Select(m => (m.Key, m.MessageId, m.Text, m.FullSize, m.Subject, m.Enqueued)), plugin.Select(m => (m.Key, m.MessageId, m.Text, m.FullSize, m.Subject, m.Enqueued)));
+        Assert.Equal(new BatchOutcome(10, 0, 0, ""), await bus.ResendDeadLetters(failed, [.. line.Select(m => m.Key)], ResendOptions.Default, Quiet, default));
+        Assert.Equal(0, (await bus.Recount(failed, default)).DeadLetters);
+    }
+
+    [Fact]
+    public async Task Changes_by_hand_never_wear_messages_out()
+    {
+        await using var bus = current.Bus();
+        var (_, failed) = await Failures(bus, "quorum", 60);
+        for (var i = 0; i < 25; i++) Assert.Equal(1, (await bus.DeleteDeadLetters(failed, [42], Quiet, default)).NotFound);
+        Assert.Equal(60, (await bus.Recount(failed, default)).DeadLetters);
+        Assert.All(await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default), m => Assert.InRange(m.DeliveryCount, 0, 1));
+    }
+
+    [Fact]
+    public async Task Messages_without_a_queue_to_go_to_stay()
+    {
+        await using var bus = current.Bus();
+        var (work, failed) = await Failures(bus, "classic", 5);
+        await current.Call(HttpMethod.Delete, $"api/queues/%2F/{work}", "");
+        var shown = await bus.Peek(failed, Shelf.DeadLetters, 0, 10, default);
+        var outcome = await bus.ResendDeadLetters(failed, [.. shown.Select(m => m.Key)], ResendOptions.Default, Quiet, default);
+        Assert.Equal((0, 0), (outcome.Done, outcome.NotFound));
+        Assert.Contains("found no queue for 5 messages", outcome.Problem);
+        Assert.Equal(5, (await bus.Peek(failed, Shelf.DeadLetters, 0, 10, default)).Count);
+    }
+
+    [Fact]
+    public async Task New_messages_arrive_with_everything_that_was_written()
+    {
+        await using var bus = current.Bus();
+        var name = Name("inbox");
+        await current.Call(HttpMethod.Put, $"api/queues/%2F/{Path(name)}", """{"durable":true}""");
+        await current.Call(HttpMethod.Put, $"api/exchanges/%2F/{Path(name)}", """{"type":"topic","durable":true}""");
+        await current.Call(HttpMethod.Post, $"api/bindings/%2F/e/{Path(name)}/q/{Path(name)}", """{"routing_key":"order.*"}""");
+        var message = new Outgoing("""{"a":"ö"}"""u8.ToArray()) { Subject = "OrderPlaced", MessageId = "one", CorrelationId = "c", ContentType = "application/json", ReplyTo = "answers", RoutingKey = "order.new", Properties = new Dictionary<string, object> { ["n"] = 4L, ["half"] = 0.5, ["yes"] = true, ["text"] = "ä" } };
+        var queue = new BusEntity(EntityKind.Queue, name) { Broker = Broker.RabbitMq };
+        var exchange = new BusEntity(EntityKind.Topic, name) { Broker = Broker.RabbitMq };
+        Assert.Equal(1, (await bus.Send(queue, message, [null], Quiet, default)).Sent);
+        Assert.Equal(1, (await bus.Send(exchange, message, [null], Quiet, default)).Sent);
+        var lost = await bus.Send(exchange, message with { RoutingKey = "elsewhere" }, [null], Quiet, default);
+        Assert.Equal(0, lost.Done);
+        Assert.Contains("No queue takes", lost.Problem);
+        var read = await bus.Peek(await Listed(bus, name, 2), Shelf.Active, 0, 10, default);
+        Assert.Equal([name, "order.new"], read.Select(m => m.RoutingKey));
+        Assert.All(read, m => Assert.Equal(("""{"a":"ö"}""", "OrderPlaced", "one", "c", "application/json", "answers"), (m.Text, m.Subject, m.MessageId, m.CorrelationId, m.ContentType, m.ReplyTo)));
+        Assert.All(read, m => Assert.Equal([0.5, 4L, "ä", true], m.Properties.Where(p => p.IsOwn).OrderBy(p => p.Name).Select(p => p.Raw ?? p.Value)));
+    }
+
+    [Fact]
+    public async Task A_queue_that_serves_one_app_never_looks_empty()
+    {
+        await using var bus = current.Bus();
+        var name = $"single-{Guid.NewGuid():N}.failed";
+        await current.Call(HttpMethod.Put, $"api/queues/%2F/{name}", """{"durable":true,"arguments":{"x-queue-type":"quorum","x-single-active-consumer":true}}""");
+        for (var i = 0; i < 5; i++) await current.Call(HttpMethod.Post, "api/exchanges/%2F/amq.default/publish", $$"""{"routing_key":"{{name}}","payload":"{{i}}","payload_encoding":"string","properties":{} }""");
+        var queue = await Listed(bus, name, 5);
+        await using var app = await new RabbitMQ.Client.ConnectionFactory { Uri = current.MessagesUri }.CreateConnectionAsync();
+        await using var channel = await app.CreateChannelAsync();
+        await channel.BasicQosAsync(0, 1, false);
+        await RabbitMQ.Client.IChannelExtensions.BasicConsumeAsync(channel, name, false, new RabbitMQ.Client.Events.AsyncEventingBasicConsumer(channel));
+        await Task.Delay(500);
+        Assert.Contains("only one app at a time", (await Assert.ThrowsAnyAsync<RabbitException>(() => bus.Peek(queue, Shelf.Active, 0, 10, default))).Message);
+        Assert.Contains("only one app at a time", (await Assert.ThrowsAnyAsync<RabbitException>(() => bus.DeleteDeadLetters(queue, [1], Quiet, default))).Message);
     }
 }

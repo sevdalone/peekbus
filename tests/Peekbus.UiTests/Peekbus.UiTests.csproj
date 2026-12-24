@@ -11,6 +11,7 @@
     <PackageReference Include="Avalonia.Headless.XUnit" />
     <Using Include="Xunit" />
     <Compile Include="../Peekbus.UnitTests/FakeRabbit.cs" />
+    <Compile Include="../Peekbus.UnitTests/FakeLine.cs" />
     <ProjectReference Include="../../src/Peekbus/Peekbus.csproj" />
   </ItemGroup>
 </Project>

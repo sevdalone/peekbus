@@ -43,7 +43,26 @@ internal sealed class FakeRabbit(string version = "4.4.2") : HttpMessageHandler
          {"source":"failed","destination":"billing.failed","destination_type":"queue","routing_key":"billing","arguments":{}}]
         """);
 
-    public RabbitBus Bus(string password = "right") => new(new RabbitAddress(new Uri("http://localhost:15672/"), "shop", "/"), password, this);
+    public FakeLine Line { get; } = new();
+    public RabbitBus Bus(string password = "right") => new(new RabbitAddress(new Uri("http://localhost:15672/"), "shop", "/"), password, this, Line);
+
+    public bool Drops { get; set; }
+    public List<(string Exchange, JsonNode Message)> Sent { get; } = [];
+
+    public FakeRabbit WithFailures(int count = 9)
+    {
+        Line.IsReachable = true;
+        Line.Queues["billing.failed"] = [.. Enumerable.Range(1, count).Select(i => FakeLine.Dead(i, i % 4 == 0 ? "stock" : i == 7 ? "retired" : "billing"))];
+        Line.Queues["billing"] = [];
+        Line.Queues["stock"] = [];
+        return this;
+    }
+
+    private JsonArray Counted()
+    {
+        foreach (var queue in Queues) if (Line.Queues.TryGetValue((string)queue!["name"]!, out var stored)) queue["messages_ready"] = stored.Count;
+        return Queues;
+    }
 
     private static JsonArray Parse(string json) => JsonNode.Parse(json)!.AsArray();
     private static JsonNode Queue(string name, string type, int ready, string arguments = "{}") => new JsonObject { ["name"] = name, ["type"] = type, ["messages_ready"] = type == "stream" ? null : ready, ["arguments"] = JsonNode.Parse(arguments) };
@@ -57,7 +76,7 @@ internal sealed class FakeRabbit(string version = "4.4.2") : HttpMessageHandler
         var path = request.RequestUri!.AbsolutePath;
         if (path == "/api/overview") return Answer($$"""{"rabbitmq_version":"{{version}}"}""");
         if (path == "/api/exchanges/%2F") return Page(Exchanges);
-        if (path == "/api/queues/%2F") return Page(Queues);
+        if (path == "/api/queues/%2F") return Page(Counted());
         if (path == "/api/bindings/%2F") return Answer(Bindings.ToJsonString());
         if (path == "/api/policies/%2F") return Answer(Policies);
         if (request.Method == HttpMethod.Post && path.EndsWith("/get", StringComparison.Ordinal))
@@ -68,8 +87,29 @@ internal sealed class FakeRabbit(string version = "4.4.2") : HttpMessageHandler
             Assert.InRange(asked.RootElement.GetProperty("count").GetInt32(), 1, 1000);
             lock (_reads) _reads.Add(name);
             var queue = Queues.Single(q => (string)q!["name"]! == name)!;
+            if (Line.Queues.TryGetValue(name, out var stored))
+                return Answer(new JsonArray([.. stored.Take(asked.RootElement.GetProperty("count").GetInt32()).Select(s => (JsonNode)new JsonObject
+                {
+                    ["payload_bytes"] = s.Body.Length, ["redelivered"] = true, ["exchange"] = s.Exchange, ["routing_key"] = s.RoutingKey, ["payload"] = Convert.ToBase64String(s.Body.AsSpan(0, Math.Min(s.Body.Length, RabbitBus.BodyLimit))), ["payload_encoding"] = "base64",
+                    ["properties"] = JsonNode.Parse(RabbitTable.ToJson(s.Properties).GetRawText()),
+                })]).ToJsonString());
             return Answer(new JsonArray([.. Enumerable.Range(1, Math.Min(asked.RootElement.GetProperty("count").GetInt32(), (int)queue["messages_ready"]!)).Select(i => (JsonNode)Message(name, i))]).ToJsonString());
         }
+        if (request.Method == HttpMethod.Post && path.EndsWith("/publish", StringComparison.Ordinal))
+        {
+            var sent = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancel))!;
+            Sent.Add((Uri.UnescapeDataString(path.Split('/')[^2]), sent));
+            return Answer($$"""{"routed":{{(Drops ? "false" : "true")}}}""");
+        }
+        if (request.Method == HttpMethod.Delete && path.EndsWith("/contents", StringComparison.Ordinal))
+        {
+            var name = Uri.UnescapeDataString(path.Split('/')[^2]);
+            if (Line.Queues.TryGetValue(name, out var purged)) purged.Clear();
+            Queues.Single(q => (string)q!["name"]! == name)!["messages_ready"] = 0;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+        if (request.Method == HttpMethod.Get && path.StartsWith("/api/queues/%2F/", StringComparison.Ordinal))
+            return Answer(Counted().Single(q => (string)q!["name"]! == Uri.UnescapeDataString(path.Split('/')[^1]))!.ToJsonString());
         return Answer("""{"error":"Object Not Found","reason":"Not Found"}""", HttpStatusCode.NotFound);
     }
 

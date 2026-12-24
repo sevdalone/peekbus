@@ -8,10 +8,13 @@ public sealed record PlanStep(string Title, string Detail, string Change, bool I
 
 public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf, long Count, IReadOnlyList<PlanStep> Steps, string Caution)
 {
+    private const int MostPlaces = 4;
+
     public bool NeedsTypedName => Action == PlanAction.Purge;
-    public bool CanKeepIds => Action == PlanAction.Resend && !Entity.DetectsDuplicates;
+    public bool CanKeepIds => Action == PlanAction.Resend && !Entity.DetectsDuplicates && !Entity.IsRabbit;
+    public string Destination { get; init; } = Entity.SendTarget;
     public string Verb => Action switch { PlanAction.Resend => "Resend", PlanAction.Delete => "Delete", _ => "Purge" };
-    public string Title => $"{Verb} {(Action == PlanAction.Purge && Entity.MayHoldMore(Shelf) ? $"{Entity.CountText(Shelf)} messages" : Messages(Count))}";
+    public string Title => Count == 0 ? $"Nothing to {Verb.ToLowerInvariant()}" : $"{Verb} {(Action == PlanAction.Purge && Entity.MayHoldMore(Shelf) ? $"{Entity.CountText(Shelf)} messages" : Messages(Count))}";
 
     public static ActionPlan Resend(BusEntity entity, long count, IReadOnlyList<BusEntity> all)
     {
@@ -30,15 +33,42 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
             $"Service Bus can’t send to one subscription. Check that {Join(others)} can safely handle the same message twice.");
     }
 
+    public static IReadOnlyList<long> MayGoBack(IReadOnlyList<BusMessage> messages, IReadOnlyList<BusEntity> all)
+    {
+        var queues = Queues(all);
+        return [.. messages.Where(m => queues.ContainsKey(m.Origin)).Select(m => m.Key)];
+    }
+
+    private static Dictionary<string, BusEntity> Queues(IReadOnlyList<BusEntity> all) => all.Where(e => e.Kind == EntityKind.Queue).ToDictionary(e => e.Name);
+
+    public static ActionPlan SendBack(BusEntity entity, IReadOnlyList<BusMessage> messages, IReadOnlyList<BusEntity> all)
+    {
+        var queues = Queues(all);
+        var back = messages.Where(m => queues.ContainsKey(m.Origin)).CountBy(m => m.Origin).OrderByDescending(g => g.Value).ToList();
+        var count = back.Sum(g => g.Value);
+        List<PlanStep> steps = [From(entity, Shelf.DeadLetters, count)];
+        steps.AddRange(back.Take(MostPlaces).Select(g => new PlanStep(g.Key, "where they came from", $"{g.Value:N0} more")));
+        if (back.Count > MostPlaces) steps.Add(new PlanStep($"{back.Count - MostPlaces} more queues", "where the others came from", $"{back.Skip(MostPlaces).Sum(g => g.Value):N0} more"));
+        if (messages.Count > count) steps.Add(new PlanStep($"{Messages(messages.Count - count)} can’t go back", $"The queue {(messages.Count - count == 1 ? "it" : "they")} came from is gone or unknown", $"{(messages.Count - count == 1 ? "stays" : "stay")} here", true));
+        return new ActionPlan(PlanAction.Resend, entity, Shelf.DeadLetters, count, steps, count == 0 ? "" : $"{Held(entity, count)}Your apps get each message with the queue’s name as its routing key.")
+        {
+            Destination = Join([.. back.Select(g => g.Key)]),
+        };
+    }
+
+    private static string Held(BusEntity entity, long count) => entity.DeadLetters - count is var others and > 0
+        ? $"While this runs, your apps can’t get the other {(others == 1 ? "message" : $"{others:N0} messages")} here. RabbitMQ then marks {(others == 1 ? "it" : "them")} as redelivered. " : "";
+
     public static ActionPlan Delete(BusEntity entity, long count) => new(
         PlanAction.Delete, entity, Shelf.DeadLetters, count, [From(entity, Shelf.DeadLetters, count)],
-        "Deleted messages can’t be recovered.");
+        $"{(entity.IsRabbit ? Held(entity, count) : "")}Deleted messages can’t be recovered.");
 
     public static ActionPlan Purge(BusEntity entity, Shelf shelf) => new(
         PlanAction.Purge, entity, shelf, entity.Count(shelf),
         [new PlanStep(Path(entity), ShelfName(shelf), $"{entity.CountText(shelf)} to 0")],
         (entity.MayHoldMore(shelf) ? $"The emulator doesn’t report counts, so Peekbus stopped counting at {BusEntity.PeekedCountLimit:N0}. There may be more. " : "")
-        + "Purge deletes everything here, including messages that arrive while it runs. They can’t be recovered.");
+        + "Purge deletes everything here, including messages that arrive while it runs. They can’t be recovered."
+        + (entity.IsRabbit ? " Messages an app is working on right now stay." : ""));
 
     public ActionPlan Including(string note) => note.Length == 0 ? this : this with { Caution = Caution.Length == 0 ? note : $"{note} {Caution}" };
 
@@ -51,6 +81,7 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
 
     internal static string Join(List<string> names) => names.Count switch
     {
+        0 => "",
         1 => names[0],
         <= 3 => $"{string.Join(", ", names[..^1])} and {names[^1]}",
         _ => $"{names[0]}, {names[1]} and {names.Count - 2} more",

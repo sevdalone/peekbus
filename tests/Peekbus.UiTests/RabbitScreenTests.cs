@@ -78,7 +78,7 @@ public class RabbitScreenTests
         await stage.Click(stage.Find<Button>("ReadButton"));
         await stage.Until(() => stage.Shell.Messages.Rows.Count == 9);
         Assert.Equal(["billing.failed"], server.Reads);
-        Assert.False(stage.Shell.MayWrite);
+        Assert.True(stage.Shell.MayWrite);
         stage.Shoot($"r4-read-{theme}-{width}");
         await Open(stage, "billing");
         await stage.Until(() => stage.Shell.Messages.Rows.Count == 32);
@@ -139,5 +139,154 @@ public class RabbitScreenTests
         Assert.NotNull(stage.Shell.Question);
         Assert.Empty(server.Reads);
         stage.Shoot($"r11-trace-{theme}");
+    }
+
+    private static async Task<Stage> Reading(FakeRabbit server, string theme = "light", int width = 1440)
+    {
+        var stage = await Connected(server, theme, width, width < 1000 ? 560 : 900);
+        await stage.Click(stage.Find<Button>("ReadButton"));
+        await stage.Until(() => stage.Shell.Messages.Rows.Count > 0);
+        return stage;
+    }
+
+    private static async Task Confirm(Stage stage)
+    {
+        if (stage.Shell.Plan!.IsLocked)
+        {
+            stage.Shell.Plan.RunCommand.Execute(null);
+            await Task.Delay(450);
+        }
+        stage.Shell.Plan.RunCommand.Execute(null);
+        await stage.Until(() => stage.Shell.Plan is { IsDone: true });
+    }
+
+    [AvaloniaTheory, InlineData("light", 1440), InlineData("dark", 1440), InlineData("light", 980)]
+    public async Task Dead_letters_go_back_after_a_review(string theme, int width)
+    {
+        var server = new FakeRabbit().WithFailures();
+        using var stage = await Reading(server, theme, width);
+        stage.Shell.Messages.CheckAll(true);
+        stage.Shell.PlanResend();
+        await stage.Settle();
+        Assert.Equal("Resend 8 messages", stage.Shell.Plan!.Title);
+        stage.Shoot($"r12-resend-{theme}-{width}");
+        await Confirm(stage);
+        Assert.Equal(("8 messages resent", "They went back to billing and stock.", true), (stage.Shell.Plan.ResultTitle, stage.Shell.Plan.ResultText, stage.Shell.Plan.IsClean));
+        Assert.Equal((1, 6, 2), (server.Line.Queues["billing.failed"].Count, server.Line.Queues["billing"].Count, server.Line.Queues["stock"].Count));
+        await stage.Until(() => stage.Shell.Messages.Rows.Count == 1);
+        stage.Shoot($"r13-resent-{theme}-{width}");
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task An_edit_stays_with_its_message_when_the_queue_moves(string theme)
+    {
+        var server = new FakeRabbit().WithFailures();
+        using var stage = await Reading(server, theme);
+        var row = stage.Shell.Messages.Rows.Single(r => r.Message.MessageId == "order-5");
+        stage.Shell.Messages.Selected = row;
+        stage.Shell.Inspector.Document.Text = """{"orderId":5005}""";
+        await stage.Settle();
+        server.Line.Queues["billing.failed"].RemoveRange(0, 2);
+        stage.Shell.RefreshCommand.Execute(null);
+        await stage.Until(() => stage.Shell.Messages.Rows.Count == 7);
+        Assert.Equal("order-5", Assert.Single(stage.Shell.Messages.Rows, r => r.IsEdited).Message.MessageId);
+        stage.Shell.PlanResend();
+        await stage.Settle();
+        Assert.Equal(1, stage.Shell.Plan!.EditedCount);
+        stage.Shoot($"r14-edited-{theme}");
+        await Confirm(stage);
+        Assert.Equal("It went back to billing.", stage.Shell.Plan.ResultText);
+        Assert.Equal("""{"orderId":5005}""", System.Text.Encoding.UTF8.GetString(Assert.Single(server.Line.Queues["billing"]).Body));
+    }
+
+    [AvaloniaFact]
+    public async Task Deleting_and_failures_are_told_as_they_are()
+    {
+        var server = new FakeRabbit().WithFailures();
+        using var stage = await Reading(server);
+        stage.Shell.Messages.Rows[0].IsChecked = stage.Shell.Messages.Rows[1].IsChecked = true;
+        stage.Shell.PlanDelete();
+        await stage.Settle();
+        stage.Shoot("r15-delete");
+        server.Line.IsReachable = false;
+        await Confirm(stage);
+        stage.Shoot("r16-blocked");
+        Assert.Contains("Can’t reach", stage.Shell.Plan!.ResultText);
+        Assert.Equal(9, server.Line.Queues["billing.failed"].Count);
+    }
+
+    [AvaloniaTheory, InlineData("light", 1440), InlineData("dark", 1440), InlineData("light", 980)]
+    public async Task Purging_needs_the_typed_name_and_no_read(string theme, int width)
+    {
+        var server = new FakeRabbit().WithFailures();
+        using var stage = await Connected(server, theme, width, width < 1000 ? 560 : 900);
+        Assert.True(stage.Shell.Messages.AsksFirst && stage.Shell.Messages.CanPurge);
+        stage.Shell.PlanPurgeCommand.Execute(null);
+        await stage.Settle();
+        Assert.False(stage.Shell.Plan!.RunCommand.CanExecute(null));
+        stage.Shoot($"r17-purge-{theme}-{width}");
+        stage.Shell.Plan.TypedName = stage.Shell.Plan.ConfirmName;
+        await Confirm(stage);
+        Assert.Equal("9 messages purged", stage.Shell.Plan.ResultTitle);
+        Assert.Empty(server.Reads);
+    }
+
+    [AvaloniaFact]
+    public async Task A_command_waits_for_the_read_it_needs()
+    {
+        var server = new FakeRabbit().WithFailures();
+        using var stage = await Connected(server);
+        stage.Shell.Commands.Open();
+        stage.Shell.Commands.Text = "resend billing.failed";
+        await stage.Settle();
+        stage.Shell.Commands.RunSelected();
+        await stage.Settle();
+        Assert.True(stage.Shell.Messages.AsksFirst);
+        Assert.Null(stage.Shell.Plan);
+        await stage.Click(stage.Find<Button>("ReadButton"));
+        await stage.Until(() => stage.Shell.Plan is not null);
+        Assert.Equal("Resend 8 messages", stage.Shell.Plan!.Title);
+    }
+
+    [AvaloniaTheory, InlineData("light", 1440), InlineData("dark", 1440), InlineData("light", 980)]
+    public async Task Writing_to_an_exchange_shows_who_gets_it(string theme, int width)
+    {
+        var server = new FakeRabbit();
+        using var stage = await Connected(server, theme, width, width < 1000 ? 560 : 900);
+        await Open(stage, "orders", EntityKind.Topic);
+        await stage.Click(stage.Find<Button>("NewMessageButton"));
+        var draft = stage.Shell.Compose!;
+        await stage.Settle();
+        Assert.True(stage.Find<TextBox>("RoutingKeyBox").IsFocused);
+        draft.RoutingKey = "order.placed";
+        draft.Subject = "OrderPlaced";
+        draft.Document.Text = """{ "orderId": 1001 }""";
+        draft.AddPropertyCommand.Execute(null);
+        (draft.Properties[0].Name, draft.Properties[0].Text) = ("tenant", "north");
+        await stage.Settle();
+        Assert.Contains(draft.Steps, s => s.Title.Contains("billing") && s.Title.Contains("stock"));
+        stage.Shoot($"r18-compose-{theme}-{width}");
+        draft.RunCommand.Execute(null);
+        await Task.Delay(450);
+        server.Drops = true;
+        draft.RunCommand.Execute(null);
+        await stage.Until(() => draft.IsDone);
+        Assert.Equal("Nothing was sent", draft.ResultTitle);
+        stage.Shoot($"r19-dropped-{theme}-{width}");
+        draft.Properties[0].Name = "x-death";
+        await stage.Settle();
+        Assert.True(draft.NeedsFixing);
+    }
+
+    [AvaloniaFact]
+    public async Task Older_quorum_dead_letters_say_why_only_purge_works()
+    {
+        var server = new FakeRabbit("4.2.9");
+        server.Queues.Single(q => (string)q!["name"]! == "billing.failed")!["type"] = "quorum";
+        using var stage = await Connected(server);
+        Assert.False(stage.Shell.Messages.CanChange);
+        Assert.True(stage.Shell.Messages.CanPurge);
+        Assert.Contains("Purge still works", stage.Shell.Messages.FixNote);
+        stage.Shoot("r20-off");
     }
 }

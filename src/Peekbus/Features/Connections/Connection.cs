@@ -20,6 +20,7 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
     public string Home { get; init; } = "";
     public string User { get; init; } = "";
     public string VirtualHost { get; init; } = "";
+    public string Messages { get; init; } = "";
     public bool IsRabbit => Kind == ConnectionKind.RabbitMq;
     public bool HasSecret => Kind is ConnectionKind.ConnectionString or ConnectionKind.RabbitMq;
     public AzureAccount Account => new(Subscription, Tenant, "") { Home = Home };
@@ -52,11 +53,12 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         return new Candidate(new Connection(IdFor(full, ConnectionKind.MicrosoftSignIn), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full) { Subscription = account?.Subscription ?? "", Tenant = account?.Tenant ?? "", Home = account?.Home ?? "" }, "");
     }
 
-    public Candidate FromRabbit(string address, string user, string password, string virtualHost)
+    public Candidate FromRabbit(string address, string user, string password, string virtualHost, string messages = "")
     {
         var place = RabbitAddress.Parse(address, user, virtualHost);
+        var line = AmqpPlace.Parse(messages, place.Management.Scheme == Uri.UriSchemeHttps)?.ToString() ?? "";
         var host = place.Management.ToString();
-        return new Candidate(new Connection(IdFor(host, ConnectionKind.RabbitMq, place.VirtualHost), place.Name, ConnectionKind.RabbitMq, host) { User = place.User, VirtualHost = place.VirtualHost }, password);
+        return new Candidate(new Connection(IdFor(host, ConnectionKind.RabbitMq, place.VirtualHost), place.Name, ConnectionKind.RabbitMq, host) { User = place.User, VirtualHost = place.VirtualHost, Messages = line }, password);
     }
 
     private string IdFor(string host, ConnectionKind kind, string virtualHost = "") =>
@@ -92,7 +94,7 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     public static Func<Candidate, IBus> Using(IAzureAccounts accounts) => candidate => candidate.Connection.Kind switch
     {
         ConnectionKind.Sample => new SampleBus(TimeProvider.System),
-        ConnectionKind.RabbitMq => new RabbitBus(new RabbitAddress(new Uri(candidate.Connection.Host), candidate.Connection.User, candidate.Connection.VirtualHost), candidate.Secret),
+        ConnectionKind.RabbitMq => new RabbitBus(new RabbitAddress(new Uri(candidate.Connection.Host), candidate.Connection.User, candidate.Connection.VirtualHost) { Messages = candidate.Connection.Messages }, candidate.Secret),
         ConnectionKind.ConnectionString => AzureBus.FromConnectionString(candidate.Secret),
         _ => AzureBus.FromCredential(candidate.Connection.Host, accounts.For(candidate.Connection.Account)),
     };

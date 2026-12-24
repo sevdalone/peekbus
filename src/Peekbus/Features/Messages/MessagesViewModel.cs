@@ -70,10 +70,10 @@ public sealed partial class MessagesViewModel : ObservableObject
     private bool _mayUseDelivery;
     private MessageFilter _waitingFilter = MessageFilter.None;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote))]
     private BusEntity? _entity;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(CanChange), nameof(EmptyTitle), nameof(EmptyText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText))]
     private Shelf _shelf = Shelf.Active;
 
     [ObservableProperty]
@@ -112,7 +112,11 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty]
     private bool _asksFirst;
 
-    partial void OnAsksFirstChanged(bool value) => Describe();
+    partial void OnAsksFirstChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanPurge));
+        Describe();
+    }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SortText), nameof(CanLoadMore))]
     private bool _hasMore;
@@ -146,7 +150,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string DeadText => Entity?.CountText(Shelf.DeadLetters) ?? "0";
     public bool IsActiveShelf => Shelf == Shelf.Active;
     public bool IsDeadShelf => Shelf == Shelf.DeadLetters;
-    public bool CanChange => IsDeadShelf && Entity is { HoldsMessages: true, MayChange: true };
+    public bool CanChange => IsDeadShelf && Entity is { HoldsMessages: true, MayFix: true };
     public bool HasDeadShelf => Entity?.OnlyShelf is not Shelf.Active;
     public bool HasActiveShelf => Entity?.OnlyShelf is not Shelf.DeadLetters;
     public string TimeTitle => Entity?.IsRabbit == true ? "Time" : "Enqueued";
@@ -165,6 +169,8 @@ public sealed partial class MessagesViewModel : ObservableObject
         ReadCost.UsesDelivery => $"RabbitMQ {(Entity.DeliveryLimit == BusEntity.UnknownDeliveryLimit ? "may limit" : $"allows {Entity.DeliveryLimit:N0}")} failed deliveries per message in this queue, and before version 4.3 every look counts as one. A message over the limit is {(Entity.DeadLettersTo.Length > 0 ? $"moved to “{Entity.DeadLettersTo}”" : "deleted")}. Peekbus reads up to the first 1,000 messages.",
         _ => "RabbitMQ has no way to only look. It hands the messages to Peekbus, which puts them straight back in the same place. Your apps then see them marked as redelivered, and can’t get them during that moment.",
     };
+    public string FixNote => IsDeadShelf && Entity is { IsRabbit: true, HoldsMessages: true, MayFix: false, ReadCost: not ReadCost.Unreadable }
+        ? "Resend and delete are off here. Before RabbitMQ 4.3, putting back the messages you didn’t pick uses up one of their deliveries. Purge still works." : "";
     public bool HasChecked => CheckedCount > 0;
     public string CheckedText => $"{CheckedCount:N0} selected";
     public bool AllChecked => Rows.Count > 0 && CheckedCount == Rows.Count;
@@ -173,10 +179,10 @@ public sealed partial class MessagesViewModel : ObservableObject
         : IsDeadShelf ? "Messages that fail too often end up here." : "Messages show up here while they wait to be processed.";
     public string ActiveError => Chips.FirstOrDefault(c => c.IsOn)?.Error ?? "";
     public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet") + (IsCapped ? $". RabbitMQ hands out only the oldest {_all.Count:N0}" : "");
-    private bool IsCapped => !HasMore && Entity is { IsRabbit: true } entity && _all.Count is Rabbit.RabbitBus.MostFromQuorum or >= Rabbit.RabbitBus.MostAtOnce && entity.Count(Shelf) > _all.Count;
+    public bool IsCapped => !HasMore && Entity is { IsRabbit: true } entity && _all.Count is Rabbit.RabbitBus.MostFromQuorum or >= Rabbit.RabbitBus.MostAtOnce && entity.Count(Shelf) > _all.Count;
     public bool CanLoadMore => HasMore && !IsLoading;
     public Task<bool> Whole { get; private set; } = Task.FromResult(true);
-    public bool CanPurge => Entity is { HoldsMessages: true } entity && entity.MayChange && Rows.Count > 0 && !(IsActiveShelf && entity.RequiresSession);
+    public bool CanPurge => Entity is { HoldsMessages: true } entity && entity.MayPurge && (Rows.Count > 0 || AsksFirst) && !(IsActiveShelf && entity.RequiresSession);
     public int HiddenCount => _all.Count - Rows.Count;
     public int EditCount => _edits.Count;
     public IReadOnlyDictionary<long, string> Edits =>
@@ -244,7 +250,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         Problem = "";
         IsLoadingRest = false;
         Whole = Task.FromResult(false);
-        var kept = Selected?.Message.Sequence ?? -1;
+        var kept = Selected?.Message.Key ?? -1;
         if (Entity is not { HoldsMessages: true } entity || _bus is not { } bus)
         {
             Replace([]);
@@ -264,14 +270,14 @@ public sealed partial class MessagesViewModel : ObservableObject
             return true;
         }
         AsksFirst = false;
-        _wasChecked = [.. _all.Where(r => r.IsChecked).Select(r => r.Message.Sequence)];
+        _wasChecked = [.. _all.Where(r => r.IsChecked).Select(r => r.Message.Key)];
         IsLoading = true;
         IsEmpty = false;
         _ = ShowSlow(loading.Token);
         var isRead = await Attempt(loading, async () =>
         {
             Replace(await ReadFirst(bus, entity, loading.Token), filter);
-            Selected = Rows.FirstOrDefault(r => r.Message.Sequence == kept) ?? Rows.FirstOrDefault();
+            Selected = Rows.FirstOrDefault(r => r.Message.Key == kept) ?? Rows.FirstOrDefault();
         });
         var other = Shelf == Shelf.Active ? Shelf.DeadLetters : Shelf.Active;
         if (isRead && entity.Count(other) > 0) _ = bus.Warm(entity, other);
@@ -411,8 +417,8 @@ public sealed partial class MessagesViewModel : ObservableObject
         if (rows.Count > 0) _next = next(rows);
         foreach (var row in rows)
         {
-            row.IsEdited = Entity is { } entity && _edits.ContainsKey((entity.Key, row.Message.Sequence));
-            row.IsChecked = _wasChecked.Contains(row.Message.Sequence);
+            row.IsEdited = Entity is { } entity && _edits.ContainsKey((entity.Key, row.Message.Key));
+            row.IsChecked = _wasChecked.Contains(row.Message.Key);
         }
         return rows;
     }
@@ -593,7 +599,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     {
         var gone = sequences.ToHashSet();
         var filter = CurrentFilter;
-        var left = _all.Where(r => !gone.Contains(r.Message.Sequence)).ToList();
+        var left = _all.Where(r => !gone.Contains(r.Message.Key)).ToList();
         Replace(left, filter);
         if (Rows.Count == 0 && left.Count > 0 && !IsLoadingRest) Replace(left);
     }
@@ -601,21 +607,23 @@ public sealed partial class MessagesViewModel : ObservableObject
     public void ForgetMissingEdits()
     {
         if (HasMore || !IsDeadShelf || Entity is not { } entity) return;
-        var present = _all.Select(r => r.Message.Sequence).ToHashSet();
+        var present = _all.Select(r => r.Message.Key).ToHashSet();
         ForgetEdits(entity, [.. Edits.Keys.Where(s => !present.Contains(s))]);
     }
 
     public IReadOnlyList<long> Targets()
     {
         if (!HasChecked && Selected is { } row) row.IsChecked = true;
-        return [.. Rows.Where(r => r.IsChecked).Select(r => r.Message.Sequence)];
+        return [.. Rows.Where(r => r.IsChecked).Select(r => r.Message.Key)];
     }
+
+    public IReadOnlyList<BusMessage> Chosen() => [.. Rows.Where(r => r.IsChecked).Select(r => r.Message)];
 
     public void Edit(long sequence, string? body)
     {
         if (Entity is null) return;
         if (body is null) _edits.Remove((Entity.Key, sequence));
         else _edits[(Entity.Key, sequence)] = body;
-        if (_all.Find(r => r.Message.Sequence == sequence) is { } row) row.IsEdited = body is not null;
+        if (_all.Find(r => r.Message.Key == sequence) is { } row) row.IsEdited = body is not null;
     }
 }

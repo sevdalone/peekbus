@@ -26,5 +26,6 @@
     <PackageReference Include="Microsoft.Identity.Client.Extensions.Msal" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="ModelContextProtocol.Core" />
+    <PackageReference Include="RabbitMQ.Client" />
   </ItemGroup>
 </Project>

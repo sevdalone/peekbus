@@ -54,10 +54,10 @@ internal static class RabbitTopology
         }
         var sources = named.Select(b => b.Source).ToHashSet();
         entities.AddRange(exchanges.Where(e => e.Name.Length > 0 && (!e.Name.StartsWith(BuiltIn, StringComparison.Ordinal) || sources.Contains(e.Name)))
-            .Select(e => new BusEntity(EntityKind.Topic, e.Name) { Broker = Broker.RabbitMq, QueueType = e.Type }));
+            .Select(e => new BusEntity(EntityKind.Topic, e.Name) { Broker = Broker.RabbitMq, QueueType = e.Type, TakesNoMessages = e.Internal }));
         entities.AddRange(named.Select(b => new BusEntity(EntityKind.Subscription, b.Destination, b.Source)
         {
-            Broker = Broker.RabbitMq, ForwardsTo = b.Destination, ToExchange = b.DestinationType == "exchange", Route = Route(types.GetValueOrDefault(b.Source, ""), b),
+            Broker = Broker.RabbitMq, ForwardsTo = b.Destination, ToExchange = b.DestinationType == "exchange", Route = Route(types.GetValueOrDefault(b.Source, ""), b), BindingKey = b.RoutingKey,
         }).DistinctBy(b => b.Key));
         return entities;
     }

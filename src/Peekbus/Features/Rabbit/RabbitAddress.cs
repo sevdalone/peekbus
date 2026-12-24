@@ -1,7 +1,28 @@
 namespace Peekbus.Features.Rabbit;
 
+public sealed record AmqpPlace(string Host, int Port, bool IsEncrypted)
+{
+    public const int UsualPort = 5672;
+    public const int EncryptedPort = 5671;
+
+    public static AmqpPlace? Parse(string address, bool isEncrypted)
+    {
+        var text = address.Trim();
+        if (text.Length == 0) return null;
+        if (!text.Contains("://", StringComparison.Ordinal)) text = $"{(isEncrypted ? "amqps" : "amqp")}://{text}";
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("amqp" or "amqps") || uri.Host.Length == 0)
+            throw new FormatException("The messages address isn’t valid. Type the one your apps use, for example amqps://rabbit.example:5671.");
+        if (uri.UserInfo.Length > 0) throw new FormatException("Type the user name and password in their own boxes, not in the address.");
+        var usesTls = uri.Scheme == "amqps";
+        return new AmqpPlace(uri.Host.Trim('[', ']'), uri.Port > 0 ? uri.Port : usesTls ? EncryptedPort : UsualPort, usesTls);
+    }
+
+    public override string ToString() => $"{(IsEncrypted ? "amqps" : "amqp")}://{(Host.Contains(':') ? $"[{Host}]" : Host)}:{Port}";
+}
+
 public sealed record RabbitAddress(Uri Management, string User, string VirtualHost)
 {
+    public string Messages { get; init; } = "";
     public const string DefaultHost = "/";
 
     public static RabbitAddress Parse(string address, string user, string virtualHost)
@@ -23,6 +44,9 @@ public sealed record RabbitAddress(Uri Management, string User, string VirtualHo
         var text = address.Trim();
         return text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(text, UriKind.Absolute, out var uri) && !IsLocal(uri.Host);
     }
+
+    public static bool SendsPasswordInClear(string address, string messages) => SendsPasswordInClear(address)
+        || messages.Trim().StartsWith("amqp://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(messages.Trim(), UriKind.Absolute, out var uri) && !IsLocal(uri.Host);
 
     private static bool IsLocal(string host) => host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || System.Net.IPAddress.TryParse(host.Trim('[', ']'), out var address) && System.Net.IPAddress.IsLoopback(address);
 }

@@ -37,6 +37,9 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SendsPasswordInClear))]
     private string _rabbitAddress = "";
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SendsPasswordInClear))]
+    private string _messagesAddress = "";
+
     [ObservableProperty]
     private string _rabbitUser = "";
 
@@ -95,8 +98,8 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     public bool MayCancel => canCancel && !IsChecking;
     public string Title => UsesRabbit ? "Connect to RabbitMQ" : "Connect to a namespace";
-    public string Promise => UsesRabbit ? "Peekbus only looks. It asks before it reads messages, because RabbitMQ marks them as redelivered." : "Peekbus opens it read-only. Nothing changes until you unlock it.";
-    public bool SendsPasswordInClear => Rabbit.RabbitAddress.SendsPasswordInClear(RabbitAddress);
+    public string Promise => UsesRabbit ? "Peekbus opens it read-only, and asks before it reads messages, because RabbitMQ marks them as redelivered." : "Peekbus opens it read-only. Nothing changes until you unlock it.";
+    public bool SendsPasswordInClear => Rabbit.RabbitAddress.SendsPasswordInClear(RabbitAddress, MessagesAddress);
     public bool IsSignIn => !UsesConnectionString && !UsesRabbit;
     public bool IsNaming => IsSignIn && TypesName;
     public bool IsChoosing => IsSignIn && !TypesName && HasList;
@@ -117,6 +120,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     partial void OnConnectionStringChanged(string value) => Problem = "";
     partial void OnRabbitAddressChanged(string value) => Problem = "";
+    partial void OnMessagesAddressChanged(string value) => Problem = "";
     partial void OnRabbitUserChanged(string value) => Problem = "";
     partial void OnRabbitPasswordChanged(string value) => Problem = "";
     partial void OnVirtualHostChanged(string value) => Problem = "";
@@ -345,7 +349,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private async Task Check(CancellationToken cancel)
     {
         var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim())
-            : UsesRabbit ? store.FromRabbit(RabbitAddress, RabbitUser, RabbitPassword, VirtualHost)
+            : UsesRabbit ? store.FromRabbit(RabbitAddress, RabbitUser, RabbitPassword, VirtualHost, MessagesAddress)
             : IsNaming ? store.FromMicrosoftSignIn(Host.Trim(), People.FirstOrDefault()?.Account) : store.FromMicrosoftSignIn(Chosen!.Host, Chosen.Account);
         Activity = $"Connecting to {candidate.Connection.Host}";
         await using (var bus = store.Open(candidate)) await Task.Run(() => bus.Check(cancel), cancel);

@@ -73,7 +73,8 @@ public class RabbitTests
         var message = (await bus.Peek(failed, Shelf.DeadLetters, 0, 1, Never))[0];
         Assert.Equal(("Rejected by the app", "Came from billing", "order.placed", "order-1"), (message.DeadLetterReason, message.DeadLetterDescription, message.Subject, message.MessageId));
         Assert.Contains("\"orderId\":1001", message.Text);
-        Assert.False(message.IsEditable);
+        Assert.True(message.IsEditable);
+        Assert.Equal("billing", message.Origin);
     }
 
     [Fact]
@@ -109,11 +110,16 @@ public class RabbitTests
     }
 
     [Fact]
-    public async Task Commands_never_offer_changes()
+    public async Task Commands_offer_only_what_a_queue_allows()
     {
         var context = new CommandContext(await List(new FakeRabbit()), "billing.failed", false);
-        foreach (var typed in new[] { "resend billing", "delete billing", "purge billing", "new billing", "" })
-            Assert.DoesNotContain(IntentParser.Suggest(typed, context), s => s.Intent is Intent.Resend or Intent.Delete or Intent.Purge or Intent.Compose);
+        Assert.Equal("billing.failed", Assert.IsType<Intent.Resend>(IntentParser.Suggest("resend billing", context)[0].Intent).Entity.Name);
+        Assert.Equal(["billing.failed"], IntentParser.Suggest("delete billing", context).Select(s => s.Intent).OfType<Intent.Delete>().Select(d => d.Entity.Name));
+        Assert.Equal(["billing", "billing.failed"], IntentParser.Suggest("purge billing", context).Select(s => s.Intent).OfType<Intent.Purge>().Select(p => p.Entity.Name).Order());
+        Assert.Contains(IntentParser.Suggest("new orders", context), s => s.Intent is Intent.Compose { Entity: { Kind: EntityKind.Topic, Name: "orders" } });
+        Assert.DoesNotContain(IntentParser.Suggest("purge audit", context), s => s.Intent is Intent.Purge);
+        var older = new CommandContext((await List(new FakeRabbit("4.2.9"))).Select(e => e.Name == "billing" ? e with { DeadLetters = 1 } : e).ToList(), "", false);
+        Assert.DoesNotContain(IntentParser.Suggest("resend billing", older), s => s.Intent is Intent.Resend { Entity.Name: "billing" });
         Assert.Contains(IntentParser.Suggest("open billing", context), s => s.Intent is Intent.Open);
     }
 }
