@@ -28,6 +28,9 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [ObservableProperty]
     private bool _keepIds;
 
+    [ObservableProperty]
+    private bool _isProduction;
+
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCommand))]
     private string _typedCount = "";
 

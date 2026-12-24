@@ -12,7 +12,7 @@
     <StackPanel Grid.Row="1"><Border Height="1" Background="{DynamicResource Line}" /><Border Classes="note bad" CornerRadius="0" IsVisible="{Binding Problem.Length}"><TextBlock x:Name="Problem" Text="{Binding Problem}" Classes="danger wrap" MaxWidth="720" AutomationProperties.LiveSetting="Assertive" /></Border></StackPanel>
     <ScrollViewer Grid.Row="2">
       <StackPanel MaxWidth="{Binding PageWidth}" Margin="24,26,24,56" Spacing="36">
-        <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto" RowSpacing="20">
+        <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="20">
           <TextBlock Text="Theme" Classes="strong" />
           <ItemsControl Grid.Column="1" x:Name="Looks" ItemsSource="{Binding Looks}" AutomationProperties.Name="Theme">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -23,24 +23,32 @@
             <ComboBox x:Name="UnlockTime" Width="150" Height="32" HorizontalAlignment="Left" ItemsSource="{Binding UnlockTimes}" SelectedItem="{Binding UnlockTime}" AutomationProperties.Name="An unlock lasts"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:UnlockTime"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
             <TextBlock Text="Then the connection is read-only again. Switching to another one also ends it." Classes="muted wrap" />
           </StackPanel>
+          <TextBlock Grid.Row="2" Text="Tell me about new dead letters" Classes="strong wrap" VerticalAlignment="Top" Margin="0,7,16,0" />
+          <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
+            <ComboBox x:Name="AlertLevel" Width="180" Height="32" HorizontalAlignment="Left" ItemsSource="{Binding AlertLevels}" SelectedItem="{Binding AlertLevel}" AutomationProperties.Name="Tell me about new dead letters"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:AlertLevel"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+            <TextBlock Text="Counted for each queue or subscription of the open connection, also while you work in another app." Classes="muted wrap" />
+          </StackPanel>
         </Grid>
 
         <StackPanel Spacing="8">
-          <TextBlock Text="What each connection allows" Classes="h2" />
+          <TextBlock Text="Your connections" Classes="h2" />
+          <TextBlock Text="Tick Production to mark a connection next to its name, and again in the review before you send, resend, delete or purge." Classes="wrap" IsVisible="{Binding HasConnections}" />
           <TextBlock Text="Untick Changes to keep a connection read-only. Peekbus then can’t be unlocked there, so it never sends, resends, deletes or purges. Your other apps aren’t affected." Classes="wrap" IsVisible="{Binding HasConnections}" />
           <StackPanel Margin="0,8,0,0" IsVisible="{Binding HasConnections}">
-            <Border Classes="row" Padding="0,0,0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto">
+            <Border Classes="row" Padding="0,0,0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
               <TextBlock Text="Connection" FontSize="12" FontWeight="Medium" VerticalAlignment="Bottom" />
-              <TextBlock Grid.Column="1" Text="Changes" Classes="column" />
-              <ItemsControl Grid.Column="2" ItemsSource="{Binding CloudColumns}" VerticalAlignment="Bottom"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="sys:String"><TextBlock Classes="column" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-              <TextBlock Grid.Column="3" Text="AI apps" Classes="column" />
+              <TextBlock Grid.Column="1" Text="Production" Classes="column" />
+              <TextBlock Grid.Column="2" Text="Changes" Classes="column" />
+              <ItemsControl Grid.Column="3" ItemsSource="{Binding CloudColumns}" VerticalAlignment="Bottom"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="sys:String"><TextBlock Classes="column" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <TextBlock Grid.Column="4" Text="AI apps" Classes="column" />
             </Grid></Border>
             <ItemsControl x:Name="Connections" ItemsSource="{Binding Connections}">
-              <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ConnectionRules"><Border Classes="row" Padding="0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto">
+              <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ConnectionRules"><Border Classes="row" Padding="0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
                 <StackPanel Spacing="1" Margin="0,0,16,0"><TextBlock Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" /><TextBlock Text="{Binding Place}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Place}" /></StackPanel>
-                <CheckBox Grid.Column="1" Classes="cell" IsChecked="{Binding Changes.IsAllowed}" AutomationProperties.Name="{Binding Changes.Label}" ToolTip.Tip="{Binding Changes.Label}" />
-                <ItemsControl Grid.Column="2" ItemsSource="{Binding Cloud}" VerticalAlignment="Center"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:Permission"><CheckBox Classes="cell" IsChecked="{Binding IsAllowed}" AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                <CheckBox Grid.Column="3" Classes="cell" IsChecked="{Binding AiApps.IsAllowed}" AutomationProperties.Name="{Binding AiApps.Label}" ToolTip.Tip="{Binding AiApps.Label}" />
+                <CheckBox Grid.Column="1" Classes="cell" IsChecked="{Binding Production.IsAllowed}" AutomationProperties.Name="{Binding Production.Label}" ToolTip.Tip="{Binding Production.Label}" />
+                <CheckBox Grid.Column="2" Classes="cell" IsChecked="{Binding Changes.IsAllowed}" AutomationProperties.Name="{Binding Changes.Label}" ToolTip.Tip="{Binding Changes.Label}" />
+                <ItemsControl Grid.Column="3" ItemsSource="{Binding Cloud}" VerticalAlignment="Center"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:Permission"><CheckBox Classes="cell" IsChecked="{Binding IsAllowed}" AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                <CheckBox Grid.Column="4" Classes="cell" IsChecked="{Binding AiApps.IsAllowed}" AutomationProperties.Name="{Binding AiApps.Label}" ToolTip.Tip="{Binding AiApps.Label}" />
               </Grid></Border></DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
             <TextBlock Text="AI only reads. What it reads, message contents included, is sent to the service in the column title, or to the one behind your AI app. From RabbitMQ it gets only names and counts." Classes="muted wrap" Margin="0,10,0,0" />

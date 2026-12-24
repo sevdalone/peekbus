@@ -3,24 +3,25 @@
   <Grid RowDefinitions="48,Auto,*,28" x:Name="Root">
     <Border x:Name="TitleBar" Background="{DynamicResource SurfaceBar}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
       <Grid x:Name="TitleContent" ColumnDefinitions="*,Auto,*">
-        <StackPanel Orientation="Horizontal" Spacing="2">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="2">
         <Button x:Name="AboutButton" Classes="quiet" Width="34" Padding="0" HorizontalContentAlignment="Center" ToolTip.Tip="About Peekbus" AutomationProperties.Name="About Peekbus">
           <Image Source="avares://Peekbus/Assets/Icon/peekbus.png" Width="22" Height="22" RenderOptions.BitmapInterpolationMode="HighQuality" />
           <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><about:AboutView x:Name="About" /></Flyout></Button.Flyout>
         </Button>
-        <Button x:Name="ConnectionButton" Classes="quiet" IsVisible="{Binding IsConnected}" HorizontalAlignment="Left" ToolTip.Tip="Switch namespace">
-          <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="{Binding ConnectionName}" /><s:Icon Kind="chevrons-up-down" Size="13" Classes="muted" /></StackPanel>
-          <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><StackPanel MinWidth="260" Spacing="2">
-            <StackPanel Margin="12,6,12,8"><TextBlock Text="Connected to" Classes="muted" FontSize="12" /><TextBlock Text="{Binding ConnectionName}" Classes="strong" /><TextBlock Text="{Binding Connection.Host, FallbackValue=''}" Classes="muted" FontSize="12" /></StackPanel>
+        <Button Grid.Column="1" x:Name="ConnectionButton" Classes="quiet" IsVisible="{Binding IsConnected}" HorizontalAlignment="Left" ToolTip.Tip="Switch namespace">
+          <DockPanel HorizontalSpacing="8"><s:Icon DockPanel.Dock="Right" Kind="chevrons-up-down" Size="13" Classes="muted" /><Border DockPanel.Dock="Right" x:Name="ProductionMark" Classes="mark" IsVisible="{Binding IsProduction}"><TextBlock Text="Production" /></Border><TextBlock Text="{Binding ConnectionName}" TextTrimming="CharacterEllipsis" /></DockPanel>
+          <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><StackPanel MinWidth="260" MaxWidth="420" Spacing="2">
+            <StackPanel Margin="12,6,12,8"><TextBlock Text="Connected to" Classes="muted" FontSize="12" /><TextBlock Text="{Binding ConnectionName}" Classes="strong" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Connection.Host, FallbackValue=''}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" /></StackPanel>
             <Border Height="1" Background="{DynamicResource Line}" Margin="0,0,0,4" />
             <ItemsControl ItemsSource="{Binding OtherConnections}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="con:Connection">
-              <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="42" Click="OnConnection" ToolTip.Tip="Switch to this namespace"><StackPanel><TextBlock Text="{Binding Name}" /><TextBlock Text="{Binding Host}" Classes="muted" FontSize="12" FontWeight="Normal" /></StackPanel></Button></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="42" Click="OnConnection" ToolTip.Tip="Switch to this namespace"><StackPanel><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="{Binding Name}" /><TextBlock Text="Production" Classes="danger" FontSize="12" IsVisible="{Binding IsProduction}" /></StackPanel><TextBlock Text="{Binding Host}" Classes="muted" FontSize="12" FontWeight="Normal" TextTrimming="CharacterEllipsis" /></StackPanel></Button></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
             <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnAddNamespace"><StackPanel Orientation="Horizontal" Spacing="8"><s:Icon Kind="plus" /><TextBlock Text="Add a namespace" /></StackPanel></Button>
             <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnAiApps"><StackPanel Orientation="Horizontal" Spacing="8"><s:Icon Kind="plug" /><TextBlock Text="AI apps" /></StackPanel></Button>
+            <Button x:Name="MarkButton" Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnMarkProduction" IsVisible="{Binding CanRemove}"><StackPanel Orientation="Horizontal" Spacing="8"><s:Icon Kind="triangle-alert" /><TextBlock Text="{Binding MarkLabel}" /></StackPanel></Button>
             <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnForgetNamespace" IsVisible="{Binding CanRemove}"><StackPanel Orientation="Horizontal" Spacing="8"><s:Icon Kind="trash-2" /><TextBlock Text="Forget this namespace" /></StackPanel></Button>
           </StackPanel></Flyout></Button.Flyout>
         </Button>
-        </StackPanel>
+        </Grid>
         <TextBox Grid.Column="1" x:Name="CommandBox" Classes="command" Width="520" Text="{Binding Commands.Text}" PlaceholderText="What do you want to do?" IsVisible="{Binding IsConnected}" AutomationProperties.Name="What do you want to do?">
           <TextBox.InnerLeftContent><s:Icon Kind="search" Classes="muted" Margin="10,0,0,0" /></TextBox.InnerLeftContent>
           <TextBox.InnerRightContent><Border Classes="key" Margin="0,0,7,0"><TextBlock x:Name="CommandKey" /></Border></TextBox.InnerRightContent>
@@ -54,6 +55,10 @@
     </Border>
     <Border Classes="note bad" CornerRadius="0" IsVisible="{Binding Problem.Length}">
       <Grid ColumnDefinitions="Auto,*,Auto"><s:Icon Kind="triangle-alert" Classes="danger" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Problem}" Classes="wrap" /><Button Grid.Column="2" Classes="small" Content="Try again" Command="{Binding RefreshCommand}" /></Grid>
+    </Border>
+    <Border x:Name="AlertNote" Classes="note" CornerRadius="0" IsVisible="{Binding IsAlerting}">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Alert.Text, FallbackValue=''}" Classes="wrap" AutomationProperties.LiveSetting="Polite" />
+        <Button Grid.Column="2" x:Name="OpenAlert" Classes="small" Content="Open dead letters" Command="{Binding OpenAlertCommand}" Margin="12,0,6,0" /><Button Grid.Column="3" x:Name="DismissAlert" Classes="small" Content="Dismiss" Command="{Binding DismissAlertCommand}" /></Grid>
     </Border>
     </StackPanel>
     <Grid Grid.Row="2" x:Name="Columns" ColumnDefinitions="300,1,7*,1,4*" IsVisible="{Binding IsWorking}">

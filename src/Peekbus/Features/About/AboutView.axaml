@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Peekbus.Features.About.AboutView">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" x:Class="Peekbus.Features.About.AboutView">
   <StackPanel Width="292" Margin="8,8,8,6" Spacing="14">
     <StackPanel Orientation="Horizontal" Spacing="12" Margin="8,4,8,0">
       <Image Source="avares://Peekbus/Assets/Icon/peekbus.png" Width="48" Height="48" RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -11,6 +11,7 @@
       <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="blob/main/docs/RELEASE_NOTES.md" Click="OnLink" Content="Release notes" />
       <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="issues/new" Click="OnLink" Content="Report a problem" />
       <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="" Click="OnLink" Content="Source code" />
+      <Button x:Name="SponsorButton" Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnSponsor" IsVisible="False"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="Support Peekbus" /><s:Icon Kind="heart" Size="14" Classes="muted" /></StackPanel></Button>
     </StackPanel>
     <TextBlock Text="MIT license. Not affiliated with or endorsed by Microsoft or the makers of RabbitMQ." Classes="muted wrap" FontSize="12" Margin="8,0,8,4" />
   </StackPanel>

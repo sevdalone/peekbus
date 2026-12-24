@@ -91,6 +91,8 @@
 
   <Style Selector="Border.key"><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="4" /><Setter Property="Padding" Value="5,1" /><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
   <Style Selector="Border.key TextBlock"><Setter Property="FontFamily" Value="{DynamicResource Mono}" /><Setter Property="FontSize" Value="11" /><Setter Property="Foreground" Value="{DynamicResource InkMuted}" /></Style>
+  <Style Selector="Border.mark"><Setter Property="CornerRadius" Value="5" /><Setter Property="Padding" Value="7,2" /><Setter Property="Background" Value="{DynamicResource DangerFill}" /><Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+  <Style Selector="Border.mark TextBlock"><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource OnDanger}" /></Style>
   <Style Selector="Border.note"><Setter Property="CornerRadius" Value="7" /><Setter Property="Padding" Value="12,10" /><Setter Property="Background" Value="{DynamicResource CautionSoft}" /></Style>
   <Style Selector="Border.note.bad"><Setter Property="Background" Value="{DynamicResource DangerSoft}" /></Style>
   <Style Selector="Border.note.good"><Setter Property="Background" Value="{DynamicResource GoodSoft}" /></Style>

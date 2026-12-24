@@ -1,6 +1,7 @@
 using Azure;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Peekbus.Features.Projects;
 using Peekbus.Features.Rabbit;
 using Peekbus.Features.Shell;
 
@@ -33,6 +34,24 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(Title), nameof(Promise))]
     private bool _usesRabbit;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSignIn), nameof(IsWelcoming), nameof(IsChoosing), nameof(IsNaming), nameof(ConnectLabel), nameof(ShowsPeople), nameof(ShowsMissing), nameof(OffersCommandLine), nameof(IsEmpty), nameof(IsListing), nameof(MayConnect), nameof(Title), nameof(Promise), nameof(HasFindings), nameof(AsksFolder))]
+    private bool _usesProject;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasFindings), nameof(AsksFolder), nameof(MayConnect))]
+    private IReadOnlyList<Finding> _findings = [];
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectLabel))]
+    private Finding? _picked;
+
+    [ObservableProperty]
+    private string _scanText = "";
+
+    [ObservableProperty]
+    private string _scanNote = "";
+
+    [ObservableProperty]
+    private string _filled = "";
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SendsPasswordInClear))]
     private string _rabbitAddress = "";
@@ -93,27 +112,30 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     [ObservableProperty]
     private string _activity = "";
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(UseCommandLineCommand), nameof(AddAccountCommand), nameof(RenewCommand), nameof(SignOutCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(UseCommandLineCommand), nameof(AddAccountCommand), nameof(RenewCommand), nameof(SignOutCommand), nameof(ScanCommand)), NotifyPropertyChangedFor(nameof(ConnectLabel), nameof(MayCancel))]
     private bool _isChecking;
 
     public bool MayCancel => canCancel && !IsChecking;
-    public string Title => UsesRabbit ? "Connect to RabbitMQ" : "Connect to a namespace";
-    public string Promise => UsesRabbit ? "Peekbus opens it read-only, and asks before it reads messages, because RabbitMQ marks them as redelivered." : "Peekbus opens it read-only. Nothing changes until you unlock it.";
+    public string Title => UsesProject ? "Find connections in a project" : UsesRabbit ? "Connect to RabbitMQ" : "Connect to a namespace";
+    public string Promise => UsesProject ? "Choose the folder with your code. Peekbus reads its settings files on this computer and lists the Service Bus and RabbitMQ addresses in them." : UsesRabbit ? "Peekbus opens it read-only, and asks before it reads messages, because RabbitMQ marks them as redelivered." : "Peekbus opens it read-only. Nothing changes until you unlock it.";
     public bool SendsPasswordInClear => Rabbit.RabbitAddress.SendsPasswordInClear(RabbitAddress, MessagesAddress);
-    public bool IsSignIn => !UsesConnectionString && !UsesRabbit;
+    public bool IsSignIn => !UsesConnectionString && !UsesRabbit && !UsesProject;
     public bool IsNaming => IsSignIn && TypesName;
     public bool IsChoosing => IsSignIn && !TypesName && HasList;
     public bool IsWelcoming => IsSignIn && !TypesName && !HasList;
     public bool HasNamespaces => _all.Count > 0;
     public bool IsListing => IsChoosing && HasNamespaces;
     public bool IsEmpty => IsChoosing && !HasNamespaces;
-    public bool MayConnect => !IsEmpty;
+    public bool MayConnect => UsesProject ? HasFindings : !IsEmpty;
+    public bool HasFindings => UsesProject && Findings.Count > 0;
+    public bool AsksFolder => UsesProject && Findings.Count == 0;
     public bool HasSubscriptions => Subscriptions.Count > 2;
     public bool ShowsPeople => IsSignIn && !IsWelcoming && People.Count > 0;
     public bool ShowsMissing => IsChoosing && MissingText.Length > 0;
     public bool OffersCommandLine => IsWelcoming && CommandLineText.Length > 0;
     public string CountText => Namespaces.Count < _all.Count ? $"{Namespaces.Count:N0} of {_all.Count:N0} namespaces" : _all.Count == 1 ? "1 namespace" : $"{_all.Count:N0} namespaces";
     public string ConnectLabel => IsChecking ? IsWelcoming ? "Signing in" : "Connecting"
+        : UsesProject && Picked is { Kind: not FindingKind.ServiceBusString } ? "Continue"
         : IsWelcoming ? "Sign in with your browser"
         : IsNaming ? "Sign in and connect"
         : "Connect";
@@ -125,6 +147,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     partial void OnRabbitPasswordChanged(string value) => Problem = "";
     partial void OnVirtualHostChanged(string value) => Problem = "";
     partial void OnHostChanged(string value) => Problem = "";
+    partial void OnPickedChanged(Finding? value) => Problem = "";
     partial void OnChosenChanged(FoundNamespace? value) => Problem = "";
     partial void OnFilterChanged(string value) => ShowMatches();
     partial void OnSubscriptionChanged(string? value) => ShowMatches();
@@ -132,16 +155,59 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private bool CanConnect => !IsChecking;
 
     [RelayCommand]
-    private void UseConnectionString() => Turn(() => (UsesRabbit, UsesConnectionString) = (false, true));
+    private void UseConnectionString() => Turn(() => (UsesRabbit, UsesProject, UsesConnectionString) = (false, false, true));
 
     [RelayCommand]
-    private void UseRabbit() => Turn(() => (UsesConnectionString, UsesRabbit) = (false, true));
+    private void UseRabbit() => Turn(() => (UsesConnectionString, UsesProject, UsesRabbit) = (false, false, true));
+
+    [RelayCommand]
+    private void UseProject() => Turn(() => (UsesConnectionString, UsesRabbit, UsesProject) = (false, false, true));
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private Task Scan(string folder) => Attempt(async cancel =>
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+        Activity = $"Reading the settings files in {name}";
+        (Findings, Picked, ScanText, ScanNote) = ([], null, "", "");
+        var result = await Task.Run(() => ProjectScan.Read(folder, cancel), cancel);
+        cancel.ThrowIfCancellationRequested();
+        var saved = store.Load();
+        Findings = [.. result.Findings.Select(f => f with { IsSaved = saved.Exists(c => IsSame(c, f)) })];
+        Picked = Findings.FirstOrDefault(f => !f.IsSaved) ?? Findings.FirstOrDefault();
+        var files = result.Files == 1 ? "1 settings file" : $"{result.Files:N0} settings files";
+        ScanText = Findings.Count == 0 ? result.Files == 0 ? $"{name} has no settings files that Peekbus can read." : $"No Service Bus or RabbitMQ address in the {files} of {name}." : $"Found in {files} of {name}";
+        ScanNote = result.IsPartial ? "This folder is very large, so Peekbus stopped early. Choose a folder deeper inside it to see the rest." : "";
+    });
+
+    private static bool IsSame(Connection saved, Finding found) => found.Kind != FindingKind.Rabbit
+        ? !saved.IsRabbit && saved.Host.Equals(found.Host, StringComparison.OrdinalIgnoreCase)
+        : saved.IsRabbit && saved.VirtualHost == found.VirtualHost && new Uri(saved.Host).Host.Trim('[', ']').Equals(found.Host, StringComparison.OrdinalIgnoreCase);
+
+    private Task FillIn(Finding found)
+    {
+        if (found.Kind == FindingKind.ServiceBusName)
+        {
+            TypesName = true;
+            UseSignIn();
+            Host = found.Host;
+            Filled = $"From {found.Place}.";
+            return Task.CompletedTask;
+        }
+        UseRabbit();
+        var place = new AmqpPlace(found.Host, found.Port, found.IsEncrypted);
+        var host = found.Host.Contains(':') ? $"[{found.Host}]" : found.Host;
+        RabbitAddress = found.IsEncrypted ? $"https://{host}:15671" : $"http://{host}:15672";
+        (RabbitUser, RabbitPassword, VirtualHost) = (found.User, found.Secret, found.VirtualHost);
+        MessagesAddress = found.Port is AmqpPlace.UsualPort or AmqpPlace.EncryptedPort ? "" : place.ToString();
+        Filled = $"Filled in from {found.Place}. That file has the address for messages, so check the management address: Peekbus used the usual port.";
+        return Task.CompletedTask;
+    }
 
     [RelayCommand]
     private void UseSignIn()
     {
         if (IsSignIn) return;
-        Turn(() => (UsesConnectionString, UsesRabbit) = (false, false));
+        Turn(() => (UsesConnectionString, UsesRabbit, UsesProject) = (false, false, false));
         _ = Prepare();
     }
 
@@ -218,15 +284,17 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     {
         Stop();
         Problem = "";
+        Filled = "";
         change();
     }
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
-    private Task Connect() => IsWelcoming ? Attempt(cancel => SignIn(null, cancel)) : Missing() is { Length: > 0 } missing ? Refuse(missing) : Attempt(Check);
+    private Task Connect() => IsWelcoming ? Attempt(cancel => SignIn(null, cancel)) : Missing() is { Length: > 0 } missing ? Refuse(missing) : UsesProject && Picked is { Kind: not FindingKind.ServiceBusString } found ? FillIn(found) : Attempt(Check);
 
     private string Missing() =>
         UsesConnectionString ? ConnectionString.Trim().Length == 0 ? "Paste a connection string first." : ""
         : UsesRabbit ? RabbitAddress.Trim().Length == 0 ? "Type the server’s address first." : RabbitUser.Trim().Length == 0 ? "Type the user name first." : ""
+        : UsesProject ? Picked is null ? "Choose a connection first." : ""
         : IsNaming ? Host.Trim().Length == 0 ? "Type the namespace name first." : ""
         : Chosen is null ? "Choose a namespace first." : "";
 
@@ -349,6 +417,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
     private async Task Check(CancellationToken cancel)
     {
         var candidate = UsesConnectionString ? store.FromConnectionString(ConnectionString.Trim())
+            : UsesProject ? store.FromConnectionString(Picked!.Secret)
             : UsesRabbit ? store.FromRabbit(RabbitAddress, RabbitUser, RabbitPassword, VirtualHost, MessagesAddress)
             : IsNaming ? store.FromMicrosoftSignIn(Host.Trim(), People.FirstOrDefault()?.Account) : store.FromMicrosoftSignIn(Chosen!.Host, Chosen.Account);
         Activity = $"Connecting to {candidate.Connection.Host}";
@@ -357,6 +426,7 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
         store.Keep(candidate);
         ConnectionString = "";
         RabbitPassword = "";
+        Findings = [];
         connected(candidate.Connection);
     }
 

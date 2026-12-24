@@ -1,3 +1,4 @@
+using Peekbus.Features.Alerts;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Peekbus.Features.Ai;
@@ -44,6 +45,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private Action? _afterReading;
     private bool _isOpeningByIntent;
     private readonly TimeProvider _clock;
+    private readonly DeadLetterWatch _watch = new();
 
     public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, IAzureAccounts accounts, IAiModels aiModels, TimeProvider clock)
     {
@@ -56,6 +58,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _preferences = new PreferenceStore(folder);
         _writeLock = new WriteLock(clock, () => Connection is { } connection && _store.IsKeptReadOnly(connection));
         _writeLock.Last(_preferences.Read().UnlockLength);
+        _watch.Start(_preferences.Read().AlertLeast);
         Messages = new MessagesViewModel();
         Inspector = new InspectorViewModel(Messages);
         Inspector.PropertyChanged += (_, change) =>
@@ -93,16 +96,16 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(OtherConnections))]
     private IReadOnlyList<Connection> _connections = [];
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectionName), nameof(IsConnected), nameof(CanRemove), nameof(IsSample), nameof(OtherConnections))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ConnectionName), nameof(IsConnected), nameof(CanRemove), nameof(IsSample), nameof(OtherConnections), nameof(IsProduction), nameof(MarkLabel))]
     private Connection? _connection;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsSample))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsSample), nameof(IsAlerting))]
     private ConnectViewModel? _connect;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsSettingUpAi), nameof(IsChoosingSettings), nameof(IsSample))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsSettingUpAi), nameof(IsChoosingSettings), nameof(IsSample), nameof(IsAlerting))]
     private AiAppsViewModel? _aiApps;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsChoosingSettings), nameof(IsSample))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsChoosingSettings), nameof(IsSample), nameof(IsAlerting))]
     private SettingsViewModel? _settings;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlanning), nameof(IsInspecting))]
@@ -122,6 +125,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAsking))]
     private Question? _question;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAlerting))]
+    private DeadLetterAlert? _alert;
 
     [ObservableProperty]
     private string _problem = "";
@@ -159,6 +165,10 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsWorking => Connect is null && AiApps is null && Settings is null;
     public bool IsChoosingSettings => Settings is not null && AiApps is null;
     public bool IsSettingUpAi => AiApps is not null;
+    public bool IsProduction => Connection is { IsProduction: true };
+    public string MarkLabel => IsProduction ? "Remove the production mark" : "Mark as production";
+    public bool IsAlerting => Alert is not null && IsWorking;
+    public bool IsWatching => _watch.IsOn && _bus is not null;
     public bool IsPlanning => Plan is not null;
     public bool IsInspecting => Plan is null && Compose is null;
     public bool MayWrite => Messages.Entity is { MaySend: true };
@@ -181,6 +191,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public string LockHint => _writeLock.IsBarred ? $"Changes are off for {ConnectionName}. Open Settings" : IsUnlocked ? "Make read-only now" : $"Allow send, resend, delete and purge for {_writeLock.Length.TotalMinutes:F0} minutes";
 
     public event Action<Look>? LookChosen;
+    public event Action<DeadLetterAlert>? Alerted;
 
     partial void OnEverywhereChanged(EverywhereViewModel? value)
     {
@@ -218,6 +229,33 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         Connections = _store.Load();
         if (Connection?.Id == id && Connections.FirstOrDefault(c => c.Id == id) is { } changed) Connection = changed;
+        if (Plan is { } plan) plan.IsProduction = IsProduction;
+        foreach (var draft in _drafts.Values) draft.IsProduction = IsProduction;
+    }
+
+    [RelayCommand]
+    private void ToggleProduction()
+    {
+        if (Connection is not { } connection || !CanRemove) return;
+        try
+        {
+            _store.Change(connection.Id, c => c with { IsProduction = !connection.IsProduction });
+            Reload(connection.Id);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            Problem = $"Peekbus couldn’t save the production mark. {failure.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private Task OpenAlert() => Alert is { } alert ? Open(_entities.FirstOrDefault(e => e.Key == alert.Worst.Key && e.Kind == alert.Worst.Kind) ?? alert.Worst, Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
+
+    [RelayCommand]
+    private void DismissAlert()
+    {
+        _watch.Dismiss();
+        Alert = null;
     }
 
     [RelayCommand]
@@ -233,6 +271,8 @@ public sealed partial class ShellViewModel : ObservableObject
     private void Prefer(Preferences preferences)
     {
         _writeLock.Last(preferences.UnlockLength);
+        _watch.Start(preferences.AlertLeast);
+        Alert = _watch.Alert;
         LookChosen?.Invoke(preferences.Look);
         ShowLock();
     }
@@ -371,6 +411,8 @@ public sealed partial class ShellViewModel : ObservableObject
         Problem = "";
         Messages.Attach(null);
         Tree.Clear();
+        _watch.Forget();
+        Alert = null;
     }
 
     private Task OpenWorst(int entry) =>
@@ -458,6 +500,9 @@ public sealed partial class ShellViewModel : ObservableObject
             CountsEvery = TimeSpan.FromSeconds(Math.Max(LeastCountSeconds, CountRest * _clock.GetElapsedTime(started).TotalSeconds));
             ShowEntities(entities);
             _store.Cache(connection, entities);
+            var hasRisen = _watch.Read(entities);
+            Alert = _watch.Alert;
+            if (hasRisen && Alert is { } alert) Alerted?.Invoke(alert);
         }
         catch (OperationCanceledException)
         {
@@ -617,7 +662,13 @@ public sealed partial class ShellViewModel : ObservableObject
         Tree.Select(entity);
         _isOpeningByIntent = false;
         var place = Destination(entity);
-        return await Messages.Open(place, entity.IsBinding ? BestShelf(place) : shelf, filter);
+        var opened = entity.IsBinding ? BestShelf(place) : shelf;
+        if (opened == Shelf.DeadLetters)
+        {
+            _watch.Seen(place.Key);
+            Alert = _watch.Alert;
+        }
+        return await Messages.Open(place, opened, filter);
     }
 
     [RelayCommand]
@@ -687,6 +738,7 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             TakesFocus = Plan is null,
             KeepIds = Plan?.KeepIds ?? false,
+            IsProduction = IsProduction,
         };
         review.Unlocked += ShowLock;
         review.SettingsAsked += ShowSettings;
@@ -771,7 +823,7 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             var target = entity.Kind != EntityKind.Subscription ? entity
                 : _entities.FirstOrDefault(e => e.Kind == EntityKind.Topic && e.Name == entity.SendTarget) ?? new BusEntity(EntityKind.Topic, entity.SendTarget);
-            _drafts[DraftKey(entity)] = draft = new ComposeViewModel(connection.Name, target, bus, _writeLock, runs, _clock);
+            _drafts[DraftKey(entity)] = draft = new ComposeViewModel(connection.Name, target, bus, _writeLock, runs, _clock) { IsProduction = IsProduction };
             draft.Closed += () => Compose = null;
             draft.Unlocked += ShowLock;
             draft.SettingsAsked += ShowSettings;

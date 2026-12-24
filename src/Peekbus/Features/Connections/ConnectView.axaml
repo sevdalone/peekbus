@@ -1,11 +1,25 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Connections" x:Class="Peekbus.Features.Connections.ConnectView" x:DataType="vm:ConnectViewModel">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Connections" xmlns:prj="using:Peekbus.Features.Projects" x:Class="Peekbus.Features.Connections.ConnectView" x:DataType="vm:ConnectViewModel">
   <ScrollViewer>
     <StackPanel MaxWidth="520" Margin="24,64" Spacing="18">
       <StackPanel Spacing="6"><TextBlock Text="{Binding Title}" FontSize="24" FontWeight="SemiBold" /><TextBlock Text="{Binding Promise}" Classes="muted wrap" /></StackPanel>
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"><StackPanel Orientation="Horizontal">
         <Button Classes="tab" Classes.on="{Binding UsesConnectionString}" Command="{Binding UseConnectionStringCommand}" Content="Connection string" />
         <Button Classes="tab" Classes.on="{Binding IsSignIn}" Command="{Binding UseSignInCommand}" Content="Microsoft sign-in" />
-        <Button x:Name="RabbitTab" Classes="tab" Classes.on="{Binding UsesRabbit}" Command="{Binding UseRabbitCommand}" Content="RabbitMQ" /></StackPanel></Border>
+        <Button x:Name="RabbitTab" Classes="tab" Classes.on="{Binding UsesRabbit}" Command="{Binding UseRabbitCommand}" Content="RabbitMQ" />
+        <Button x:Name="ProjectTab" Classes="tab" Classes.on="{Binding UsesProject}" Command="{Binding UseProjectCommand}" Content="Project folder" /></StackPanel></Border>
+      <TextBlock x:Name="Filled" Text="{Binding Filled}" Classes="wrap" IsVisible="{Binding Filled.Length}" AutomationProperties.LiveSetting="Polite" />
+      <StackPanel Spacing="8" IsVisible="{Binding UsesProject}">
+        <TextBlock Text="{Binding ScanText}" Classes="strong wrap" IsVisible="{Binding ScanText.Length}" AutomationProperties.LiveSetting="Polite" />
+        <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" ClipToBounds="True" IsVisible="{Binding HasFindings}">
+          <ListBox x:Name="Findings" Classes="table tall" MaxHeight="324" ItemsSource="{Binding Findings}" SelectedItem="{Binding Picked}" DoubleTapped="OnFindingOpened" AutomationProperties.Name="Connections in this project">
+            <ListBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></ListBox.KeyBindings>
+            <ListBox.ItemTemplate><DataTemplate x:DataType="prj:Finding"><Grid ColumnDefinitions="*,Auto" Margin="12,0" Background="Transparent" AutomationProperties.Name="{Binding Spoken}" ToolTip.Tip="{Binding AllFiles}">
+              <StackPanel VerticalAlignment="Center" Spacing="1"><TextBlock Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Place}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" /></StackPanel>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1" Margin="16,0,0,0"><TextBlock Text="{Binding Way}" HorizontalAlignment="Right" /><TextBlock Text="Already saved" Classes="muted" FontSize="12" HorizontalAlignment="Right" IsVisible="{Binding IsSaved}" /></StackPanel></Grid></DataTemplate></ListBox.ItemTemplate>
+          </ListBox></Border>
+        <TextBlock Text="{Binding ScanNote}" Classes="muted wrap" IsVisible="{Binding ScanNote.Length}" />
+        <TextBlock Text="It looks in JSON, YAML, XML, .env and similar files, and skips build output and downloaded packages. Passwords stay hidden." Classes="muted wrap" IsVisible="{Binding AsksFolder}" />
+      </StackPanel>
       <StackPanel Spacing="6" IsVisible="{Binding UsesConnectionString}">
         <TextBlock Text="Connection string" Classes="strong" />
         <TextBox x:Name="ConnectionBox" Text="{Binding ConnectionString}" PasswordChar="•" RevealPassword="{Binding #Reveal.IsChecked}" PlaceholderText="Endpoint=sb://" AutomationProperties.Name="Connection string"><TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConnectCommand}" /></TextBox.KeyBindings></TextBox>
@@ -49,7 +63,7 @@
       <Border Classes="note" IsVisible="{Binding ShowsMissing}"><Grid ColumnDefinitions="Auto,*"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,2,10,0" VerticalAlignment="Top" />
         <StackPanel Grid.Column="1" Spacing="8"><TextBlock Text="{Binding MissingText}" Classes="wrap" /><Button x:Name="RenewButton" Classes="small" HorizontalAlignment="Left" Command="{Binding RenewCommand}" Content="{Binding RenewLabel}" /></StackPanel></Grid></Border>
       <Border Classes="note bad" IsVisible="{Binding Problem.Length}"><TextBlock Text="{Binding Problem}" Classes="wrap" /></Border>
-      <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="ConnectButton" Classes="primary" Command="{Binding ConnectCommand}" Content="{Binding ConnectLabel}" IsVisible="{Binding MayConnect}" /><Button x:Name="CommandLineButton" Command="{Binding UseCommandLineCommand}" Content="Use Azure CLI" IsVisible="{Binding OffersCommandLine}" /><Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsChecking}" /><Button Command="{Binding CancelCommand}" Content="Cancel" IsVisible="{Binding MayCancel}" />
+      <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="FolderButton" Classes="primary" Click="OnChooseFolder" Content="Choose a folder" IsVisible="{Binding AsksFolder}" IsEnabled="{Binding !IsChecking}" /><Button x:Name="ConnectButton" Classes="primary" Command="{Binding ConnectCommand}" Content="{Binding ConnectLabel}" IsVisible="{Binding MayConnect}" /><Button x:Name="CommandLineButton" Command="{Binding UseCommandLineCommand}" Content="Use Azure CLI" IsVisible="{Binding OffersCommandLine}" /><Button x:Name="OtherFolderButton" Click="OnChooseFolder" Content="Choose another folder" IsVisible="{Binding HasFindings}" IsEnabled="{Binding !IsChecking}" /><Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsChecking}" /><Button Command="{Binding CancelCommand}" Content="Cancel" IsVisible="{Binding MayCancel}" />
         <Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsWelcoming}" /><Button Classes="link" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsListing}" /><Button Classes="link" Margin="-4,0,0,0" Command="{Binding TypeNameCommand}" Content="Enter a name instead" IsVisible="{Binding IsEmpty}" /><Button Classes="link" Command="{Binding ShowListCommand}" Content="Choose from a list instead" IsVisible="{Binding IsNaming}" /></StackPanel>
       <StackPanel Spacing="8" IsVisible="{Binding IsChecking}"><ProgressBar IsIndeterminate="{Binding IsChecking}" MinHeight="3" Height="3" /><TextBlock Text="{Binding Activity}" Classes="muted wrap" AutomationProperties.LiveSetting="Polite" /></StackPanel>
       <StackPanel Spacing="4" IsVisible="{Binding ShowsPeople}">

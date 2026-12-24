@@ -42,6 +42,31 @@ public sealed class SettingsTests : IDisposable
         Assert.False(Store().Load()[0].IsKeptReadOnly);
     }
 
+    [Theory]
+    [InlineData("""{"Look":"Dark","UnlockMinutes":30}""", 10)]
+    [InlineData("""{"Look":"Dark","UnlockMinutes":30,"AlertAt":0}""", 0)]
+    [InlineData("""{"Look":"Dark","UnlockMinutes":30,"AlertAt":100}""", 100)]
+    [InlineData("""{"Look":"Dark","UnlockMinutes":30,"AlertAt":7}""", 10)]
+    public void AlertsAreOnUnlessTurnedOff(string file, int least)
+    {
+        File.WriteAllText(Path.Combine(_home, "settings.json"), file);
+        var store = new PreferenceStore(Folder);
+        Assert.Equal(least, store.Read().AlertLeast);
+        store.Save(store.Read());
+        Assert.Equal(least, store.Read().AlertLeast);
+    }
+
+    [Fact]
+    public void ConnectingAgainKeepsTheProductionMark()
+    {
+        var store = Store();
+        store.Keep(store.FromMicrosoftSignIn("shop-prod"));
+        Assert.False(store.Load()[0].IsProduction);
+        store.Change(store.Load()[0].Id, c => c with { IsProduction = true });
+        store.Keep(store.FromMicrosoftSignIn("shop-prod"));
+        Assert.True(Assert.Single(store.Load()).IsProduction);
+    }
+
     [Fact]
     public void ConnectingAgainKeepsAConnectionReadOnly()
     {

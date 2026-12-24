@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Peekbus.Features.Commands;
 using Peekbus.Features.Connections;
+using Peekbus.Platform;
 
 namespace Peekbus.Features.Shell;
 
@@ -12,6 +13,8 @@ public sealed partial class MainWindow : Window
 {
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _pace = new() { Interval = TimeSpan.FromSeconds(0.5) };
+    private static readonly TimeSpan LeastAway = TimeSpan.FromMinutes(1);
+    private const int AwayPace = 3;
     private TimeSpan _sinceCounts;
     private bool _mayClose;
 
@@ -41,6 +44,7 @@ public sealed partial class MainWindow : Window
         Closing += OnClosing;
         _clock.Tick += OnTick;
         _pace.Tick += (_, _) => Shell?.CheckPace();
+        Activated += (_, _) => Attention.Clear(this);
         Opened += (_, _) =>
         {
             _clock.Start();
@@ -66,6 +70,10 @@ public sealed partial class MainWindow : Window
     private void Follow()
     {
         if (Shell is not { } shell) return;
+        shell.Alerted += alert =>
+        {
+            if (!IsActive) Attention.Ask(this, alert.Total, $"{shell.ConnectionName}: {alert.Text}");
+        };
         shell.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(ShellViewModel.Plan) && shell.Plan is null || change.PropertyName == nameof(ShellViewModel.Compose) && shell.Compose is null || change.PropertyName == nameof(ShellViewModel.Settings) && shell.Settings is null) Dispatcher.UIThread.Post(ReturnFocus, DispatcherPriority.Loaded);
@@ -93,7 +101,8 @@ public sealed partial class MainWindow : Window
         if (Shell is not { } shell) return;
         shell.Tick();
         _sinceCounts += _clock.Interval;
-        if (!IsActive || _sinceCounts < shell.CountsEvery || shell.IsRefreshing || shell.Plan is { IsRunning: true }) return;
+        var pace = shell.CountsEvery * AwayPace;
+        if (!IsActive && !shell.IsWatching || _sinceCounts < (IsActive ? shell.CountsEvery : pace > LeastAway ? pace : LeastAway) || shell.IsRefreshing || shell.Plan is { IsRunning: true }) return;
         _sinceCounts = TimeSpan.Zero;
         _ = shell.RefreshCounts();
     }
@@ -218,6 +227,8 @@ public sealed partial class MainWindow : Window
     private void OnAddNamespace(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ShowConnectCommand.Execute(null));
 
     private void OnAiApps(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ShowAiAppsCommand.Execute(null));
+
+    private void OnMarkProduction(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.ToggleProductionCommand.Execute(null));
 
     private void OnForgetNamespace(object? sender, RoutedEventArgs click) => RunFromMenu(shell => shell.RemoveConnectionCommand.Execute(null));
 

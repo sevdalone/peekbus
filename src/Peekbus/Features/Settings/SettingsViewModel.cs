@@ -23,6 +23,11 @@ public sealed record UnlockTime(int Minutes)
     public string Name => $"{Minutes} minutes";
 }
 
+public sealed record AlertLevel(int Least)
+{
+    public string Name => Least switch { 0 => "Never", 1 => "From the first one", _ => $"From {Least} new ones" };
+}
+
 public sealed partial class Permission(string label, bool isAllowed, Action<bool> allow) : ObservableObject
 {
     [ObservableProperty]
@@ -33,14 +38,14 @@ public sealed partial class Permission(string label, bool isAllowed, Action<bool
     partial void OnIsAllowedChanged(bool value) => allow(value);
 }
 
-public sealed record ConnectionRules(string Name, string Place, Permission Changes, IReadOnlyList<Permission> Cloud, Permission AiApps);
+public sealed record ConnectionRules(string Name, string Place, Permission Production, Permission Changes, IReadOnlyList<Permission> Cloud, Permission AiApps);
 
 public sealed partial class SettingsViewModel : ObservableObject
 {
     private const double Width = 720;
     private const double NameWidth = 240;
     private const double ColumnWidth = 96;
-    private const int FixedColumns = 2;
+    private const int FixedColumns = 3;
     private const string MayBreak = "\u200B";
 
     private readonly PreferenceStore _preferences;
@@ -59,6 +64,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         (_preferences, _store, _ai, _models, _preferred, _ruled, _showAiApps, _close) = (preferences, store, ai, models, preferred, ruled, showAiApps, close);
         var now = preferences.Read();
         _unlockTime = new UnlockTime(now.UnlockMinutes);
+        _alertLevel = new AlertLevel(now.AlertLeast);
         Looks = [new(Look.System, "Same as the system", now.Look == Look.System, Choose), new(Look.Light, "Light", now.Look == Look.Light, Choose), new(Look.Dark, "Dark", now.Look == Look.Dark, Choose)];
         Cloud = new CloudSetupViewModel(models, ai.Model is { IsLocal: false } last ? last.Provider : null, ServicesChanged);
         ShowRules();
@@ -66,11 +72,15 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public IReadOnlyList<LookChoice> Looks { get; }
     public IReadOnlyList<UnlockTime> UnlockTimes { get; } = [.. Preferences.UnlockChoices.Select(m => new UnlockTime(m))];
+    public IReadOnlyList<AlertLevel> AlertLevels { get; } = [.. Preferences.AlertChoices.Select(n => new AlertLevel(n))];
     public CloudSetupViewModel Cloud { get; }
     public bool HasNewModels { get; private set; }
 
     [ObservableProperty]
     private UnlockTime _unlockTime;
+
+    [ObservableProperty]
+    private AlertLevel _alertLevel;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasConnections), nameof(HasNoConnections))]
     private IReadOnlyList<ConnectionRules> _connections = [];
@@ -113,6 +123,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnUnlockTimeChanged(UnlockTime value) => Prefer(p => p with { UnlockMinutes = value.Minutes });
 
+    partial void OnAlertLevelChanged(AlertLevel value) => Prefer(p => p with { AlertAt = value.Least });
+
     private void Choose(Look look) => Prefer(p => p with { Look = look });
 
     private void Prefer(Func<Preferences, Preferences> change)
@@ -149,6 +161,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var place = !connection.IsRabbit ? connection.Host : $"RabbitMQ, {new Uri(connection.Host).Authority}{(connection.VirtualHost is "" or "/" ? "" : $", {connection.VirtualHost}")}";
         var isDouble = !connection.IsRabbit && all.Count(c => !c.IsRabbit && c.Host.Equals(connection.Host, StringComparison.OrdinalIgnoreCase)) > 1;
         return new ConnectionRules(connection.Name, isDouble ? $"{place}, {(connection.Kind == ConnectionKind.MicrosoftSignIn ? "Microsoft sign-in" : "connection string")}" : place,
+            new Permission($"Mark {connection.Name} as production", connection.IsProduction, isMarked => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { IsProduction = isMarked }))),
             new Permission($"Allow changes in {connection.Name}", !connection.IsKeptReadOnly, isAllowed => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { IsKeptReadOnly = !isAllowed }))),
             [.. Recipients.Select(r => new Permission($"Let Ask AI send what it reads in {connection.Name} to {r}", _ai.MaySend(connection.Id, r), isAllowed => Rule(connection.Id, () => _ai.LetSend(connection.Id, r, isAllowed))))],
             new Permission($"Let AI apps read {connection.Name}", connection.AiMayRead, isAllowed => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { AiMayRead = isAllowed }))));

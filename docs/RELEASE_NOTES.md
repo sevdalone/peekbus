@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- Find connections in a project: choose the folder with your code, and Peekbus lists the Service Bus and RabbitMQ addresses in its settings files. It reads them on your computer and never shows a password.
+- Mark a connection as production. The word shows next to its name and again in the review before you send, resend, delete or purge.
+- Peekbus tells you when dead letters pile up in the open connection, also while you work in another app. Choose from how many in Settings, or turn it off.
+
 ## 0.4.0 (2026-12-24)
 
 - A settings page: theme, how long an unlock lasts, AI, and what each connection allows. Open it with the button next to Flow map, ⌘, or Ctrl , or by typing `settings` in the command bar.

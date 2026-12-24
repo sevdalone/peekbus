@@ -112,7 +112,9 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         for (var i = 0; i < 30; i++) Assert.Equal(60, (await bus.Peek(queue, Shelf.Active, 0, RabbitBus.MostAtOnce, default)).Count);
         await using var narrow = current.WithoutLine();
         for (var i = 0; i < 30; i++) Assert.Equal(RabbitBus.MostFromQuorum, (await narrow.Peek(queue, Shelf.Active, 0, RabbitBus.MostAtOnce, default)).Count);
+        for (var i = 0; i < 50 && (await bus.Recount(queue, default)).Active < 60; i++) await Task.Delay(100);
         Assert.Equal(60, (await bus.Recount(queue, default)).Active);
+        Assert.Equal(60, (await bus.Peek(queue, Shelf.Active, 0, RabbitBus.MostAtOnce, default)).Count);
     }
 
     [Fact]

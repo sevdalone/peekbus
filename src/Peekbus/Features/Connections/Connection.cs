@@ -16,6 +16,7 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
 
     public bool AiMayRead { get; init; }
     public bool IsKeptReadOnly { get; init; }
+    public bool IsProduction { get; init; }
     public string Subscription { get; init; } = "";
     public string Tenant { get; init; } = "";
     public string Home { get; init; } = "";
@@ -69,8 +70,8 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     {
         if (candidate.Connection.HasSecret) secrets.Save(candidate.Connection.Id, candidate.Secret);
         var others = Load();
-        var isKeptReadOnly = others.Exists(c => c.Id == candidate.Connection.Id && c.IsKeptReadOnly);
-        Save([.. others.Where(c => c.Id != candidate.Connection.Id), candidate.Connection with { IsKeptReadOnly = isKeptReadOnly }]);
+        var before = others.Find(c => c.Id == candidate.Connection.Id) ?? candidate.Connection;
+        Save([.. others.Where(c => c.Id != candidate.Connection.Id), candidate.Connection with { IsKeptReadOnly = before.IsKeptReadOnly, IsProduction = before.IsProduction }]);
     }
 
     public void Remove(Connection connection)

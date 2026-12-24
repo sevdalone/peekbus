@@ -19,6 +19,16 @@ Peekbus opens the namespace after one quick check. Large namespaces fill in whil
 
 The menu with the namespace name, at the top left, switches to another namespace, adds one or forgets the current one. The Peekbus icon next to it shows the version and links to this manual, the release notes and the page for reporting a problem.
 
+### Find connections in a project
+
+Choose **Project folder** on the connect screen, then **Choose a folder** and pick the folder with your code. Peekbus lists the Service Bus and RabbitMQ addresses it finds, with the file each one is in. Hover a row to see every file.
+
+- A connection string connects straight away.
+- A namespace without a key takes you to Microsoft sign-in with the name filled in.
+- A RabbitMQ server takes you to the RabbitMQ form with what the file says filled in. Files hold the address for messages, so check the management address, which Peekbus fills in with the usual port.
+
+Peekbus reads JSON, YAML, XML, `.config`, `.env`, TOML, INI and similar files up to 1 MB. It skips links, build output and downloaded packages such as `node_modules`. It reads only the folder you choose, only when you choose it, and sends nothing. A password is saved, in the system keychain, only when you connect.
+
 ## RabbitMQ
 
 1. Choose **RabbitMQ** on the connect screen and type the address you open in a browser to manage the server, for example `http://localhost:15672`. The management plugin must be on.
@@ -71,13 +81,23 @@ Every namespace opens read-only. Sending, resend, delete and purge need an unloc
 
 Every change opens a review first. It names the namespace, shows how the counts will change, and lists who else can receive a copy. Unlocking and running are two separate steps.
 
+Mark a connection as **production** in the menu with its name, or in Settings. A red **Production** mark then shows next to the name and in every review.
+
+## New dead letters
+
+When a queue or subscription gets 10 or more new dead letters, a note at the top says how many and where. **Open dead letters** goes to the one with the most, **Dismiss** hides the note until more arrive. What was there when you connected doesn't count, and a slow trickle adds up.
+
+If you are working in another app, the Dock icon shows the number on a Mac, the taskbar button flashes on Windows, and Linux shows a notification if `notify-send` is installed. Counts are then read about once a minute, or less often on large namespaces. Peekbus watches only the connection that is open, and only while it runs. Choose another number, or **Never**, in Settings.
+
 ## Settings
 
 Choose the settings button next to **Flow map**, press ⌘, (Ctrl ,), or type `settings` in the command bar. Before you are connected, use the shortcut or the Peekbus icon at the top. Every choice is saved and applies at once.
 
 - **Theme.** Same as the system, light or dark.
 - **An unlock lasts** 5, 10, 15 or 30 minutes. A shorter time also shortens an unlock that is already open.
-- **What each connection allows.** One row for each connection:
+- **Tell me about new dead letters.** Never, from the first one, or from 10 or 100 new ones in a queue or subscription.
+- **Your connections.** One row for each connection:
+  - **Production.** A tick shows the production mark next to the name and in every review. It changes nothing else.
   - **Changes.** Untick it for a namespace you only ever want to read. The button at the top right then says **Always read-only** and opens Settings. A send, resend, delete or purge that is running there stops, and what it has already done stays done. Other open Peekbus windows follow within a second. This protects against slips in Peekbus. It doesn't change your permissions on the server, and other apps aren't affected. A connection that you remove and add again starts with changes allowed.
   - **Ask AI with …** One column for each cloud service you set up. A tick lets Ask AI send what it reads in that namespace to that service.
   - **AI apps.** A tick lets apps such as Claude Code read that namespace.

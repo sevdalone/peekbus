@@ -50,6 +50,9 @@ public sealed partial class ComposeViewModel : ObservableObject
     private bool _isFilling;
     private long _ignoreUntil;
 
+    [ObservableProperty]
+    private bool _isProduction;
+
     public ComposeViewModel(string place, BusEntity target, IBus bus, WriteLock writeLock, ScheduledRuns runs, TimeProvider clock)
     {
         (_place, Target, _bus, _writeLock, _runs, _clock) = (place, target, bus, writeLock, runs, clock);

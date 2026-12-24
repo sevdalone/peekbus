@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:plan="using:Peekbus.Features.Plans" xmlns:vm="using:Peekbus.Features.Compose" x:Class="Peekbus.Features.Compose.DeliveryView" x:DataType="vm:ComposeViewModel">
   <Grid RowDefinitions="Auto,*,Auto">
-    <StackPanel Margin="16,14,16,8"><TextBlock Text="{Binding Title}" Classes="h2" AutomationProperties.LiveSetting="Polite" /><TextBlock Text="{Binding Place}" Classes="muted strong" Margin="0,3,0,0" /></StackPanel>
+    <StackPanel Margin="16,14,16,8"><TextBlock Text="{Binding Title}" Classes="h2" AutomationProperties.LiveSetting="Polite" /><TextBlock Text="{Binding Place}" Classes="muted strong" Margin="0,3,0,0" /><Border x:Name="ProductionMark" Classes="mark" IsVisible="{Binding IsProduction}" Margin="0,6,0,0"><TextBlock Text="Production" /></Border></StackPanel>
     <ScrollViewer Grid.Row="1">
       <StackPanel Margin="16,6,16,16" Spacing="18">
         <Panel IsVisible="{Binding IsServiceBus}"><StackPanel Spacing="10" IsVisible="{Binding IsReviewing}">

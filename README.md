@@ -9,6 +9,7 @@ A fast desktop app for Azure Service Bus and RabbitMQ, on Windows, macOS and Lin
 ## What it does
 
 - **Find problems.** Dead letters are counted for every queue and subscription and grouped by error. Search one queue, or look for an order ID in all of them.
+- **Hear about new ones.** Peekbus tells you when dead letters pile up, also while you work in another app.
 - **Fix them.** Edit a dead letter and resend it, delete it, or purge the queue. You review every change before it runs.
 - **Send messages.** Write a new one or copy an old one. On Service Bus, send it now, at a set time, or repeatedly. On RabbitMQ, send it to a queue or an exchange and see which queues get it.
 - **See the flow.** One map shows how messages travel: topics, subscriptions and queues on Service Bus, exchanges and queues on RabbitMQ. Trace an ID to where it is waiting.
@@ -31,7 +32,7 @@ The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt
 
 ## Connect
 
-Choose **Open sample shop** to try everything on made-up data, without Azure.
+Choose **Open sample shop** to try everything on made-up data, without Azure. Or choose **Project folder** and pick your code: Peekbus lists the addresses in its settings files.
 
 ### Azure Service Bus
 

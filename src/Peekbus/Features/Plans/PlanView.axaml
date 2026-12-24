@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Plans" x:Class="Peekbus.Features.Plans.PlanView" x:DataType="vm:PlanViewModel">
   <Grid RowDefinitions="Auto,*,Auto">
     <Grid ColumnDefinitions="*,Auto" Margin="16,14,12,8">
-      <StackPanel><TextBlock Text="{Binding Title}" Classes="h2" /><TextBlock Text="{Binding Place}" Classes="muted strong" Margin="0,3,0,0" IsVisible="{Binding !IsPurge}" /><TextBlock Text="{Binding Place}" Classes="strong wrap" FontSize="14" Margin="0,3,0,0" IsVisible="{Binding IsPurge}" /></StackPanel><Button Grid.Column="1" Classes="small quiet" Command="{Binding CloseCommand}" IsEnabled="{Binding !IsRunning}" ToolTip.Tip="Close" AutomationProperties.Name="Close"><s:Icon Kind="x" /></Button>
+      <StackPanel><TextBlock Text="{Binding Title}" Classes="h2" /><TextBlock Text="{Binding Place}" Classes="muted strong" Margin="0,3,0,0" IsVisible="{Binding !IsPurge}" /><TextBlock Text="{Binding Place}" Classes="strong wrap" FontSize="14" Margin="0,3,0,0" IsVisible="{Binding IsPurge}" /><Border x:Name="ProductionMark" Classes="mark" IsVisible="{Binding IsProduction}" Margin="0,6,0,0"><TextBlock Text="Production" /></Border></StackPanel><Button Grid.Column="1" Classes="small quiet" Command="{Binding CloseCommand}" IsEnabled="{Binding !IsRunning}" ToolTip.Tip="Close" AutomationProperties.Name="Close"><s:Icon Kind="x" /></Button>
     </Grid>
     <ScrollViewer Grid.Row="1">
       <StackPanel Margin="16,6,16,16" Spacing="16">
