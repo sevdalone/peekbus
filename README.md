@@ -71,11 +71,11 @@ dotnet publish src/Peekbus -c Release -r osx-arm64 -o artifacts/osx-arm64
 scripts/bundle-macos.sh
 ```
 
-The last command makes `artifacts/Peekbus.app` on a Mac.
+The last two commands make `artifacts/Peekbus.app` on a Mac with Apple silicon. They need Apple's command line tools: `xcode-select --install`. For Windows or Linux, publish with `-r win-x64` or `-r linux-x64` on that system.
 
 Run the tests with `dotnet run --project tests/Peekbus.UnitTests`, and the same for `Peekbus.UiTests` and `Peekbus.IntegrationTests`. The last one needs Docker. `scripts/screens.sh` renders every screen to `artifacts/screens`.
 
-To release, set the version in `Directory.Build.props`, add it to `docs/RELEASE_NOTES.md` and push a tag such as `v0.1.0`. After changing an icon in `design/icon`, run `swift scripts/icons.swift` on a Mac.
+To release, set the version in `Directory.Build.props` and `src/Peekbus/app.manifest`, add it to `docs/RELEASE_NOTES.md` and push a tag named `vX.Y.Z`. After changing an icon in `design/icon`, run `swift scripts/icons.swift` on a Mac.
 
 ## License
 
