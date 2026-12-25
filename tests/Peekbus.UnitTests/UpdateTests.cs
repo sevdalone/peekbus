@@ -99,8 +99,11 @@ public sealed class UpdateTests : IDisposable
         Assert.Equal(1, _shelf.Asked);
         second.Watch(false);
         _clock.Now += TimeSpan.FromHours(2);
-        Page().Watch(true);
-        await Until(() => _shelf.Asked == 2);
+        _shelf.Out = new Version(0, 10, 0);
+        var third = Page();
+        third.Watch(true);
+        await Until(() => third.News.StartsWith("Peekbus 0.10.0", StringComparison.Ordinal));
+        Assert.Equal(2, _shelf.Asked);
     }
 
     [Fact]
