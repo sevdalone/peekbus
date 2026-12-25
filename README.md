@@ -94,6 +94,10 @@ Run the tests with `dotnet run --project tests/Peekbus.UnitTests`, and the same 
 
 To release, set the version in `Directory.Build.props` and `src/Peekbus/app.manifest`, add it to `docs/RELEASE_NOTES.md` and push a tag named `vX.Y.Z`. After changing an icon in `design/icon`, run `swift scripts/icons.swift` on a Mac.
 
+## Get involved
+
+Found a bug or missing something? [Open an issue](https://github.com/sevdalone/peekbus/issues/new). Leave out connection strings and message contents. To change the code, start with the [contributing guide](CONTRIBUTING.md).
+
 ## Support Peekbus
 
 Peekbus is free. If it saves you time, you can [sponsor it on GitHub](https://github.com/sponsors/sevdalone).
