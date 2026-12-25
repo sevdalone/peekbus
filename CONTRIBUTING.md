@@ -1,6 +1,6 @@
 # Contributing to Peekbus
 
-Peekbus works with queues that real systems depend on, so small, careful changes are the ones that get merged.
+Peekbus works with queues that real systems depend on, so every change is agreed before it is written.
 
 ## Keep private data out
 
@@ -26,7 +26,7 @@ Open an issue about the task you were trying to finish and where Peekbus got in 
 
 ## You want to write code
 
-Typos and small fixes can go straight to a pull request. For anything that adds a feature, changes how a screen works or adds a package, open an issue first, so you don't spend time on something that won't fit.
+Ask in an issue first and wait for a yes, however small the change is. Pull requests that nobody agreed to are closed, and that includes typo fixes. Reporting a typo in an issue is welcome.
 
 The [README](README.md#build-it-yourself) has the build and test commands. You don't need an Azure account: the sample shop covers most of the app, and the integration tests start the Service Bus emulator and RabbitMQ in Docker.
 

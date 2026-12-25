@@ -92,7 +92,7 @@ The last two commands make `artifacts/Peekbus.app` on a Mac with Apple silicon. 
 
 Run the tests with `dotnet run --project tests/Peekbus.UnitTests`, and the same for `Peekbus.UiTests` and `Peekbus.IntegrationTests`. The last one needs Docker. `scripts/screens.sh` renders every screen to `artifacts/screens`.
 
-To release, set the version in `Directory.Build.props` and `src/Peekbus/app.manifest`, add it to `docs/RELEASE_NOTES.md` and push a tag named `vX.Y.Z`. After changing an icon in `design/icon`, run `swift scripts/icons.swift` on a Mac.
+To release, set the version in `Directory.Build.props` and `src/Peekbus/app.manifest`, add it to `docs/RELEASE_NOTES.md` and push a tag named `vX.Y.Z`. After changing a package, font or icon set, run `scripts/notices.py` to renew `THIRD-PARTY-NOTICES.txt`. After changing an icon in `design/icon`, run `swift scripts/icons.swift` on a Mac.
 
 ## Get involved
 
@@ -104,4 +104,4 @@ Peekbus is free. If it saves you time, you can [sponsor it on GitHub](https://gi
 
 ## License
 
-[MIT](LICENSE). Peekbus is not affiliated with or endorsed by Microsoft or the makers of RabbitMQ. See the [release notes](docs/RELEASE_NOTES.md) for what's new.
+[MIT](LICENSE). The work of others that Peekbus includes is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Peekbus is not affiliated with or endorsed by Microsoft or the makers of RabbitMQ. See the [release notes](docs/RELEASE_NOTES.md) for what's new.

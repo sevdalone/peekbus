@@ -16,14 +16,14 @@ case $rid in
   win-*)
     mkdir "$stage/Peekbus"
     find "$published" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dll' \) -exec cp {} "$stage/Peekbus/" \;
-    cp LICENSE "$stage/Peekbus/"
+    cp LICENSE THIRD-PARTY-NOTICES.txt "$stage/Peekbus/"
     (cd "$stage" && 7z a -tzip "$name.zip" Peekbus > /dev/null)
     cp "$stage/$name.zip" "$out/"
     ;;
   linux-*)
     mkdir "$stage/Peekbus"
     find "$published" -maxdepth 1 -type f \( -name Peekbus -o -name '*.so' \) -exec cp {} "$stage/Peekbus/" \;
-    cp LICENSE "$stage/Peekbus/"
+    cp LICENSE THIRD-PARTY-NOTICES.txt "$stage/Peekbus/"
     tar -czf "$out/$name.tar.gz" -C "$stage" Peekbus
     ;;
   *) echo "Unknown platform $rid"; exit 1 ;;
