@@ -44,7 +44,9 @@ Or get the file for your system from the [releases page](https://github.com/sevd
 | Windows (x64, processor from about 2013 or later) | `Peekbus-win-x64.zip` | Run `Peekbus.exe`, choose **More info**, then **Run anyway** |
 | Linux (x64, processor from about 2013 or later) | `Peekbus-linux-x64.tar.gz` | Run `./Peekbus` |
 
-The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt` lists their checksums.
+On Linux, Peekbus keeps passwords in the system keyring and needs `secret-tool` for that. On Ubuntu and Debian, install it with `sudo apt install libsecret-tools`.
+
+The extra step on Mac and Windows is there because the downloads aren't signed yet. `SHA256SUMS.txt` lists their checksums.
 
 ## Connect
 
