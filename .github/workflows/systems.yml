@@ -1,0 +1,54 @@
+name: Windows and Linux
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/Peekbus/Platform/**', 'src/Peekbus/Features/Terminal/**', 'src/Peekbus/Program.cs', 'tests/Peekbus.UnitTests/SystemKeychainTests.cs', 'scripts/terminal.py', '.github/workflows/systems.yml']
+permissions:
+  contents: read
+concurrency:
+  group: systems-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  PEEKBUS_TEST_KEYCHAIN: 1
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.101
+      - name: Credential Manager
+        run: dotnet run --project tests/Peekbus.UnitTests -c Release -- -class Peekbus.UnitTests.SystemKeychainTests
+      - name: Native build
+        if: always()
+        run: dotnet publish src/Peekbus -c Release -r win-x64 -o artifacts/app
+      - name: The peekbus command
+        if: always()
+        run: python scripts/terminal.py artifacts/app/Peekbus.exe
+        env:
+          PYTHONUTF8: 1
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.101
+      - name: Keyring
+        run: sudo apt-get update -q && sudo apt-get install -yq gnome-keyring libsecret-tools dbus-x11 xvfb
+      - name: Secret Service
+        run: |
+          dotnet build tests/Peekbus.UnitTests -c Release
+          dbus-run-session -- sh -c 'printf test | gnome-keyring-daemon --unlock --components=secrets > /dev/null && dotnet run --no-build --project tests/Peekbus.UnitTests -c Release -- -class Peekbus.UnitTests.SystemKeychainTests'
+      - name: Native build
+        if: always()
+        run: dotnet publish src/Peekbus -c Release -r linux-x64 -o artifacts/app
+      - name: The peekbus command
+        if: always()
+        run: xvfb-run -a python3 scripts/terminal.py artifacts/app/Peekbus
