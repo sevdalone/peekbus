@@ -1,5 +1,9 @@
 # Release notes
 
+## Not released yet
+
+- Linux: you can remove a connection again when its password is already gone from the system keyring. Before, Peekbus said the keyring refused the request, and the connection stayed.
+
 ## 0.10.0 (2026-12-25)
 
 - Live: turn on **Live** above the list, or press L, and new messages show up as they arrive, without a refresh. The list keeps your place, your selection and your search. For Service Bus queues and subscriptions.

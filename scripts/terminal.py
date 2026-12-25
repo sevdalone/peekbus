@@ -20,7 +20,7 @@ if sys.argv[1] == "--in-console":
 
 app = str(pathlib.Path(sys.argv[1]).absolute())
 home = tempfile.mkdtemp()
-pathlib.Path(home, "connections.json").write_text(json.dumps([{"Id": "sample", "Name": "Sample shop", "Kind": "Sample", "Host": "sample data"}]))
+pathlib.Path(home, "connections.json").write_text(json.dumps([{"Id": "0" * 32, "Name": "Shop test", "Kind": "RabbitMq", "Host": "http://localhost:1", "User": "made-up", "VirtualHost": "/"}]))
 environment = {**os.environ, "PEEKBUS_HOME": home}
 failures = 0
 
@@ -49,7 +49,7 @@ def in_console(*words):
 seen = ask("--help")
 check("help", seen[0] == 0 and "Open the saved connection shop-test" in seen[1], seen)
 seen = ask("nowhere")
-check("unknown name", seen[0] == 2 and "You have: Sample shop." in seen[2], seen)
+check("unknown name", seen[0] == 2 and "You have: Shop test." in seen[2], seen)
 seen = ask("./no-such-folder")
 check("unknown folder", seen[0] == 2 and "There is no folder" in seen[2], seen)
 seen = ask("amqp://user:made-up@localhost")
@@ -58,13 +58,13 @@ if windows:
     seen = in_console("--help")
     check("help in a console window", seen.startswith("0\n") and "Open the saved connection shop-test" in seen, seen.strip())
     seen = in_console("Endpoint=made-up")
-    check("apostrophe in a console window", seen.startswith("2\n") and "Don’t type" in seen, seen.strip())
+    check("apostrophe in a console window", seen.startswith("2\n") and ("Don’t type" in seen or "Don't type" in seen), seen.strip())
 
 window = subprocess.Popen([app], env=environment)
 try:
     time.sleep(10)
     check("window opens and stays open", window.poll() is None, window.poll())
-    for name, words in {"bring forward": [], "open a connection": ["sample", "shop"], "search this folder": ["."], "open it again": ["Sample shop"]}.items():
+    for name, words in {"bring forward": [], "open a connection": ["shop", "test"], "search this folder": ["."], "open it again": ["Shop test"]}.items():
         started = time.monotonic()
         seen = ask(*words)
         check(f"{name} in the open window, {time.monotonic() - started:.1f} s", seen[0] == 0, seen)

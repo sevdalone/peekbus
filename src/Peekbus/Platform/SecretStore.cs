@@ -160,21 +160,31 @@ internal sealed unsafe partial class WindowsCredentials : ISecretStore
 
 internal sealed class LinuxSecretService : ISecretStore
 {
-    public void Save(string id, string secret) => Run(["store", "--label=Peekbus", "app", "peekbus", "id", id], secret);
-    public string Read(string id) => Run(["lookup", "app", "peekbus", "id", id], "");
-    public void Delete(string id) => Run(["clear", "app", "peekbus", "id", id], "");
+    public void Save(string id, string secret) => Check(Run("store", id, secret, "--label=Peekbus"));
+    public string Read(string id) => Check(Run("lookup", id));
 
-    private static string Run(string[] arguments, string input)
+    public void Delete(string id)
+    {
+        var cleared = Run("clear", id);
+        if (cleared.Code != 0 && Run("search", id) != Nothing) Check(cleared);
+    }
+
+    private static readonly (int Code, string Output) Nothing = (0, "");
+
+    private static string Check((int Code, string Output) answer) =>
+        answer.Code == 0 ? answer.Output : throw new SecretStoreException("The system keyring refused the request. Unlock it and try again.");
+
+    private static (int Code, string Output) Run(string action, string id, string input = "", params string[] options)
     {
         try
         {
-            var start = new ProcessStartInfo("secret-tool", arguments) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var start = new ProcessStartInfo("secret-tool", [action, .. options, "app", "peekbus", "id", id]) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
             using var process = Process.Start(start) ?? throw new SecretStoreException("secret-tool did not start.");
             process.StandardInput.Write(input);
             process.StandardInput.Close();
             var output = process.StandardOutput.ReadToEnd();
             process.WaitForExit();
-            return process.ExitCode == 0 ? output : throw new SecretStoreException("The system keyring refused the request. Unlock it and try again.");
+            return (process.ExitCode, output);
         }
         catch (System.ComponentModel.Win32Exception)
         {
