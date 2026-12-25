@@ -22,6 +22,8 @@ jobs:
       - name: Validate, install, start and remove
         shell: pwsh
         run: |
+          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
+          Repair-WinGetPackageManager -Latest -Force
           winget --version
           winget validate --manifest artifacts/listings/winget --disable-interactivity
           if ($LASTEXITCODE) { throw "The files are not valid" }
