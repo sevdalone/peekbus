@@ -1,5 +1,9 @@
 # Release notes
 
+## Not released yet
+
+- Updated Microsoft's Service Bus message library to 2.7.5.
+
 ## 0.7.1 (2026-12-25)
 
 - Built with .NET 11. PCs with a processor from before about 2013 are no longer supported.
