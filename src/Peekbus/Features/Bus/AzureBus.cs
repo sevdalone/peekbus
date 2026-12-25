@@ -20,6 +20,7 @@ public sealed class AzureBus : IBus
     private static readonly string[] Places = [".servicebus.windows.net", ".servicebus.usgovcloudapi.net", ".servicebus.chinacloudapi.cn"];
     private const int EmptyReadLimit = 3;
     private static readonly TimeSpan ReceiveWait = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PatientWait = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan SessionWait = TimeSpan.FromSeconds(10);
 
     private const int MostReaders = 64;
@@ -658,14 +659,16 @@ public sealed class AzureBus : IBus
         async Task Empty(ServiceBusReceiver receiver)
         {
             var emptyReads = 0;
+            var patient = receiver is not ServiceBusSessionReceiver && !entity.IsPartitioned;
             while (true)
             {
+                if (patient && !await HoldsNext(entity, shelf, cancel)) return;
                 await _pace.Take(BatchSize, cancel);
-                var batch = await receiver.ReceiveMessagesAsync(BatchSize, ReceiveWait, cancel);
+                var batch = await receiver.ReceiveMessagesAsync(BatchSize, patient ? PatientWait : ReceiveWait, cancel);
                 _pace.Settle(BatchSize, batch.Sum(Credits));
                 if (batch.Count == 0)
                 {
-                    if (receiver is ServiceBusSessionReceiver || ++emptyReads == EmptyReadLimit || !await HoldsActive(entity, shelf, cancel)) return;
+                    if (patient || receiver is ServiceBusSessionReceiver || ++emptyReads == EmptyReadLimit || !await HoldsActive(entity, shelf, cancel)) return;
                     continue;
                 }
                 emptyReads = 0;
@@ -685,12 +688,15 @@ public sealed class AzureBus : IBus
 
     private static bool IsActive(ServiceBusReceivedMessage message) => message.State == ServiceBusMessageState.Active;
 
-    private async Task<IReadOnlyList<ServiceBusReceivedMessage>> FirstMessages(BusEntity entity, Shelf shelf, CancellationToken cancel)
+    private async Task<bool> HoldsNext(BusEntity entity, Shelf shelf, CancellationToken cancel) =>
+        await FirstMessages(entity, shelf, cancel, 1) is [var next] && (IsActive(next) || await HoldsMore(entity, shelf, cancel));
+
+    private async Task<IReadOnlyList<ServiceBusReceivedMessage>> FirstMessages(BusEntity entity, Shelf shelf, CancellationToken cancel, int count = BatchSize)
     {
         await using var receiver = Receiver(entity, shelf, ServiceBusReceiveMode.PeekLock);
-        await _pace.Take(BatchSize, cancel);
-        var page = await receiver.PeekMessagesAsync(BatchSize, 0, cancel);
-        _pace.Settle(BatchSize, page.Sum(Credits));
+        await _pace.Take(count, cancel);
+        var page = await receiver.PeekMessagesAsync(count, 0, cancel);
+        _pace.Settle(count, page.Sum(Credits));
         return page;
     }
 

@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- Purge counts every deleted message when Service Bus answers slowly. Before, it could say 100 when it had deleted 150.
 - Updated Microsoft's Service Bus message library to 2.7.5.
 
 ## 0.7.1 (2026-12-25)
