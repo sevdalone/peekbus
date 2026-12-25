@@ -21,7 +21,7 @@ description: Free, open source desktop app for Azure Service Bus and RabbitMQ. R
 <section class="wrap story">
   <h2>From “why is this failing?” to fixed</h2>
   <div class="step">
-    <div><h3>See why they failed</h3><p>Dead letters are counted for every queue and subscription, and grouped by error. One click shows only the 171 payment timeouts. Looking for one order? Search its ID in all queues at once.</p></div>
+    <div><h3>See why they failed</h3><p>Dead letters are counted for every queue and subscription, and grouped by error, or by any field you pick. One click shows only the 171 payment timeouts. Looking for one order? Search its ID in all queues at once.</p></div>
     {{shot find 724 330 A list of dead letters with buttons for each error: PaymentGatewayTimeout 171, InvalidCurrency 22, CustomerNotFound 21}}
   </div>
   <div class="step flip">
@@ -52,6 +52,8 @@ description: Free, open source desktop app for Azure Service Bus and RabbitMQ. R
   <h2>Also in the box</h2>
   <dl>
     <div><dt>Flow map</dt><dd>See how topics, subscriptions, exchanges and queues connect, and trace an ID to where it waits.</dd></div>
+    <div><dt>Live view</dt><dd>On Service Bus, watch new messages show up as they arrive. The list keeps your place.</dd></div>
+    <div><dt>Export and import</dt><dd>Save messages to a file, and send them again later or to another queue.</dd></div>
     <div><dt>Send messages</dt><dd>Write a new one or copy an old one. On Service Bus, send it now, later or repeatedly.</dd></div>
     <div><dt>Compare</dt><dd>Put two messages side by side, or check what differs between your test and production namespaces.</dd></div>
     <div><dt>Settings and rules</dt><dd>Look up lock time, tries, expiry, forwarding and the rules that decide which messages arrive.</dd></div>
@@ -64,5 +66,7 @@ description: Free, open source desktop app for Azure Service Bus and RabbitMQ. R
   <h2>Install</h2>
   <p>Download, unpack, open. Peekbus is one native program and doesn’t need .NET. The downloads aren’t signed yet, so Windows and macOS ask once before the first start.</p>
   {{install}}
+  <p>Prefer Homebrew on your Mac?</p>
+  <pre><code>brew install --cask sevdalone/tap/peekbus</code></pre>
   <p>No broker at hand? Choose <strong>Open sample shop</strong> and try everything on made-up data.</p>
 </section>

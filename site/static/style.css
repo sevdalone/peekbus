@@ -60,7 +60,7 @@ code,pre{font-family:"Spline Sans Mono",ui-monospace,monospace;font-size:.9em}
 .more dl div{border-top:1px solid var(--line);padding-block:18px 22px}
 dt{font-weight:600;font-size:1.15rem}dd{margin:4px 0 0;color:var(--muted)}
 .install{padding-block:96px}
-.install h2{margin-bottom:14px}.install p{max-width:44rem}
+.install h2{margin-bottom:14px}.install p{max-width:44rem}.install pre{max-width:44rem}
 .table{overflow-x:auto;margin-block:20px 28px}
 table{border-collapse:collapse;width:100%;font-size:1rem;line-height:1.45}
 th,td{text-align:left;vertical-align:top;padding:12px 16px 12px 0;border-top:1px solid var(--line)}
