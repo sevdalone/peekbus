@@ -142,6 +142,7 @@ Press ⌘K (Ctrl K on Windows and Linux) and say what you want:
 | `find ORD-1 everywhere` | Searches every queue and subscription, dead letters first |
 | `send to refunds` | Starts a new message |
 | `export` | Saves the selected messages, or all in the list, to a file |
+| `import` | Sends the messages of an exported JSON file |
 | `compare` | Compares this connection with another one |
 | `removed messages` | Lists the copies you kept, when there are any |
 | `flow map` | Shows how topics, subscriptions and queues connect |
@@ -259,6 +260,23 @@ The panel says when something is missing: messages that aren't loaded yet, edits
 
 The file isn't encrypted. On a Mac and Linux, only your user account can open it at first. Delete it when you no longer need it.
 
+## Import messages
+
+Open the queue, or a subscription of the topic, that should get the messages. Choose **Import**, press ⌘I (Ctrl I), or type `import` in the command bar, and pick a JSON file that Peekbus exported. To copy messages from production to test, export them there, switch to the test connection and import the file.
+
+The review says how many messages go where. **Send to** picks another queue or topic of this connection. Nothing is sent until you confirm.
+
+- They arrive as new messages, with the body, subject, properties, session ID and correlation ID from the file. The time, the number of tries and the dead letter reason aren't sent.
+- On Service Bus each message gets a new ID, unless you tick **Keep the original message IDs**. That choice isn't offered where duplicate detection could drop them. On RabbitMQ the IDs stay the same.
+- Messages whose body was too long to export whole can't be imported. Neither can messages without a session ID, when the queue needs one. The review counts them.
+- Messages that were scheduled are sent right away.
+- Time to live isn't in the file, so the queue's own setting applies. Dates and GUIDs in properties become text.
+- If it stops halfway, choose **Import the rest**. If the connection broke at that moment, check the queue first, because the last few may have arrived.
+
+RabbitMQ imports go into queues, not exchanges. A file can be up to 256 MB. CSV files can't be imported, because spreadsheets change the messages.
+
+You can also write a file by hand: a list of objects that each have a `body`, such as `[{"body": {"id": 1}, "subject": "OrderPlaced", "properties": {"tenant": "a"}}]`.
+
 ### Edit many messages at once
 
 1. Select two or more dead letters and choose **Edit all**, or press Shift E.
@@ -322,6 +340,7 @@ You can compare Service Bus with Service Bus, and RabbitMQ with RabbitMQ. Peekbu
 | C | Compare the two selected messages |
 | S | Settings and rules of the open queue |
 | ⌘E / Ctrl E | Export messages |
+| ⌘I / Ctrl I | Import messages |
 | ⌘N / Ctrl N | New message |
 | ⌘, / Ctrl , | Settings |
 | ⌘Enter / Ctrl Enter | Send the message you are writing |

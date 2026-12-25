@@ -47,7 +47,7 @@
           <Button Grid.Column="2" x:Name="RunButton" Classes.primary="{Binding IsSafe}" Classes.destroy="{Binding IsDangerous}" Command="{Binding RunCommand}"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="{Binding RunIcon}" Size="14" /><TextBlock Text="{Binding RunLabel}" /></StackPanel></Button>
         </Grid>
         <Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsRunning}" />
-        <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding IsDone}"><Button x:Name="SendAgainButton" Command="{Binding SendAgainCommand}" Content="Send again" IsVisible="{Binding MaySendAgain}" /><Button Grid.Column="2" x:Name="DoneButton" Command="{Binding CloseCommand}" Content="Done" /></Grid>
+        <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding IsDone}"><Button x:Name="SendAgainButton" Command="{Binding SendAgainCommand}" Content="Send again" IsVisible="{Binding MaySendAgain}" /><Button x:Name="RestButton" Command="{Binding SendRestCommand}" Content="Import the rest" IsVisible="{Binding HasRest}" /><Button Grid.Column="2" x:Name="DoneButton" Command="{Binding CloseCommand}" Content="Done" /></Grid>
       </Panel>
     </Border>
   </Grid>

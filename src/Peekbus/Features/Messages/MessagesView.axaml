@@ -30,15 +30,16 @@
     <Style Selector=":is(UserControl).narrow Border#Selection Button"><Setter Property="Padding" Value="8,0" /></Style><Style Selector=":is(UserControl).narrow Button.crowded"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
   <Panel>
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" IsVisible="{Binding Messages.HasEntity}">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="32" Margin="18,12,18,0">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" Height="32" Margin="18,12,18,0">
         <DockPanel ToolTip.Tip="{Binding Messages.Entity.Key}">
           <TextBlock DockPanel.Dock="Left" Text="{Binding Messages.Title}" Classes="h1" TextTrimming="CharacterEllipsis" />
           <TextBlock Text="{Binding Messages.Subtitle}" Classes="muted" Margin="10,3,0,0" TextTrimming="CharacterEllipsis" />
         </DockPanel>
         <Button Grid.Column="1" Classes="small quiet" Command="{Binding PlanPurgeCommand}" IsVisible="{Binding Messages.CanPurge}" ToolTip.Tip="Delete every message in this tab. You review it first."><TextBlock Text="Purge all" Classes="muted" /></Button>
         <Button Grid.Column="2" x:Name="ExportButton" Classes="small quiet" Click="OnExportAsked" IsVisible="{Binding ShowsExport}" AutomationProperties.Name="Export messages"><StackPanel Orientation="Horizontal"><s:Icon Kind="download" Size="14" Classes="muted" /><TextBlock Text="Export" Classes="muted wide" Margin="6,0,0,0" /></StackPanel></Button>
-        <Button Grid.Column="3" x:Name="SettingsOf" Classes="small quiet" Command="{Binding ShowDetailsCommand}" ToolTip.Tip="Settings and rules (S)" AutomationProperties.Name="Settings and rules"><StackPanel Orientation="Horizontal"><s:Icon Kind="settings" Size="14" Classes="muted" /><TextBlock Text="Settings" Classes="muted wide" Margin="6,0,0,0" /></StackPanel></Button>
-        <Button Grid.Column="4" x:Name="NewMessageButton" Classes="small" Margin="6,0,0,0" Command="{Binding NewMessageCommand}" IsVisible="{Binding MayWrite}" ToolTip.Tip="{Binding NewMessageHint}" AutomationProperties.Name="New message"><StackPanel Orientation="Horizontal"><s:Icon Kind="pencil" Size="13" /><TextBlock Text="New message" Classes="wide" Margin="6,0,0,0" /></StackPanel></Button>
+        <Button Grid.Column="3" x:Name="ImportButton" Classes="small quiet" Click="OnImportAsked" IsVisible="{Binding MayImport}" AutomationProperties.Name="Import messages"><StackPanel Orientation="Horizontal"><s:Icon Kind="upload" Size="14" Classes="muted" /><TextBlock Text="Import" Classes="muted wide" Margin="6,0,0,0" /></StackPanel></Button>
+        <Button Grid.Column="4" x:Name="SettingsOf" Classes="small quiet" Command="{Binding ShowDetailsCommand}" ToolTip.Tip="Settings and rules (S)" AutomationProperties.Name="Settings and rules"><StackPanel Orientation="Horizontal"><s:Icon Kind="settings" Size="14" Classes="muted" /><TextBlock Text="Settings" Classes="muted wide" Margin="6,0,0,0" /></StackPanel></Button>
+        <Button Grid.Column="5" x:Name="NewMessageButton" Classes="small" Margin="6,0,0,0" Command="{Binding NewMessageCommand}" IsVisible="{Binding MayWrite}" ToolTip.Tip="{Binding NewMessageHint}" AutomationProperties.Name="New message"><StackPanel Orientation="Horizontal"><s:Icon Kind="pencil" Size="13" /><TextBlock Text="New message" Classes="wide" Margin="6,0,0,0" /></StackPanel></Button>
       </Grid>
       <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="18,6,18,0" IsVisible="{Binding !Messages.IsTopic}">
         <Grid ColumnDefinitions="Auto,Auto,*,Auto">

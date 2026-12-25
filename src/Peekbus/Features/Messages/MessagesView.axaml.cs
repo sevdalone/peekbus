@@ -28,6 +28,7 @@ public sealed partial class MessagesView : UserControl
         ExportFlyout.Content = _export;
         _export.Chosen += OnExport;
         ToolTip.SetTip(ExportButton, $"Save these messages to a file ({(OperatingSystem.IsMacOS() ? "⌘E" : "Ctrl E")})");
+        ToolTip.SetTip(ImportButton, $"Send the messages of an exported file ({(OperatingSystem.IsMacOS() ? "⌘I" : "Ctrl I")})");
         SearchBox.AddHandler(KeyDownEvent, OnSearchKey, RoutingStrategies.Tunnel);
     }
 
@@ -70,6 +71,20 @@ public sealed partial class MessagesView : UserControl
         if (chosen is null) return;
         if (chosen.TryGetLocalPath() is { } path) await export.Save(path, format, messages);
         else export.Refuse("Peekbus can only export to a folder on this computer.");
+    }
+
+    private void OnImportAsked(object? sender, RoutedEventArgs click) => AskImport();
+
+    public async void AskImport()
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top || DataContext is not ShellViewModel { CanImport: true } shell) return;
+        var chosen = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import messages", FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"], AppleUniformTypeIdentifiers = ["public.json"], MimeTypes = ["application/json"] }],
+        });
+        if (chosen.Count == 0) FocusTable();
+        else if (chosen[0].TryGetLocalPath() is { } path) await shell.Import(path);
+        else shell.Export.Refuse("Peekbus can only import a file from this computer.");
     }
 
     private void KeepFocus()

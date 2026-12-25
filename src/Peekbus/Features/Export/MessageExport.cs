@@ -66,11 +66,17 @@ public static partial class MessageExport
             Text("deadLetterDescription", message.DeadLetterDescription);
             json.WritePropertyName("properties");
             WriteProperties(json, message);
+            if (message.Properties.Any(p => !p.IsOwn))
+            {
+                json.WriteStartArray("brokerProperties");
+                foreach (var property in message.Properties.Where(p => !p.IsOwn)) json.WriteStringValue(property.Name);
+                json.WriteEndArray();
+            }
             json.WritePropertyName("body");
             var (body, isBase64) = Read(message);
             if (!isBase64 && IsStructure(message.Body.Span)) json.WriteRawValue(message.Body.Span, true);
             else json.WriteStringValue(body);
-            Text("bodyEncoding", isBase64 ? "base64" : "");
+            Text("bodyEncoding", Encoding(message, isBase64));
             if (message.IsCut) json.WriteNumber("bodyFullSize", message.FullSize);
             json.WriteEndObject();
             if (json.BytesPending > FlushAt) json.Flush();
@@ -97,11 +103,14 @@ public static partial class MessageExport
                 case decimal exact: json.WriteNumberValue(exact); break;
                 case double number when double.IsFinite(number): json.WriteNumberValue(number); break;
                 case float number when float.IsFinite(number): json.WriteNumberValue(number); break;
+                case JsonElement part: json.WriteRawValue(part.GetRawText()); break;
                 default: json.WriteStringValue(property.Value); break;
             }
         }
         json.WriteEndObject();
     }
+
+    private static string Encoding(BusMessage message, bool isBase64) => message.IsPlaceholder ? "unreadable" : isBase64 ? "base64" : "";
 
     private static bool IsStructure(ReadOnlySpan<byte> body)
     {
@@ -150,7 +159,7 @@ public static partial class MessageExport
                 message.Sequence.ToString(CultureInfo.InvariantCulture), message.IsTimed ? Time(message.Enqueued) : "", message.ScheduledFor is { } time ? Time(time) : "",
                 message.IsSubjectOwn ? message.Subject : "", message.MessageId, message.CorrelationId, message.SessionId, message.ContentType, message.ReplyTo, message.To, message.Exchange, message.RoutingKey, message.Origin,
                 message.DeliveryCount.ToString(CultureInfo.InvariantCulture), message.Error, message.DeadLetterReason, message.DeadLetterDescription,
-                Properties(message), body, isBase64 ? "base64" : "", message.IsCut ? message.FullSize.ToString(CultureInfo.InvariantCulture) : "",
+                Properties(message), body, Encoding(message, isBase64), message.IsCut ? message.FullSize.ToString(CultureInfo.InvariantCulture) : "",
             ];
             for (var i = 0; i < cells.Length; i++)
             {
@@ -168,7 +177,7 @@ public static partial class MessageExport
         if (message.Properties.Count == 0) return "";
         using var text = new MemoryStream();
         using (var json = new Utf8JsonWriter(text, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping })) WriteProperties(json, message);
-        return Encoding.UTF8.GetString(text.GetBuffer(), 0, (int)text.Length);
+        return System.Text.Encoding.UTF8.GetString(text.GetBuffer(), 0, (int)text.Length);
     }
 
     private static string Cell(string value)

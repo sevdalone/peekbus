@@ -386,6 +386,58 @@ public sealed class AzureBus : IBus
         return new SentAgain(sent, "");
     }
 
+    public async Task<SentAgain> SendAll(BusEntity target, IReadOnlyList<Outgoing> messages, bool keepsIds, IProgress<int> progress, CancellationToken cancel)
+    {
+        var sent = new List<int>();
+        var (refused, large, sending, problem, unsure) = (0, 0, 0, "", 0);
+        try
+        {
+            var written = new List<(int Place, ServiceBusMessage Message)>(messages.Count);
+            for (var i = 0; i < messages.Count; i++)
+                try
+                {
+                    written.Add((i, Write(keepsIds ? messages[i] : messages[i] with { MessageId = "" }, 0, 1)));
+                }
+                catch (ArgumentException)
+                {
+                    refused++;
+                }
+            await using var sender = _client.CreateSender(target.SendTarget);
+            foreach (var chunk in target.IsPartitioned ? written.GroupBy(w => w.Message.SessionId ?? "").SelectMany(g => ChunkBySize(g, w => SizeOf(w.Message))) : ChunkBySize(written, w => SizeOf(w.Message)))
+            {
+                await _pace.Take(chunk.Sum(w => (SizeOf(w.Message) + CreditBytes - 1) / CreditBytes), cancel);
+                sending = chunk.Count;
+                try
+                {
+                    await sender.SendMessagesAsync(chunk.Select(w => w.Message), CancellationToken.None);
+                    sent.AddRange(chunk.Select(w => w.Place));
+                }
+                catch (ServiceBusException failure) when (failure.Reason == ServiceBusFailureReason.MessageSizeExceeded && chunk.Count == 1)
+                {
+                    large++;
+                }
+                sending = 0;
+                progress.Report(sent.Count);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            problem = "Stopped before finishing.";
+        }
+        catch (Exception failure) when (failure is ServiceBusException or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+        {
+            problem = FirstLine(failure);
+            if (failure is TimeoutException or ServiceBusException { Reason: ServiceBusFailureReason.ServiceTimeout or ServiceBusFailureReason.ServiceCommunicationProblem or ServiceBusFailureReason.GeneralError }) unsure = sending;
+        }
+        return new SentAgain(sent, string.Join(" ", new[]
+        {
+            large > 0 ? $"{Plans.ActionPlan.Messages(large)} {(large == 1 ? "is" : "are")} too large for this namespace." : "",
+            refused > 0 ? $"Service Bus doesn’t accept the ID or another detail of {Plans.ActionPlan.Messages(refused)}." : "",
+            problem,
+            unsure > 0 ? $"The last {Plans.ActionPlan.Messages(unsure)} may have arrived, so check before you try again." : "",
+        }.Where(t => t.Length > 0))) { Unsure = unsure };
+    }
+
     private async Task<BatchOutcome> Sweep(
         BusEntity entity, IReadOnlyCollection<long> sequences, bool byPartition, IProgress<int> progress,
         Func<ServiceBusReceiver, IReadOnlyList<ServiceBusReceivedMessage>, Task<int>> act, CancellationToken cancel)
@@ -522,7 +574,7 @@ public sealed class AzureBus : IBus
         if (message.ReplyTo.Length > 0) written.ReplyTo = message.ReplyTo;
         if (message.ReplyToSessionId.Length > 0) written.ReplyToSessionId = message.ReplyToSessionId;
         if (message.To.Length > 0) written.To = message.To;
-        foreach (var (name, value) in message.Properties) written.ApplicationProperties[name] = value;
+        foreach (var (name, value) in message.Properties) written.ApplicationProperties[name] = value is System.Text.Json.JsonElement part ? part.GetRawText() : value;
         return written;
     }
 
@@ -552,14 +604,16 @@ public sealed class AzureBus : IBus
 
     private static string PartitionOf(ServiceBusReceivedMessage message) => message.PartitionKey ?? message.SessionId ?? "";
 
-    private static IEnumerable<List<ServiceBusReceivedMessage>> ChunkBySize(IEnumerable<ServiceBusReceivedMessage> messages)
+    private static IEnumerable<List<ServiceBusReceivedMessage>> ChunkBySize(IEnumerable<ServiceBusReceivedMessage> messages) => ChunkBySize(messages, SizeOf);
+
+    private static IEnumerable<List<T>> ChunkBySize<T>(IEnumerable<T> messages, Func<T, int> sizeOf)
     {
         const int maximumBytes = 160 * 1024;
-        var chunk = new List<ServiceBusReceivedMessage>();
+        var chunk = new List<T>();
         var bytes = 0;
         foreach (var message in messages)
         {
-            var size = SizeOf(message);
+            var size = sizeOf(message);
             if (chunk.Count > 0 && bytes + size > maximumBytes)
             {
                 yield return chunk;
@@ -572,6 +626,8 @@ public sealed class AzureBus : IBus
     }
 
     private static int Credits(ServiceBusReceivedMessage message) => (SizeOf(message) + CreditBytes - 1) / CreditBytes;
+
+    private static int SizeOf(ServiceBusMessage message) => 1024 + message.Body.ToMemory().Length + message.ApplicationProperties.Sum(p => (p.Key.Length + (p.Value?.ToString()?.Length ?? 0)) * 2);
 
     private static int SizeOf(ServiceBusReceivedMessage message)
     {
@@ -751,15 +807,18 @@ public sealed class AzureBus : IBus
     {
         var raw = message.GetRawAmqpMessage().Body;
         var isData = raw.TryGetData(out _);
+        object? value = null;
+        var isShown = isData || raw.TryGetValue(out value);
         ReadOnlyMemory<byte> body = isData
             ? message.Body.ToMemory()
-            : System.Text.Encoding.UTF8.GetBytes(raw.TryGetValue(out var value) ? value?.ToString() ?? "" : "This message holds an AMQP sequence, which Peekbus can't show yet.");
+            : System.Text.Encoding.UTF8.GetBytes(isShown ? value?.ToString() ?? "" : "This message holds an AMQP sequence, which Peekbus can't show yet.");
         return new BusMessage
         {
             Sequence = message.SequenceNumber,
             Enqueued = message.EnqueuedTime,
             Body = body,
             IsEditable = isData,
+            IsPlaceholder = !isShown,
             Subject = message.Subject ?? "",
             MessageId = message.MessageId ?? "",
             CorrelationId = message.CorrelationId ?? "",

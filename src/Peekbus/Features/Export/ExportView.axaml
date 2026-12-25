@@ -4,7 +4,7 @@
     <TextBlock Text="{Binding Title}" Classes="strong" />
     <TextBlock Text="The file holds the full contents. Anyone who can open it can read them." Classes="muted wrap" Margin="0,4,0,0" />
     <TextBlock x:Name="LimitText" Text="{Binding Limits}" Classes="caution wrap" Margin="0,8,0,0" IsVisible="{Binding Limits.Length}" />
-    <Button x:Name="JsonButton" Height="46" Margin="0,12,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnJson" AutomationProperties.Name="Export as JSON"><StackPanel Spacing="1"><TextBlock Text="JSON" /><TextBlock Text="Everything, for scripts and other tools" Classes="muted" FontSize="12" FontWeight="Normal" /></StackPanel></Button>
+    <Button x:Name="JsonButton" Height="46" Margin="0,12,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnJson" AutomationProperties.Name="Export as JSON"><StackPanel Spacing="1"><TextBlock Text="JSON" /><TextBlock Text="Everything. Peekbus can import it again." Classes="muted" FontSize="12" FontWeight="Normal" /></StackPanel></Button>
     <Button x:Name="CsvButton" Height="46" Margin="0,6,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCsv" AutomationProperties.Name="Export as CSV"><StackPanel Spacing="1"><TextBlock Text="CSV" /><TextBlock Text="One row per message, for a spreadsheet" Classes="muted" FontSize="12" FontWeight="Normal" /></StackPanel></Button>
   </StackPanel>
 </UserControl>

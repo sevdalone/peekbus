@@ -232,6 +232,19 @@ public sealed class SampleBus : IBus
         return Task.FromResult(new SentAgain([.. Enumerable.Range(0, copies.Count)], ""));
     }
 
+    public Task<SentAgain> SendAll(BusEntity target, IReadOnlyList<Outgoing> messages, bool keepsIds, IProgress<int> progress, CancellationToken cancel)
+    {
+        lock (_gate)
+            foreach (var message in messages)
+            {
+                var written = Write(message, keepsIds ? message.IdFor(0, 1) : Guid.NewGuid().ToString("N"), null);
+                if (target.Kind == EntityKind.Queue) _messages[(target.Key, Shelf.Active)].Add(written);
+                else Fan(target.SendTarget, written);
+            }
+        progress.Report(messages.Count);
+        return Task.FromResult(new SentAgain([.. Enumerable.Range(0, messages.Count)], ""));
+    }
+
     private List<BusMessage> Take(BusEntity entity, IReadOnlyCollection<long> sequences)
     {
         var wanted = sequences.ToHashSet();

@@ -90,6 +90,7 @@ public sealed class BusMessage
     public string DeadLetterReason { get; init; } = "";
     public string DeadLetterDescription { get; init; } = "";
     public bool IsEditable { get; init; } = true;
+    public bool IsPlaceholder { get; init; }
     public IReadOnlyList<MessageProperty> Properties { get; init; } = [];
 
     public string Text => _text ??= Encoding.UTF8.GetString(Body.Span);

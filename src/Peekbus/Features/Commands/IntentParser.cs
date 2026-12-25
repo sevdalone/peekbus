@@ -9,6 +9,7 @@ public sealed record CommandContext(IReadOnlyList<BusEntity> Entities, string Cu
     public IReadOnlyList<Connection> OtherConnections { get; init; } = [];
     public string UnlockLabel { get; init; } = "";
     public bool CanExport { get; init; }
+    public bool CanImport { get; init; }
     public bool CanCompare { get; init; }
     public bool HasRemoved { get; init; }
 }
@@ -70,7 +71,7 @@ public static class IntentParser
             .Select(e => Open(e, Shelf.DeadLetters));
         var current = Current(context);
         var here = current is { DeadLetters: > 0, MayFix: true } ? [Resend(current, MessageFilter.None)] : Array.Empty<Suggestion>();
-        return [.. worst, .. here, .. AllActions(context).Where(a => a.Intent is not (Intent.AiApps or Intent.Export or Intent.CompareConnections))];
+        return [.. worst, .. here, .. AllActions(context).Where(a => a.Intent is not (Intent.AiApps or Intent.Export or Intent.Import or Intent.CompareConnections))];
     }
 
     private static IEnumerable<Suggestion> AllActions(CommandContext context) =>
@@ -78,6 +79,7 @@ public static class IntentParser
         .. context.IsUnlocked ? [new("Make read-only", "Block changes to this connection", "lock", new Intent.MakeReadOnly())]
             : context.UnlockLabel.Length > 0 ? new Suggestion[] { new(context.UnlockLabel, "Allow send, resend, delete and purge", "lock-open", new Intent.Unlock()) } : [],
         .. context.CanExport ? new Suggestion[] { new("Export messages", "Save these messages to a JSON or CSV file", "download", new Intent.Export()) } : [],
+        .. context.CanImport ? new Suggestion[] { new("Import messages", "Send the messages of an exported JSON file", "upload", new Intent.Import()) } : [],
         new("Ask AI", "Ask about queues, errors and messages in plain words", "message-question", new Intent.Ask("")),
         new("Flow map", "See how topics, subscriptions and queues connect", "route", new Intent.FlowMap()),
         .. context.HasRemoved ? new Suggestion[] { new("Removed messages", "Copies of what you deleted or purged here", "history", new Intent.RemovedMessages()) } : [],

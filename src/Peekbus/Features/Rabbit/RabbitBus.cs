@@ -358,23 +358,43 @@ public sealed class RabbitBus : IBus
         return new BatchOutcome(tally.Done, 0, 0, tally.Problem.Length > 0 ? tally.Problem : "Stopped before finishing.");
     }
 
-    public async Task<SentAgain> SendAgain(BusEntity entity, IReadOnlyList<ReadOnlyMemory<byte>> copies, IProgress<int> progress, CancellationToken cancel)
+    public Task<SentAgain> SendAgain(BusEntity entity, IReadOnlyList<ReadOnlyMemory<byte>> copies, IProgress<int> progress, CancellationToken cancel) => PublishAll(copies.Count, i =>
+    {
+        var (properties, body) = RabbitCopy.Unpack(copies[i]);
+        return new Parcel(entity.Name, Fresh(properties, entity.IsDeadLetterQueue), body);
+    }, progress, cancel);
+
+    public async Task<SentAgain> SendAll(BusEntity target, IReadOnlyList<Outgoing> messages, bool keepsIds, IProgress<int> progress, CancellationToken cancel)
+    {
+        if (target.Kind != EntityKind.Queue) throw new NotSupportedException("Peekbus imports into queues only on RabbitMQ.");
+        var fitting = Enumerable.Range(0, messages.Count).Where(i => RabbitOutgoing.Fits(messages[i])).ToList();
+        var answer = await PublishAll(fitting.Count, i => new Parcel(target.Name, RabbitOutgoing.Properties(messages[fitting[i]]), messages[fitting[i]].Body), progress, cancel);
+        var refused = messages.Count - fitting.Count;
+        return answer with
+        {
+            Sent = [.. answer.Sent.Select(i => fitting[i])],
+            Problem = refused == 0 ? answer.Problem : $"RabbitMQ doesn’t accept the ID or another detail of {Plans.ActionPlan.Messages(refused)}. {answer.Problem}".Trim(),
+        };
+    }
+
+    private async Task<SentAgain> PublishAll(int count, Func<int, Parcel> parcelAt, IProgress<int> progress, CancellationToken cancel)
     {
         var sent = new List<int>();
         var tally = new Tally();
+        var sending = 0;
         try
         {
-            for (var at = 0; at < copies.Count;)
+            for (var at = 0; at < count;)
             {
                 if (cancel.IsCancellationRequested) return new SentAgain(sent, "Stopped before finishing.");
                 var first = at;
                 var parcels = new List<Parcel>();
-                for (var bytes = 0L; at < copies.Count && parcels.Count < Window && bytes < WindowBytes; at++)
+                for (var bytes = 0L; at < count && parcels.Count < Window && bytes < WindowBytes; at++)
                 {
-                    var (properties, body) = RabbitCopy.Unpack(copies[at]);
-                    parcels.Add(new Parcel(entity.Name, Fresh(properties, entity.IsDeadLetterQueue), body));
-                    bytes += body.Length;
+                    parcels.Add(parcelAt(at));
+                    bytes += parcels[^1].Body.Length;
                 }
+                sending = parcels.Count;
                 var answers = await _line.Publish(parcels);
                 tally.NoQueue += answers.Count(a => a == Delivery.NoQueue);
                 tally.Refused += answers.Count(a => a == Delivery.Refused);
@@ -383,9 +403,13 @@ public sealed class RabbitBus : IBus
                 if (tally.Problem.Length > 0) break;
             }
         }
+        catch (RabbitUnreachable away)
+        {
+            return new SentAgain(sent, away.Message);
+        }
         catch (RabbitException broken)
         {
-            return new SentAgain(sent, $"{broken.Message} The last {Plans.ActionPlan.Messages(Window)} may have arrived, so check before you try again.");
+            return new SentAgain(sent, $"{broken.Message} The last {Plans.ActionPlan.Messages(sending)} may have arrived, so check before you try again.") { Unsure = sending };
         }
         return new SentAgain(sent, tally.Problem);
     }

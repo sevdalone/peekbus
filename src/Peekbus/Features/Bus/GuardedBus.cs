@@ -69,6 +69,12 @@ public sealed class GuardedBus(IBus inner, WriteLock writeLock) : IBus
         return inner.SendAgain(entity, copies, progress, cancel);
     }
 
+    public Task<SentAgain> SendAll(BusEntity target, IReadOnlyList<Outgoing> messages, bool keepsIds, IProgress<int> progress, CancellationToken cancel)
+    {
+        writeLock.Demand();
+        return inner.SendAll(target, messages, keepsIds, progress, cancel);
+    }
+
     public Task<IReadOnlyList<Described>> Describe(CancellationToken cancel) => inner.Describe(cancel);
 
     public Task<OneDescribed> DescribeOne(BusEntity entity, CancellationToken cancel) => inner.DescribeOne(entity, cancel);

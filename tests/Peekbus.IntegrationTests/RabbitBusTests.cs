@@ -3,6 +3,8 @@ using System.Text;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Peekbus.Features.Bus;
+using Peekbus.Features.Export;
+using Peekbus.Features.Import;
 using Peekbus.Features.Rabbit;
 
 namespace Peekbus.IntegrationTests;
@@ -205,6 +207,23 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         var back = await bus.Peek(await Listed(bus, failed.Name, 90), Shelf.DeadLetters, 0, 1000, default);
         Assert.Equal(before.Select(m => (m.MessageId, m.FullSize, m.Text, m.Subject, m.Origin, m.DeadLetterReason)).Order(), back.Select(m => (m.MessageId, m.FullSize, m.Text, m.Subject, m.Origin, m.DeadLetterReason)).Order());
         Assert.All(back, m => Assert.Equal(["attempt", "deep", "rate", "tenant", "vip"], m.Properties.Where(p => p.IsOwn).Select(p => p.Name).Order()));
+    }
+
+    [Fact]
+    public async Task An_exported_file_arrives_whole_in_another_queue()
+    {
+        await using var bus = current.Bus();
+        var (work, failed) = await Failures(bus, "quorum", 70);
+        var before = await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default);
+        using var file = new MemoryStream();
+        MessageExport.Write(file, ExportFormat.Json, before);
+        var target = (await bus.ListEntities(null, default)).Single(e => e.Name == work && e.Kind == EntityKind.Queue);
+        var sent = await bus.SendAll(target, MessageFile.Read("orders.json", file.ToArray()).Messages, true, Quiet, default);
+        Assert.Equal((70, ""), (sent.Sent.Count, sent.Problem));
+        var back = await bus.Peek(await Listed(bus, work, 70), Shelf.Active, 0, 1000, default);
+        Assert.Equal(before.Select(m => (m.MessageId, m.Text, m.Subject)), back.Select(m => (m.MessageId, m.Text, m.Subject)));
+        Assert.All(back, m => Assert.Equal(["attempt 2", """deep {"a":[1,"b"]}""", "rate 1.5", "tenant norð", "vip True"], m.Properties.Where(p => p.IsOwn).Select(p => $"{p.Name} {p.Value}").Order(StringComparer.Ordinal)));
+        Assert.All(back, m => Assert.DoesNotContain(m.Properties, p => p.Name.StartsWith("x-death", StringComparison.Ordinal)));
     }
 
     [Fact]

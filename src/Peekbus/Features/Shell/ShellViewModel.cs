@@ -10,6 +10,7 @@ using Peekbus.Features.Connections;
 using Peekbus.Features.Entities;
 using Peekbus.Features.EntitySettings;
 using Peekbus.Features.Export;
+using Peekbus.Features.Import;
 using Peekbus.Features.Flow;
 using Peekbus.Features.Docker;
 using Peekbus.Features.Messages;
@@ -98,7 +99,7 @@ public sealed partial class ShellViewModel : ObservableObject
         };
         Tree.Hovered += entity => _ = _bus?.Warm(entity, BestShelf(entity));
         Commands = new CommandBarViewModel(() => new CommandContext(_entities, Messages.Entity?.Key ?? "", _writeLock.IsOpen)
-            { OtherConnections = OtherConnections, UnlockLabel = _writeLock.IsBarred ? "" : _writeLock.UnlockLabel, CanExport = CanExport, CanCompare = CanCompare, HasRemoved = HasRemoved }, intent => _ = Run(intent));
+            { OtherConnections = OtherConnections, UnlockLabel = _writeLock.IsBarred ? "" : _writeLock.UnlockLabel, CanExport = CanExport, CanImport = CanImport, CanCompare = CanCompare, HasRemoved = HasRemoved }, intent => _ = Run(intent));
         Messages.BulkApplied += () =>
         {
             if (Plan is { IsReviewing: true, Plan.Action: PlanAction.Resend }) FollowSelection();
@@ -114,6 +115,7 @@ public sealed partial class ShellViewModel : ObservableObject
                 ShowSubscriptions();
                 OnPropertyChanged(nameof(NewMessageHint));
                 OnPropertyChanged(nameof(MayWrite));
+                OnPropertyChanged(nameof(MayImport));
                 ShowReading();
             }
         };
@@ -231,6 +233,8 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsShowingDetails => Details is not null && Plan is null && IsReadingEntity;
     public bool IsInspecting => Plan is null && Compose is null && !IsShowingDetails;
     public bool MayWrite => Messages.Entity is { MaySend: true };
+    public bool MayImport => Messages.Entity is { MaySend: true } entity && (!entity.IsRabbit || entity.Kind == EntityKind.Queue);
+    public bool CanImport => MayImport && IsReadingEntity && IsWorking && _bus is not null && Plan is not { IsRunning: true };
     private bool NeedsUnlockToRead => Messages.Entity?.ReadCost == ReadCost.UsesDelivery && !IsUnlocked;
     public string ReadLabel => NeedsUnlockToRead ? _writeLock.UnlockLabel : Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Read once" : "Read messages";
     public string ReadNote => NeedsUnlockToRead && _writeLock.IsBarred ? $"Reading this queue can lose messages, and changes are off for {ConnectionName}." : Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Peekbus asks again before every read of this queue." : $"Peekbus won’t ask again until you leave {ConnectionName}.";
@@ -256,6 +260,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public event Action<Look>? LookChosen;
     public event Action<DeadLetterAlert>? Alerted;
     public event Action? ExportAsked;
+    public event Action? ImportAsked;
 
     partial void OnEverywhereChanged(EverywhereViewModel? value)
     {
@@ -583,7 +588,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private async Task RefreshAfterChange(PlanViewModel done)
     {
-        var isSendAgain = done.Plan.Action == PlanAction.SendAgain;
+        var isSendAgain = done.Plan.Action is PlanAction.SendAgain or PlanAction.Import;
         HasRemoved = Connection is { } connection && _store.CopiesOf(connection).Any;
         if (Removed is { } removed) _ = removed.Read();
         if (done is { Plan.Action: PlanAction.Resend, DoneCount: > 0 } && Messages.Entity?.Key == done.Plan.Entity.Key) Messages.EndBulk(true);
@@ -594,7 +599,7 @@ public sealed partial class ShellViewModel : ObservableObject
                 Messages.RemoveRows(done.Plan.Action == PlanAction.Purge ? [.. Messages.Rows.Select(r => r.Message.Key)] : done.Sequences);
         }
         await (isSendAgain || done.Plan.Target is not null ? RefreshCounts() : Recount(done.Plan.Entity));
-        if (Messages.Entity?.Key == done.Plan.Entity.Key && await Messages.Reload(true) && await Messages.Whole) Messages.ForgetMissingEdits();
+        if ((Messages.Entity?.Key == done.Plan.Entity.Key || done.Plan.Action == PlanAction.Import && Messages.Entity?.SendTarget == done.Plan.Entity.SendTarget) && await Messages.Reload(true) && await Messages.Whole) Messages.ForgetMissingEdits();
     }
 
     public Task RefreshCounts() => _refresh is { IsCompleted: false } running ? running : _refresh = ReadCounts();
@@ -945,20 +950,51 @@ public sealed partial class ShellViewModel : ObservableObject
         return [.. edited.Select(r => new Edit(r.Message.Key, edited.Count > 1 && r.Bulk is { IsChange: true } ? "" : InspectorViewModel.Format(r.Message), edits[r.Message.Key]))];
     }
 
+    private static ResendTarget Choice(BusEntity target) => new(target.Key, Plain.Show(target.Name), target.Kind == EntityKind.Queue ? "" : "topic", target.Kind == EntityKind.Queue ? "inbox" : "waypoints");
+
+    public async Task Import(string path)
+    {
+        if (!CanImport || Messages.Entity is not { } entity) return;
+        var bus = _bus;
+        MessageFile file;
+        try
+        {
+            file = await Task.Run(() => MessageFile.Open(path));
+        }
+        catch (UnreadableFileException failure)
+        {
+            Export.Refuse(failure.Message);
+            return;
+        }
+        if (bus != _bus || !CanImport) return;
+        Export.Dismiss();
+        PlanImport(file, new BusEntity(entity.Kind == EntityKind.Subscription ? EntityKind.Topic : entity.Kind, entity.SendTarget).Key);
+    }
+
+    private void PlanImport(MessageFile file, string chosen)
+    {
+        var targets = ActionPlan.Targets(_entities).ToList();
+        if (!targets.Any(t => t.Key == chosen) && _entities.FirstOrDefault(e => e.Kind != EntityKind.Subscription && e.Key == chosen) is { } own) targets.Add(own);
+        if (targets.FirstOrDefault(t => t.Key == chosen) is not { } target) return;
+        Review(ActionPlan.Import(file, target, _entities), [], others: [.. targets.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)], file: file);
+    }
+
     private IReadOnlyList<ResendTarget> TargetsFor(BusEntity entity, IReadOnlyList<BusEntity> others)
     {
         List<ResendTarget> targets =
         [
             entity.IsRabbit ? new("", "Where they came from", "", "arrow-right") : new("", Plain.Show(entity.SendTarget), "where they came from", entity.Kind == EntityKind.Queue ? "inbox" : "waypoints"),
-            .. others.OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).Select(o => new ResendTarget(o.Key, Plain.Show(o.Name), o.Kind == EntityKind.Queue ? "" : "topic", o.Kind == EntityKind.Queue ? "inbox" : "waypoints")),
+            .. others.OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).Select(Choice),
         ];
-        return Plan is { } open && open.Targets.SequenceEqual(targets) ? open.Targets : targets;
+        return SameList(targets);
     }
+
+    private IReadOnlyList<ResendTarget> SameList(IReadOnlyList<ResendTarget> targets) => Plan is { } open && open.Targets.SequenceEqual(targets) ? open.Targets : targets;
 
     private string PlaceOf(Connection connection) =>
         Connections.Any(c => c.Id != connection.Id && c.Name == connection.Name && c.Host != connection.Host) ? $"{connection.Name} ({connection.Host})" : connection.Name;
 
-    private void Review(ActionPlan plan, IReadOnlyList<long> targets, IReadOnlyList<Edit>? edits = null, IReadOnlyList<BusEntity>? others = null, KeptBatch? batch = null)
+    private void Review(ActionPlan plan, IReadOnlyList<long> targets, IReadOnlyList<Edit>? edits = null, IReadOnlyList<BusEntity>? others = null, KeptBatch? batch = null, MessageFile? file = null)
     {
         if (_bus is null || Connection is not { } connection || Plan is { IsRunning: true }) return;
         var review = new PlanViewModel(PlaceOf(connection), plan, targets, edits ?? [], _bus, _writeLock)
@@ -969,17 +1005,23 @@ public sealed partial class ShellViewModel : ObservableObject
             KeepsCopy = Plan is { IsReviewing: true, KeepsCopy: true },
             Copies = _store.CopiesOf(connection),
             Batch = batch,
-            Targets = others is null ? [] : TargetsFor(plan.Entity, others),
+            File = file,
+            Targets = others is null ? [] : file is not null ? SameList([.. others.Select(Choice)]) : TargetsFor(plan.Entity, others),
             HoldReason = plan.Action == PlanAction.Resend ? Messages.Bulk?.HoldReason ?? "" : "",
         };
-        review.TargetChosen += PlanResend;
+        review.TargetChosen += key =>
+        {
+            if (file is null) PlanResend(key);
+            else PlanImport(file, key);
+        };
+        review.RestAsked += rest => PlanImport(rest, plan.Entity.Key);
         review.SendAgainAsked += id => _ = SendAgain(connection, id);
         review.Unlocked += ShowLock;
         review.SettingsAsked += ShowSettings;
         review.Closed += changed =>
         {
             Plan = null;
-            if (changed && plan.Action != PlanAction.SendAgain) Messages.CheckAll(false);
+            if (changed && plan.Action is not (PlanAction.SendAgain or PlanAction.Import)) Messages.CheckAll(false);
         };
         review.PropertyChanged += (_, change) =>
         {
@@ -1258,6 +1300,9 @@ public sealed partial class ShellViewModel : ObservableObject
                 break;
             case Intent.Export:
                 ExportAsked?.Invoke();
+                break;
+            case Intent.Import:
+                ImportAsked?.Invoke();
                 break;
             case Intent.Refresh:
                 await Refresh();

@@ -16,7 +16,7 @@ Peekbus is a free, open source desktop explorer for **Azure Service Bus** and **
 - **Compare two messages.** See which body lines, properties and details differ, side by side.
 - **Look up settings and rules.** See lock time, tries, expiry, forwarding, and the rules or bindings that decide which messages arrive.
 - **Undo a delete or purge.** Tick **Keep a copy for 7 days** in the review, and you can send those messages again later. The copies are encrypted and stay on your computer.
-- **Export them.** Save the messages you pick to a JSON or CSV file.
+- **Export and import.** Save the messages you pick to a JSON or CSV file. Import the JSON file into another queue or topic, for example from production to test.
 - **Send messages.** Write a new one or copy an old one. On Service Bus, send it now, at a set time, or repeatedly. On RabbitMQ, send it to a queue or an exchange and see which queues get it.
 - **See the flow.** One map shows how messages travel: topics, subscriptions and queues on Service Bus, exchanges and queues on RabbitMQ. Trace an ID to where it is waiting.
 - **Compare two connections.** See which queues, topics, subscriptions and rules are missing or set differently, for example between test and production. It only reads settings, never messages.

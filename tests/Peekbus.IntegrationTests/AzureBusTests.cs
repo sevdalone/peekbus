@@ -3,6 +3,8 @@ using Azure.Messaging.ServiceBus.Administration;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Networks;
 using Peekbus.Features.Bus;
+using Peekbus.Features.Export;
+using Peekbus.Features.Import;
 using Testcontainers.MsSql;
 using Testcontainers.ServiceBus;
 
@@ -291,6 +293,42 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.Equal(12, copies.Count);
         Assert.Equal(12, (await bus.SendAgain(queue, copies, Quiet, default)).Sent.Count);
         Assert.Equal(["s0", "s1", "s2"], (await bus.Peek(queue, Shelf.Active, 0, 20, default)).Select(m => m.SessionId).Distinct().Order());
+    }
+
+    [Fact]
+    public async Task An_exported_file_arrives_whole_in_another_queue()
+    {
+        var queue = await DeadQueue(120);
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 200, default);
+        using var file = new MemoryStream();
+        MessageExport.Write(file, ExportFormat.Json, dead);
+        var messages = MessageFile.Read("orders.json", file.ToArray()).Messages;
+        var target = new BusEntity(EntityKind.Queue, Name("import"));
+        await _admin.CreateQueueAsync(target.Name);
+        var kept = await bus.SendAll(target, [.. messages, new Outgoing("x"u8.ToArray()) { MessageId = new string('x', 200) }], true, Quiet, default);
+        Assert.Equal(120, kept.Sent.Count);
+        Assert.Contains("doesn’t accept", kept.Problem);
+        var back = await bus.Peek(target, Shelf.Active, 0, 200, default);
+        Assert.Equal(dead.Select(m => (m.Text, m.Subject, m.MessageId, m.CorrelationId)), back.Select(m => (m.Text, m.Subject, m.MessageId, m.CorrelationId)));
+        Assert.All(back, m => Assert.Equal(("Source", "test"), (Assert.Single(m.Properties).Name, m.Properties[0].Value)));
+        Assert.Equal(2, (await bus.SendAll(target, [.. messages.Take(2)], false, Quiet, default)).Sent.Count);
+        Assert.Equal(120, (await bus.Peek(target, Shelf.Active, 0, 200, default)).Count(m => m.MessageId.StartsWith('m')));
+    }
+
+    [Fact]
+    public async Task Importing_large_messages_and_sessions_works()
+    {
+        var name = Name("import");
+        await _admin.CreateQueueAsync(new CreateQueueOptions(name) { RequiresSession = true });
+        var target = new BusEntity(EntityKind.Queue, name) { RequiresSession = true };
+        await using var bus = Bus();
+        var messages = Enumerable.Range(0, 30).Select(i => new Outgoing(new byte[i == 3 ? 200_000 : 20_000]) { SessionId = $"s{i % 3}", MessageId = $"m{i}" }).ToList();
+        var sent = await bus.SendAll(target, messages, true, Quiet, default);
+        Assert.Equal((30, ""), (sent.Sent.Count, sent.Problem));
+        var gone = new BusEntity(EntityKind.Queue, Name("missing"));
+        var refused = await bus.SendAll(gone, messages, true, Quiet, default);
+        Assert.Equal((0, 0, false), (refused.Sent.Count, refused.Unsure, refused.Problem.Length == 0));
     }
 
     [Fact]

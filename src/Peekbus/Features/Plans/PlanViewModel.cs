@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Peekbus.Features.Bus;
+using Peekbus.Features.Import;
 using Peekbus.Features.Messages;
 using Peekbus.Features.Removed;
 using Peekbus.Features.Shell;
@@ -55,7 +56,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [ObservableProperty]
     private string _progressText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShownCaution), nameof(ShowsOff), nameof(Title), nameof(MaySendAgain), nameof(OffersTargets), nameof(HasTargetNote))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShownCaution), nameof(ShowsOff), nameof(Title), nameof(MaySendAgain), nameof(HasRest), nameof(OffersTargets), nameof(HasTargetNote))]
     private string _resultTitle = "";
 
     [ObservableProperty]
@@ -67,7 +68,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public ActionPlan Plan => plan;
     public IReadOnlyList<ResendTarget> Targets { get; init; } = [];
     public bool OffersTargets => Targets.Count > 1 && !IsDone;
-    public bool HasTargetNote => plan.Target is not null && !IsDone;
+    public bool HasTargetNote => plan is { Target: not null, Action: PlanAction.Resend } && !IsDone;
     public string TargetNote => plan.Target is null ? "" : plan.Entity.IsRabbit ? "Not back to where they came from" : $"Not to {Plain.Show(plan.Entity.SendTarget)}, where they came from";
     public ResendTarget? Target
     {
@@ -85,6 +86,9 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public bool TakesFocus { get; init; } = true;
     public Copies? Copies { get; init; }
     public KeptBatch? Batch { get; init; }
+    public MessageFile? File { get; init; }
+    public MessageFile? Rest { get; private set; }
+    public bool HasRest => IsDone && Rest is not null;
     public string KeptId { get; private set; } = "";
     public string Title => IsDone ? ResultTitle : plan.Title;
     public string Place => $"in {place}";
@@ -108,7 +112,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public IReadOnlyList<EditedLine> EditedLines { get; } = edits.Count == 1 ? Preview(Compare(edits[0])) : [];
     private readonly int _changedLines = edits.Count == 1 ? Compare(edits[0]).Count : 0;
     public string RunLabel => IsLocked && plan.Count > 0 ? writeLock.UnlockLabel : plan.Title;
-    public string RunIcon => IsLocked && plan.Count > 0 ? writeLock.UnlockIcon : plan.Removes ? "trash-2" : "send";
+    public string RunIcon => IsLocked && plan.Count > 0 ? writeLock.UnlockIcon : plan.Removes ? "trash-2" : plan.Action == PlanAction.Import ? "upload" : "send";
 
     public event Action<bool>? Closed;
 
@@ -143,6 +147,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public event Action? Unlocked;
     public event Action? SettingsAsked;
     public event Action<string>? SendAgainAsked;
+    public event Action<MessageFile>? RestAsked;
 
     [RelayCommand(CanExecute = nameof(CanRun))]
     private async Task Run()
@@ -174,6 +179,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
             {
                 PlanAction.Resend => bus.ResendDeadLetters(plan.Entity, sequences, new ResendOptions(KeepIds, edits.ToDictionary(e => e.Sequence, e => e.After)) { Target = plan.Target }, progress, _running.Token),
                 PlanAction.SendAgain => Copies!.SendAgain(bus, Batch!, plan.Entity, progress, _running.Token),
+                PlanAction.Import => ImportFile(progress),
                 _ when KeepsCopy && OffersCopy => RemoveKeepingCopy(progress),
                 PlanAction.Delete => bus.DeleteDeadLetters(plan.Entity, sequences, progress, _running.Token),
                 _ => bus.Purge(plan.Entity, plan.Shelf, progress, _running.Token),
@@ -187,6 +193,14 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         {
             IsRunning = false;
         }
+    }
+
+    private async Task<BatchOutcome> ImportFile(IProgress<int> progress)
+    {
+        List<Outgoing> messages = [.. File!.Messages.Where(m => ActionPlan.MayArrive(m, plan.Entity))];
+        var answer = await Task.Run(() => bus.SendAll(plan.Entity, messages, KeepIds || plan.Entity.IsRabbit, progress, _running.Token));
+        if (answer.Sent.Count < messages.Count) Rest = File.Without(answer.Sent.Select(i => messages[i]).ToHashSet<Outgoing>(ReferenceEqualityComparer.Instance), answer.Unsure);
+        return new BatchOutcome(answer.Sent.Count, 0, 0, answer.Problem) { Unsure = answer.Unsure };
     }
 
     private async Task<BatchOutcome> RemoveKeepingCopy(IProgress<int> progress)
@@ -211,14 +225,20 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [RelayCommand]
     private void SendAgain() => SendAgainAsked?.Invoke(KeptId);
 
+    [RelayCommand]
+    private void SendRest()
+    {
+        if (Rest is { } rest) RestAsked?.Invoke(rest);
+    }
+
     private void Finish(BatchOutcome outcome)
     {
-        var past = plan.Action switch { PlanAction.Resend => "resent", PlanAction.Delete => "deleted", PlanAction.SendAgain => "sent again", _ => "purged" };
+        var past = plan.Action switch { PlanAction.Resend => "resent", PlanAction.Delete => "deleted", PlanAction.SendAgain => "sent again", PlanAction.Import => "imported", _ => "purged" };
         DoneCount = outcome.Done + outcome.SentButNotRemoved + outcome.Unsure;
         IsClean = outcome.IsClean;
         var notes = new List<string>();
         if (outcome.Problem.Length > 0 && plan.Action == PlanAction.SendAgain) notes.Add($"{outcome.Problem} The copy still has {(outcome.Done > 0 ? "the rest" : plan.Count == 1 ? "it" : "them")}.");
-        else if (outcome.Unsure > 0) notes.Add(outcome.Problem);
+        else if (outcome.Unsure > 0 || outcome.Problem.Length > 0 && plan.Action == PlanAction.Import) notes.Add(outcome.Problem);
         else if (outcome.Problem.Length > 0) notes.Add($"{outcome.Problem} {(outcome.Done > 0 ? "The rest are" : plan.Count == 1 ? "It is" : "They are")} still in {(plan.Shelf == Shelf.Active ? "this queue" : plan.Entity.IsRabbit ? plan.Entity.Name : "dead letters")}.");
         if (outcome.NotFound > 0) notes.Add($"{ActionPlan.Messages(outcome.NotFound)} had already gone{(plan.Entity.IsRabbit ? " or changed" : "")}.");
         if (outcome.SentButNotRemoved > 0) notes.Add($"{ActionPlan.Messages(outcome.SentButNotRemoved)} went out but stayed in dead letters. Delete them so they aren’t sent twice.");

@@ -85,6 +85,7 @@ public sealed partial class MainWindow : Window
     {
         if (Shell is not { } shell) return;
         shell.ExportAsked += () => Dispatcher.UIThread.Post(Messages.AskExport, DispatcherPriority.Background);
+        shell.ImportAsked += () => Dispatcher.UIThread.Post(Messages.AskImport, DispatcherPriority.Background);
         shell.Alerted += alert =>
         {
             if (!IsActive) Attention.Ask(this, alert.Total, $"{shell.ConnectionName}: {alert.Text}");
@@ -156,6 +157,9 @@ public sealed partial class MainWindow : Window
                 break;
             case Key.E when key.KeyModifiers == command && shell.CanExport:
                 Messages.AskExport();
+                break;
+            case Key.I when key.KeyModifiers == command && shell.CanImport:
+                Messages.AskImport();
                 break;
             case Key.OemComma when key.KeyModifiers == command:
                 ShowSettings();
