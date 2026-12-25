@@ -569,11 +569,20 @@ public sealed partial class ComposeViewModel : ObservableObject
         Check();
     }
 
+    public event Action<Shell.Question>? Asked;
+
     [RelayCommand]
     private async Task CancelRun(PendingRun pending)
     {
         PendingProblem = "";
         if (IsRepeatedPress() || Unlock()) return;
+        var count = pending.Run.Messages.Count;
+        if (Asked is not { } ask) await CancelNow(pending);
+        else ask(new Shell.Question($"Cancel {(count == 1 ? "1 scheduled message" : $"{count:N0} scheduled messages")}? {(count == 1 ? "It" : "They")} won’t be sent, and Peekbus can’t bring {(count == 1 ? "it" : "them")} back.", count == 1 ? "Cancel it" : "Cancel them", () => _ = CancelNow(pending)) { No = count == 1 ? "Keep it" : "Keep them" });
+    }
+
+    private async Task CancelNow(PendingRun pending)
+    {
         try
         {
             var outcome = await _bus.CancelScheduled(Target, [.. pending.Run.Messages.Select(m => m.Sequence)], CancellationToken.None);

@@ -249,6 +249,22 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
     }
 
     [Fact]
+    public async Task Both_ways_of_reading_agree_on_nested_headers()
+    {
+        var name = $"nested-{Guid.NewGuid():N}";
+        await current.Call(HttpMethod.Put, $"api/queues/%2F/{name}", """{"durable":true,"arguments":{"x-queue-type":"quorum"}}""");
+        foreach (var tenant in new[] { "a", "b" })
+            await current.Call(HttpMethod.Post, "api/exchanges/%2F/amq.default/publish", """{"routing_key":"NAME","payload":"{}","payload_encoding":"string","properties":{"priority":3,"expiration":"600000","headers":{"rate":1.5,"ctx":{"tenant":"TENANT","tries":2,"tags":["x",7,true,{"deep":"y"}]}}}}""".Replace("NAME", name).Replace("TENANT", tenant));
+        await using var bus = current.Bus();
+        await using var narrow = current.WithoutLine();
+        var queue = await Listed(bus, name, 2);
+        var line = await bus.Peek(queue, Shelf.Active, 0, 10, default);
+        var plugin = await narrow.Peek(queue, Shelf.Active, 0, 10, default);
+        Assert.Equal(line.Select(m => m.Key), plugin.Select(m => m.Key));
+        Assert.Equal(2, line.Select(m => m.Key).Distinct().Count());
+    }
+
+    [Fact]
     public async Task Changes_by_hand_never_wear_messages_out()
     {
         await using var bus = current.Bus();

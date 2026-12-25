@@ -103,5 +103,6 @@ public sealed record ResendOptions(bool KeepMessageIds, IReadOnlyDictionary<long
 
 public sealed record BatchOutcome(int Done, int NotFound, int SentButNotRemoved, string Problem)
 {
+    public int Unsure { get; init; }
     public bool IsClean => NotFound == 0 && SentButNotRemoved == 0 && Problem.Length == 0;
 }

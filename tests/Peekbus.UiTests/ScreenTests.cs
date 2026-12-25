@@ -61,6 +61,9 @@ public class ScreenTests
         stage.Shoot("6-plan");
         await stage.Until(() => stage.Find<Button>("RunButton").IsFocused);
         await stage.Press(Key.Enter);
+        Assert.True(stage.Shell.IsReadOnly);
+        await Task.Delay(850, TestContext.Current.CancellationToken);
+        await stage.Press(Key.Enter);
         Assert.True(stage.Shell.IsUnlocked);
         Assert.False(stage.Shell.Plan.IsRunning || stage.Shell.Plan.IsDone);
         stage.Shoot("6-plan-unlocked");
@@ -961,6 +964,11 @@ public class ScreenTests
         await stage.Press(Key.Enter, Stage.Command);
         Assert.Single(draft.Pending);
         await draft.CancelRunCommand.ExecuteAsync(draft.Pending[0]);
+        Assert.Single(draft.Pending);
+        Assert.StartsWith("Cancel 10 scheduled messages?", stage.Shell.Question!.Text);
+        stage.Shoot($"53-cancel-scheduled-{theme}");
+        stage.Shell.AcceptQuestionCommand.Execute(null);
+        await stage.Until(() => draft.Pending.Count == 0);
         Assert.Empty(draft.Pending);
     }
 

@@ -67,7 +67,7 @@ public sealed class Copies(AppFolder folder, ISecretStore secrets, TimeProvider 
     {
         if (Known() is { } known) return known;
         var home = Path.Combine(folder.Root, Place);
-        MakeFolder(home);
+        AppFolder.MakePrivate(home);
         using var turn = new FileStream(Path.Combine(home, "key.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         if (Known() is { } made) return made;
         if (Directory.EnumerateDirectories(home).SelectMany(Files).Any()) throw new SecretStoreException("Your system’s keychain didn’t give Peekbus the key of the copies you already have.");
@@ -86,12 +86,6 @@ public sealed class Copies(AppFolder folder, ISecretStore secrets, TimeProvider 
         {
             return null;
         }
-    }
-
-    internal static void MakeFolder(string place)
-    {
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(place);
-        else Directory.CreateDirectory(place, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     public IReadOnlyList<KeptBatch> List()
@@ -164,6 +158,10 @@ public sealed class Copies(AppFolder folder, ISecretStore secrets, TimeProvider 
         {
             return new BatchOutcome(done, 0, 0, $"Peekbus couldn’t use the copy. {(failure is CryptographicException ? "The file is damaged." : failure.Message)}");
         }
+        catch (Exception failure) when (Shell.Friendly.Expected(failure) || failure is OperationCanceledException)
+        {
+            return new BatchOutcome(done, 0, 0, failure is OperationCanceledException ? "Stopped before finishing." : Shell.Friendly.Explain(failure));
+        }
     }
 
     private sealed class Step(Action<int> report) : IProgress<int>
@@ -220,7 +218,7 @@ public sealed class CopyBatch(string home, string id, byte[] key, CopyHeader hea
             {
                 if (_file is null)
                 {
-                    Copies.MakeFolder(home);
+                    AppFolder.MakePrivate(home);
                     _file = CopyFile.Create(Path.Combine(home, $"{id}.copy"), id, key);
                     _file.Add(PartKind.Header, 0, JsonSerializer.SerializeToUtf8Bytes(header, CopyJson.Default.CopyHeader));
                 }

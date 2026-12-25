@@ -79,9 +79,10 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public bool MaySendAgain => IsDone && KeptId.Length > 0;
     public int EditedCount => edits.Count;
     public bool HasEdits => edits.Count > 0;
-    public string EditedText => edits.Count == 1 ? "1 message goes out with your edit" : $"{edits.Count:N0} messages go out with your edits";
+    public string EditedText => edits.Count == 1 ? $"1 message goes out with your edit{(_changedLines > PreviewLines ? $". {PreviewLines} of {_changedLines:N0} changed lines are shown" : "")}" : $"{edits.Count:N0} messages go out with your edits";
     public bool HasBrokenEdits => edits.Any(e => e.IsBroken);
-    public IReadOnlyList<EditedLine> EditedLines { get; } = edits.Count == 1 ? Compare(edits[0]) : [];
+    public IReadOnlyList<EditedLine> EditedLines { get; } = edits.Count == 1 ? Preview(Compare(edits[0])) : [];
+    private readonly int _changedLines = edits.Count == 1 ? Compare(edits[0]).Count : 0;
     public string RunLabel => IsLocked && plan.Count > 0 ? writeLock.UnlockLabel : plan.Title;
     public string RunIcon => IsLocked && plan.Count > 0 ? writeLock.UnlockIcon : plan.Removes ? "trash-2" : "send";
 
@@ -93,7 +94,15 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     {
         var (before, after) = (edit.Before.Split('\n'), edit.After.ReplaceLineEndings("\n").Split('\n'));
         return [.. LineChanges.Between(edit.After, edit.Before).Select(n => new EditedLine(before[n - 1].Trim(), false))
-            .Concat(LineChanges.Between(edit.Before, edit.After).Select(n => new EditedLine(after[n - 1].Trim(), true))).Take(PreviewLines)];
+            .Concat(LineChanges.Between(edit.Before, edit.After).Select(n => new EditedLine(after[n - 1].Trim(), true)))];
+    }
+
+    private static IReadOnlyList<EditedLine> Preview(IReadOnlyList<EditedLine> lines)
+    {
+        if (lines.Count <= PreviewLines) return lines;
+        var (removed, added) = (lines.Where(l => l.IsRemoved).ToList(), lines.Where(l => l.IsAdded).ToList());
+        var shownAdded = Math.Min(added.Count, Math.Max(PreviewLines / 2, PreviewLines - removed.Count));
+        return [.. removed.Take(PreviewLines - shownAdded), .. added.Take(shownAdded)];
     }
 
     public void LockChanged()
@@ -184,13 +193,14 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         IsClean = outcome.IsClean;
         var notes = new List<string>();
         if (outcome.Problem.Length > 0 && plan.Action == PlanAction.SendAgain) notes.Add($"{outcome.Problem} The copy still has {(outcome.Done > 0 ? "the rest" : plan.Count == 1 ? "it" : "them")}.");
+        else if (outcome.Unsure > 0) notes.Add(outcome.Problem);
         else if (outcome.Problem.Length > 0) notes.Add($"{outcome.Problem} {(outcome.Done > 0 ? "The rest are" : plan.Count == 1 ? "It is" : "They are")} still in {(plan.Shelf == Shelf.Active ? "this queue" : plan.Entity.IsRabbit ? plan.Entity.Name : "dead letters")}.");
         if (outcome.NotFound > 0) notes.Add($"{ActionPlan.Messages(outcome.NotFound)} had already gone{(plan.Entity.IsRabbit ? " or changed" : "")}.");
         if (outcome.SentButNotRemoved > 0) notes.Add($"{ActionPlan.Messages(outcome.SentButNotRemoved)} went out but stayed in dead letters. Delete them so they aren’t sent twice.");
         if (notes.Count == 0) notes.Add(!plan.Removes ? $"{(outcome.Done == 1 ? "It" : "They")} went {(plan is { Action: PlanAction.Resend, Entity.IsRabbit: true } ? "back " : "")}to {plan.Destination}." : $"{(outcome.Done == 1 ? "It is" : "They are")} gone from {plan.Entity.Name}.");
         if (KeptId.Length > 0) notes.Add("The copy is kept for 7 days.");
         ResultText = string.Join(" ", notes);
-        ResultTitle = outcome is { Done: 0, SentButNotRemoved: 0 } ? $"Nothing was {past}" : $"{ActionPlan.Messages(outcome.Done)} {past}";
+        ResultTitle = outcome is { Done: 0, SentButNotRemoved: 0, Unsure: > 0 } ? $"Some may have been {past}" : outcome is { Done: 0, SentButNotRemoved: 0 } ? $"Nothing was {past}" : $"{ActionPlan.Messages(outcome.Done)} {past}";
     }
 
     [RelayCommand]

@@ -13,7 +13,7 @@ public sealed class CrashFile(AppFolder folder)
     {
         try
         {
-            Directory.CreateDirectory(folder.Root);
+            AppFolder.MakePrivate(folder.Root);
             var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             using var file = new StreamWriter(Path.Combine(folder.Root, New), Encoding.UTF8, options);

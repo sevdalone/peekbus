@@ -27,12 +27,43 @@ public sealed class AppFolder(string root)
 
     public void Write<T>(string name, T value, JsonTypeInfo<T> type)
     {
-        Directory.CreateDirectory(root);
+        MakePrivate(root);
         var target = Path.Combine(root, name);
-        var draft = $"{target}.{Environment.ProcessId}.tmp";
-        using (var file = File.Create(draft)) JsonSerializer.Serialize(file, value, type);
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(draft, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        File.Move(draft, target, true);
+        var draft = $"{target}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            using (var file = new FileStream(draft, PrivateDraft())) JsonSerializer.Serialize(file, value, type);
+            File.Move(draft, target, true);
+        }
+        catch
+        {
+            TryDelete(draft);
+            throw;
+        }
+    }
+
+    public static void MakePrivate(string place)
+    {
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(place);
+        else Directory.CreateDirectory(place, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    public static FileStreamOptions PrivateDraft()
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return options;
+    }
+
+    public static void TryDelete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception stuck) when (stuck is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     public IReadOnlyList<string> Find(string pattern) => Directory.Exists(root) ? [.. Directory.GetFiles(root, pattern).Select(f => Path.GetFileName(f))] : [];

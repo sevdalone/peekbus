@@ -208,7 +208,7 @@ public sealed partial class AiModels(ISecretStore secrets, AppFolder folder, AiA
         {
             throw new AiException($"{app} isn’t answering. Check that it is running, then ask again.");
         }
-        if (answer.IsSuccessStatusCode) return new StreamReader(await answer.Content.ReadAsStreamAsync(cancel));
+        if (answer.IsSuccessStatusCode) return new StreamReader(new LimitedStream(await answer.Content.ReadAsStreamAsync(cancel), LimitedStream.MostInAnswer));
         var problem = await answer.Content.ReadAsStringAsync(cancel);
         throw new AiException(answer.StatusCode == HttpStatusCode.Unauthorized
             ? $"{app} asks for an access token, which Peekbus doesn’t support yet. Turn that setting off in {app}."

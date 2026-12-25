@@ -127,7 +127,7 @@ internal sealed class RabbitLine(Func<CancellationToken, Task<AmqpPlace>> find, 
         return $"Can’t reach {place}, the address apps use for messages. Check your network and VPN{(address.Messages.Length > 0 ? "." : ", or add this connection again with its Messages address.")}";
     }
 
-    private static RabbitException? Explain(Exception failure) => failure switch
+    internal static RabbitException? Explain(Exception failure) => failure switch
     {
         RabbitException known => known,
         OperationInterruptedException { ShutdownReason: { ReplyCode: 403 } } => new RabbitException("This user may not do that. It needs read permission on this queue, and write permission to send."),
@@ -248,7 +248,23 @@ internal sealed class RabbitHold : IRabbitHold
         return new HeldMessage(delivery.DeliveryTag, RabbitMessages.ToBusMessage(message, position, queue, key, shown), properties, full, look, whole);
     }
 
-    public async Task Remove(IReadOnlyList<HeldMessage> messages)
+    public Task Remove(IReadOnlyList<HeldMessage> messages) => Explained(() => RemoveAll(messages));
+
+    public Task Settle() => Explained(SettleAll);
+
+    private static async Task Explained(Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception failure) when (RabbitLine.Explain(failure) is { } explained)
+        {
+            throw explained;
+        }
+    }
+
+    private async Task RemoveAll(IReadOnlyList<HeldMessage> messages)
     {
         foreach (var group in messages.Chunk(Batch))
         {
@@ -261,7 +277,7 @@ internal sealed class RabbitHold : IRabbitHold
         }
     }
 
-    public async Task Settle()
+    private async Task SettleAll()
     {
         if (_isSettled) return;
         _isSettled = true;
@@ -284,7 +300,7 @@ internal sealed class RabbitHold : IRabbitHold
         {
             await Settle();
         }
-        catch (Exception broken) when (broken is OperationInterruptedException or AlreadyClosedException or IOException or OperationCanceledException or TimeoutException)
+        catch (Exception broken) when (broken is RabbitException or OperationInterruptedException or AlreadyClosedException or IOException or OperationCanceledException or TimeoutException)
         {
         }
         await _channel.DisposeAsync();

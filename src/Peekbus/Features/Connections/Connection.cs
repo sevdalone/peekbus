@@ -45,7 +45,9 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
 
     public List<Connection> Load() => Saved(folder);
 
-    public static List<Connection> Saved(AppFolder folder) => folder.Read(FileName, StoreJson.Default.ListConnection) ?? [];
+    public static List<Connection> Saved(AppFolder folder) => [.. (folder.Read(FileName, StoreJson.Default.ListConnection) ?? []).Where(c => IsId(c?.Id))];
+
+    private static bool IsId(string? id) => id is { Length: 32 } && id.All(char.IsAsciiHexDigitLower);
 
     public Candidate FromConnectionString(string connectionString)
     {
@@ -57,6 +59,7 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     public Candidate FromMicrosoftSignIn(string host, AzureAccount? account = null)
     {
         var full = host.Contains('.') ? host : $"{host}.servicebus.windows.net";
+        AzureBus.RefuseOtherHost(full);
         return new Candidate(new Connection(IdFor(full, ConnectionKind.MicrosoftSignIn), full.Split('.')[0], ConnectionKind.MicrosoftSignIn, full) { Subscription = account?.Subscription ?? "", Tenant = account?.Tenant ?? "", Home = account?.Home ?? "" }, "");
     }
 

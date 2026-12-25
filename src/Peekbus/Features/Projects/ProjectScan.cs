@@ -117,7 +117,7 @@ public static partial class ProjectScan
             using var document = JsonDocument.Parse(text, Loose);
             Walk(document.RootElement, false, found);
         }
-        catch (JsonException)
+        catch (Exception invalid) when (invalid is JsonException or InvalidOperationException)
         {
         }
         return found;

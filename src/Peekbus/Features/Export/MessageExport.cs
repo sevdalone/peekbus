@@ -2,13 +2,15 @@ using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Peekbus.Features.Bus;
+using Peekbus.Platform;
 
 namespace Peekbus.Features.Export;
 
 public enum ExportFormat { Json, Csv }
 
-public static class MessageExport
+public static partial class MessageExport
 {
     private const int FlushAt = 64 * 1024;
     private const int LongestCharacter = 4;
@@ -18,29 +20,16 @@ public static class MessageExport
 
     public static void Save(string path, ExportFormat format, IReadOnlyList<BusMessage> messages)
     {
-        var draft = $"{path}.{Environment.ProcessId}.tmp";
+        var draft = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
-            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            using (var file = new FileStream(draft, options)) Write(file, format, messages);
+            using (var file = new FileStream(draft, AppFolder.PrivateDraft())) Write(file, format, messages);
             File.Move(draft, path, true);
         }
         catch
         {
-            TryDelete(draft);
+            AppFolder.TryDelete(draft);
             throw;
-        }
-    }
-
-    private static void TryDelete(string draft)
-    {
-        try
-        {
-            File.Delete(draft);
-        }
-        catch (Exception stuck) when (stuck is IOException or UnauthorizedAccessException)
-        {
         }
     }
 
@@ -184,7 +173,10 @@ public static class MessageExport
 
     private static string Cell(string value)
     {
-        if (value.Length > 0 && (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r') && !decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) value = $"'{value}";
+        if (!decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) value = Formula().Replace(value, "$1'");
         return value.AsSpan().IndexOfAny(",\"\r\n") < 0 ? value : $"\"{value.Replace("\"", "\"\"")}\"";
     }
+
+    [GeneratedRegex(@"(^|[;\t\r\n]""*)(?=[=+\-@＝＋－＠])|^(?=[\t\r\n])")]
+    private static partial Regex Formula();
 }

@@ -35,7 +35,7 @@ public sealed class ComposeTests : IDisposable
         public void Delete(string id) { }
     }
 
-    private static readonly Connection Shop = new("shop", "shop", ConnectionKind.MicrosoftSignIn, "shop.servicebus.windows.net");
+    private static readonly Connection Shop = new("5a0b5f0c9c1e4c5f8b7a6d5e4f3c2b1a", "shop", ConnectionKind.MicrosoftSignIn, "shop.servicebus.windows.net");
     private ConnectionStore Store() => new(new AppFolder(_home), new NoSecrets(), _ => _bus);
     private ScheduledRuns Runs() => new(Store(), Shop, _clock);
     private ComposeViewModel Draft(BusEntity? target = null) => new("shop", target ?? new BusEntity(EntityKind.Queue, "refunds"), new GuardedBus(_bus, _lock), _lock, Runs(), _clock);

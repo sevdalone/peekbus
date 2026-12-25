@@ -8,7 +8,7 @@ namespace Peekbus.Features.Rabbit;
 internal sealed class RabbitMarks
 {
     private const int Shown = RabbitBus.BodyLimit;
-    private static readonly string[] Told = ["message_id", "correlation_id", "type", "content_type", "content_encoding", "reply_to", "app_id", "timestamp"];
+    private static readonly string[] Told = ["message_id", "correlation_id", "type", "content_type", "content_encoding", "reply_to", "app_id", "timestamp", "priority", "expiration"];
     private static readonly string[] Died = ["queue", "reason", "time", "count"];
 
     private readonly Dictionary<string, int> _seen = [];
@@ -35,13 +35,34 @@ internal sealed class RabbitMarks
             Add(name);
             Add(parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var part) && IsPlain(part) ? $"{Kind(part)}{part}" : "");
         }
+        void AddValue(string name, JsonElement value)
+        {
+            Add(name);
+            AddNested(value);
+        }
+        void AddNested(JsonElement value)
+        {
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                Add("{");
+                foreach (var part in value.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal)) AddValue(part.Name, part.Value);
+                Add("}");
+            }
+            else if (value.ValueKind == JsonValueKind.Array)
+            {
+                Add("[");
+                foreach (var part in value.EnumerateArray()) AddNested(part);
+                Add("]");
+            }
+            else Add(IsPlain(value) ? $"{Kind(value)}{value}" : value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? $"f{number:R}" : "");
+        }
         Add(message.Exchange);
         Add(message.RoutingKey);
         Add($"{message.PayloadBytes}");
         foreach (var name in Told) AddPart(message.Properties, name);
         if (message.Properties.ValueKind == JsonValueKind.Object && message.Properties.TryGetProperty("headers", out var headers) && headers.ValueKind == JsonValueKind.Object)
         {
-            foreach (var header in headers.EnumerateObject().Where(h => IsPlain(h.Value) && !RabbitMessages.Counted.Contains(h.Name)).OrderBy(h => h.Name, StringComparer.Ordinal)) AddPart(headers, header.Name);
+            foreach (var header in headers.EnumerateObject().Where(h => !RabbitMessages.Counted.Contains(h.Name) && !RabbitMessages.IsHistory(h.Name)).OrderBy(h => h.Name, StringComparer.Ordinal)) AddValue(header.Name, header.Value);
             if (RabbitMessages.Death(headers) is { ValueKind: JsonValueKind.Object } death)
                 foreach (var name in Died) AddPart(death, name);
         }

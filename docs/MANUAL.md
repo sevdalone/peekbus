@@ -8,7 +8,7 @@
 
 Listing queues and topics needs Manage rights. With a Microsoft account, use the **Azure Service Bus Data Owner** role.
 
-**Sign in with your browser** opens Microsoft's own page, where you choose the account. Peekbus remembers that account in the system keychain until you choose **Sign out** (on Windows, in a file only your Windows account can read). If the Azure CLI is signed in, **Use Azure CLI** uses its accounts instead. **Add an account** adds another one to the same list.
+**Sign in with your browser** opens Microsoft's own page, where you choose the account. Peekbus remembers that account in the system keychain until you choose **Sign out** (on Windows, in a file only your Windows account can read). The sign-in carries the same access to Azure as your account. Peekbus uses it only to list your subscriptions and namespaces and to work with Service Bus. If the Azure CLI is signed in, **Use Azure CLI** uses its accounts instead. **Add an account** adds another one to the same list.
 
 Peekbus then asks Azure, read-only, for the Service Bus namespaces in every tenant and subscription those accounts can read. Choose a subscription next to the filter to shorten the list. If a tenant needs its own sign-in, or Azure doesn’t answer for it, Peekbus names it and lists the rest. Some companies block apps they haven't approved. If yours does, use the Azure CLI or a connection string.
 
@@ -69,7 +69,7 @@ Queues, exchanges and bindings appear on the left and in the flow map, with live
 - **Streams** can’t be read this way. Peekbus shows them without messages or counts.
 - RabbitMQ hands out only the first 1,000 messages of a queue, oldest first. Bodies over 32 KB are cut, and the message says so.
 - RabbitMQ doesn’t record when a message arrived. The time shown is the one the sender set, or when the message was dead-lettered. It can be empty.
-- Ask AI and AI apps see names and counts of RabbitMQ queues, never messages.
+- Ask AI and AI apps see the names and counts of RabbitMQ queues, and the names and binding routes of exchanges, never messages.
 
 ### Changing messages in RabbitMQ
 
@@ -104,7 +104,7 @@ Partitioned queues start with the oldest messages, because Service Bus numbers e
 
 Every connection opens read-only. Sending, resend, delete and purge need an unlock, which lasts 10 minutes and ends when you switch connection. The button at the top right shows the state and locks it again. In [Settings](#settings) you can choose another length, or turn changes off for a connection so that it can't be unlocked at all.
 
-Every change opens a review first. It names the connection, shows how the counts will change, and lists who else can receive a copy. Unlocking and running are two separate steps.
+Every change opens a review first. It names the connection, shows how the counts will change, and lists who else can receive a copy. Unlocking and running are two separate steps: holding Enter counts as one press, and a review ignores Enter and Space for a moment after it opens. Making the connection read-only stops a change that is running. When the time runs out by itself, a running resend, delete or purge still finishes. **Send again** stops, and keeps the rest.
 
 Mark a connection as **production** in the menu with its name, or in Settings. A red **Production** mark then shows next to the name and in every review.
 
@@ -123,7 +123,7 @@ Choose the settings button next to **Flow map**, press ⌘, (Ctrl ,), or type `s
 - **Tell me about new dead letters.** Never, from the first one, or from 10 or 100 new ones in a queue or subscription.
 - **Your connections.** One row for each connection:
   - **Production.** A tick shows the production mark next to the name and in every review. It changes nothing else.
-  - **Changes.** Untick it for a connection you only ever want to read. The button at the top right then says **Always read-only** and opens Settings. A send, resend, delete or purge that is running there stops, and what it has already done stays done. Other open Peekbus windows follow within a second. This protects against slips in Peekbus. It doesn't change your permissions on the server, and other apps aren't affected. A connection that you remove and add again starts with changes allowed.
+  - **Changes.** Untick it for a connection you only ever want to read. The button at the top right then says **Always read-only** and opens Settings. A send, resend, delete or purge that is running there stops, and what it has already done stays done. Other open Peekbus windows refuse new changes at once, and stop a running one within a few seconds. This protects against slips in Peekbus. It doesn't change your permissions on the server, and other apps aren't affected. A connection that you remove and add again starts with changes allowed.
   - **Ask AI with …** One column for each cloud service you set up. A tick lets Ask AI send what it reads in that connection to that service.
   - **AI apps.** A tick lets apps such as Claude Code read that connection.
 - **The model that answers in Ask AI**, your cloud API keys, and the setup for AI apps. These are the same settings as in Ask AI.
@@ -231,7 +231,7 @@ Esc closes the message and keeps what you wrote until you quit or switch connect
 - Messages repeated every day keep their time of day when the clocks change.
 - If you set a message ID, repeats add `-1`, `-2` and so on, so that duplicate detection doesn't drop them.
 
-Service Bus holds scheduled messages and delivers them on time, so Peekbus can be closed. To cancel the ones still to go, open **New message** on the same queue or topic and choose **Cancel these**. Peekbus remembers their numbers and times on this computer, not their contents. It can't cancel messages scheduled by other apps.
+Service Bus holds scheduled messages and delivers them on time, so Peekbus can be closed. To cancel the ones still to go, open **New message** on the same queue or topic and choose **Cancel these**. Peekbus asks once more, because it can’t bring them back. It remembers their numbers and times on this computer, not their contents. It can't cancel messages scheduled by other apps.
 
 Scheduled messages waiting in a queue show in its **Active** tab, marked **Scheduled**. Those waiting in a topic don't show until they are delivered.
 
@@ -240,7 +240,7 @@ Scheduled messages waiting in a queue show in its **Active** tab, marked **Sched
 Choose **Export**, press ⌘E (Ctrl E), or type `export` in the command bar. It takes the messages you selected or, with nothing selected, all messages in the list. You can select active messages too, but only to export them.
 
 - **JSON** has everything Peekbus read. A JSON body stays as it was, other text is a string, and a binary body is base64 with `bodyEncoding` set.
-- **CSV** has one row per message. A text that a spreadsheet would run as a formula gets a `'` in front. Use JSON when every character matters.
+- **CSV** has one row per message. Where a spreadsheet would run text as a formula, a `'` goes in front, also after a semicolon or line break inside the text. Use JSON when every character matters.
 
 The panel says when something is missing: messages that aren't loaded yet, edits you haven't sent, or bodies too long for Peekbus to read whole. Exporting reads nothing again from the server.
 
@@ -314,6 +314,7 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 - The theme and how long an unlock lasts: `settings.json` in the same folder. Whether a connection allows changes is kept with the connection.
 - The names of the tenants your browser accounts can read, never their tokens: a file in the same folder. **Sign out** removes them.
 - After a crash: `last-crash.txt` in the same folder, with the version, the system, the kind of error and where in Peekbus it happened. It has no error messages, because those can hold names or message contents. Peekbus mentions it once at the next start and sends it nowhere. A crash inside the operating system's own code may leave no file.
+- While messages open at the start: `opening.txt` in the same folder. If Peekbus closes unexpectedly at that moment, the next start opens no messages by itself and tells you.
 - Message bodies: written to disk only when you export them or tick **Keep a copy for 7 days**. Copies are in the `removed` folder of the same folder, encrypted with AES-256. The key is in your keychain. Peekbus deletes a copy after 7 days, or at its next start if it was closed.
 - Counts over time: only in memory.
 - Edits, questions and answers: never written to disk.

@@ -12,6 +12,8 @@ namespace Peekbus.Features.Shell;
 
 public sealed partial class MainWindow : Window
 {
+    private const int LongestRepeatDelay = 2_000;
+    private long _enterDown;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _pace = new() { Interval = TimeSpan.FromSeconds(0.5) };
     private static readonly TimeSpan LeastAway = TimeSpan.FromMinutes(1);
@@ -35,6 +37,8 @@ public sealed partial class MainWindow : Window
         CommandBox.AddHandler(KeyDownEvent, OnCommandKey, RoutingStrategies.Tunnel);
         CommandList.AddHandler(PointerPressedEvent, OnSuggestion, RoutingStrategies.Tunnel);
         Messages.EditAsked += () => Inspector.FocusEditor();
+        AddHandler(KeyUpEvent, (_, key) => _enterDown = key.Key is Key.Enter or Key.LWin or Key.RWin ? 0 : _enterDown, RoutingStrategies.Tunnel, true);
+        Deactivated += (_, _) => _enterDown = 0;
         AddHandler(KeyDownEvent, OnWindowKey, RoutingStrategies.Tunnel);
         TitleBar.PointerPressed += (_, press) =>
         {
@@ -54,6 +58,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _clock.Stop();
+            Shell?.EndOpening();
             _pace.Stop();
         };
     }
@@ -115,8 +120,21 @@ public sealed partial class MainWindow : Window
         _ = shell.RefreshCounts();
     }
 
+    private bool IsHeldEnter(KeyEventArgs key)
+    {
+        if (key.Key != Key.Enter) return false;
+        var isHeld = _enterDown != 0 && Environment.TickCount64 - _enterDown < LongestRepeatDelay;
+        _enterDown = Environment.TickCount64;
+        return isHeld && (key.KeyModifiers != KeyModifiers.None || key.Source is not AvaloniaEdit.Editing.TextArea);
+    }
+
     private void OnWindowKey(object? sender, KeyEventArgs key)
     {
+        if (IsHeldEnter(key))
+        {
+            key.Handled = true;
+            return;
+        }
         if (Shell is not { } shell) return;
         var command = Shortcuts.Command;
         switch (key.Key)

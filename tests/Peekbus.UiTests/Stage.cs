@@ -258,14 +258,26 @@ internal sealed class Stage : IDisposable
         frame.Save(Path.Combine(folder, $"{name}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
 
+    public bool HasLeftOpening => File.Exists(Path.Combine(_home, "opening.txt"));
+    public void LeaveOpening() => File.WriteAllText(Path.Combine(_home, "opening.txt"), "2147483646");
+
     public void BreakSaving()
     {
-        foreach (var name in new[] { "connections.json", "settings.json" })
-            Directory.CreateDirectory(Path.Combine(_home, $"{name}.{Environment.ProcessId}.tmp"));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(_home, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        else foreach (var name in new[] { "connections.json", "settings.json" }) _blocked.Add(new FileStream(Path.Combine(_home, name), FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read));
+    }
+
+    private readonly List<FileStream> _blocked = [];
+
+    private void AllowSaving()
+    {
+        foreach (var file in _blocked) file.Dispose();
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(_home, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     public void Dispose()
     {
+        AllowSaving();
         Window.Close();
         for (var tries = 0; Directory.Exists(_home); tries++)
         {

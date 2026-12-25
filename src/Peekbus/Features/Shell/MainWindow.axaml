@@ -52,7 +52,7 @@
     </Border>
     <Border Classes="note" CornerRadius="0" IsVisible="{Binding IsAsking}">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Question.Text}" Classes="wrap" />
-        <Button Grid.Column="2" Classes="small" Content="{Binding Question.Yes}" Command="{Binding AcceptQuestionCommand}" IsVisible="{Binding Question.CanAccept, FallbackValue=False}" Margin="12,0,6,0" /><Button Grid.Column="3" x:Name="StayButton" Classes="small primary" Content="Stay here" Command="{Binding DismissQuestionCommand}" /></Grid>
+        <Button Grid.Column="2" Classes="small" Content="{Binding Question.Yes}" Command="{Binding AcceptQuestionCommand}" IsVisible="{Binding Question.CanAccept, FallbackValue=False}" Margin="12,0,6,0" /><Button Grid.Column="3" x:Name="StayButton" Classes="small primary" Content="{Binding Question.No}" Command="{Binding DismissQuestionCommand}" /></Grid>
     </Border>
     <Border Classes="note bad" CornerRadius="0" IsVisible="{Binding Problem.Length}">
       <Grid ColumnDefinitions="Auto,*,Auto"><s:Icon Kind="triangle-alert" Classes="danger" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Problem}" Classes="wrap" /><Button Grid.Column="2" Classes="small" Content="Try again" Command="{Binding RefreshCommand}" /></Grid>

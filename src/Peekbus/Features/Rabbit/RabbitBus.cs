@@ -24,6 +24,7 @@ public sealed class RabbitBus : IBus
     private const int MostPages = 200;
     private const int MostKept = 16;
     private const long LargestAnswer = 128L * 1024 * 1024;
+    private const string TooLarge = "RabbitMQ’s answer was larger than Peekbus accepts, so it stopped reading.";
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
     private const int Window = 50;
@@ -48,7 +49,7 @@ public sealed class RabbitBus : IBus
     {
         _address = address;
         _line = line ?? new RabbitLine(FindLine, address, password);
-        _virtualHost = Uri.EscapeDataString(address.VirtualHost);
+        _virtualHost = PathPart(address.VirtualHost);
         _client = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All, UseProxy = !address.Management.IsLoopback, MaxConnectionsPerServer = 8 })
         {
             BaseAddress = address.Management, Timeout = Patience, MaxResponseContentBufferSize = LargestAnswer,
@@ -97,7 +98,7 @@ public sealed class RabbitBus : IBus
     {
         if (!entity.HoldsMessages) return entity;
         if (entity.QueueType == "quorum" && await TryLine(async () => RabbitTopology.Counted(entity, await _line.Count(entity, cancel))) is { } counted) return counted;
-        var queue = await Get($"api/queues/{_virtualHost}/{Uri.EscapeDataString(entity.Name)}?disable_stats=true&enable_queue_totals=true", RabbitJson.Default.RabbitQueue, cancel);
+        var queue = await Get($"api/queues/{_virtualHost}/{PathPart(entity.Name)}?disable_stats=true&enable_queue_totals=true", RabbitJson.Default.RabbitQueue, cancel);
         return RabbitTopology.Counted(entity, queue.MessagesReady ?? 0);
     }
 
@@ -126,9 +127,21 @@ public sealed class RabbitBus : IBus
         var isQuorum = queue is { QueueType: "quorum", ReadCost: ReadCost.MarksRedelivered };
         if (isQuorum && await TryLine(() => _line.Hold(queue, MostAtOnce, [], cancel)) is { } hold)
             await using (hold) return [.. hold.Messages.Select(m => m.Message)];
-        using var request = Ask(HttpMethod.Post, $"api/queues/{_virtualHost}/{Uri.EscapeDataString(queue.Name)}/get");
+        using var request = Ask(HttpMethod.Post, $"api/queues/{_virtualHost}/{PathPart(queue.Name)}/get");
         request.Content = JsonContent.Create(new RabbitGet(isQuorum ? MostFromQuorum : MostAtOnce, "ack_requeue_true", "base64", BodyLimit), RabbitJson.Default.RabbitGet);
-        return RabbitMessages.ToBusMessages(await Send(request, RabbitJson.Default.ListRabbitMessage, cancel), queue.Name);
+        var messages = await Send(request, async response =>
+        {
+            try
+            {
+                return await response.Content.ReadFromJsonAsync(RabbitJson.Default.ListRabbitMessage, cancel) ?? throw NotRabbit();
+            }
+            catch (JsonException)
+            {
+                throw new RabbitException("Peekbus can’t read a message in this queue. Its headers may be nested too deeply.");
+            }
+        }, cancel);
+        if (messages.Any(m => m is not { Exchange: not null, RoutingKey: not null, Payload: not null })) throw NotRabbit();
+        return RabbitMessages.ToBusMessages(messages, queue.Name);
     }
 
     private async Task<T?> TryLine<T>(Func<Task<T>> use) where T : class
@@ -144,6 +157,9 @@ public sealed class RabbitBus : IBus
             return null;
         }
     }
+
+    private static string PathPart(string name) => name is not ("." or "..") ? Uri.EscapeDataString(name)
+        : throw new RabbitException($"Peekbus can’t safely use the name “{name}” in a web address, so it did nothing.");
 
     private static HttpRequestMessage Ask(HttpMethod method, string path) => new(method, path);
 
@@ -177,12 +193,23 @@ public sealed class RabbitBus : IBus
         }
     }
 
-    private async Task<List<T>> Pages<T>(string path, JsonTypeInfo<RabbitPage<T>> type, CancellationToken cancel)
+    private async Task<List<T>> Pages<T>(string path, JsonTypeInfo<RabbitPage<T>> type, CancellationToken cancel) where T : class
     {
-        var first = await Get($"{path}&page=1&page_size={PageSize}", type, cancel);
+        var total = 0L;
+        var first = await Page(1);
         if (first.PageCount > MostPages) throw new RabbitException($"This virtual host has more than {MostPages * PageSize:N0} queues or exchanges, which is more than Peekbus can list.");
-        var rest = await Task.WhenAll(Enumerable.Range(2, Math.Max(0, first.PageCount - 1)).Select(page => Get($"{path}&page={page}&page_size={PageSize}", type, cancel)));
-        return [.. rest.Prepend(first).SelectMany(p => p.Items ?? throw NotRabbit())];
+        var rest = await Task.WhenAll(Enumerable.Range(2, Math.Max(0, first.PageCount - 1)).Select(Page));
+        return [.. rest.Prepend(first).SelectMany(p => p.Items ?? throw NotRabbit()).Select(item => item ?? throw NotRabbit())];
+
+        async Task<RabbitPage<T>> Page(int number)
+        {
+            using var request = Ask(HttpMethod.Get, $"{path}&page={number}&page_size={PageSize}");
+            return await Send(request, async response =>
+            {
+                if (Interlocked.Add(ref total, response.Content.Headers.ContentLength ?? 0) > LargestAnswer) throw new RabbitException(TooLarge);
+                return await response.Content.ReadFromJsonAsync(type, cancel) ?? throw NotRabbit();
+            }, cancel);
+        }
     }
 
     private async Task<T> Get<T>(string path, JsonTypeInfo<T> type, CancellationToken cancel)
@@ -207,7 +234,7 @@ public sealed class RabbitBus : IBus
             throw new RabbitException(failure.HttpRequestError switch
             {
                 HttpRequestError.SecureConnectionError => "The server’s certificate isn’t trusted on this computer, so Peekbus didn’t connect.",
-                HttpRequestError.ConfigurationLimitExceeded => "RabbitMQ’s answer was larger than Peekbus accepts, so it stopped reading.",
+                HttpRequestError.ConfigurationLimitExceeded => TooLarge,
                 _ => "Can’t reach this RabbitMQ server. Check the address, your network and VPN, and that its management plugin is on.",
             });
         }
@@ -259,7 +286,9 @@ public sealed class RabbitBus : IBus
             foreach (var group in chosen.Chunk(Window))
             {
                 if (cancel.IsCancellationRequested) break;
+                tally.Unsure = group.Length;
                 await hold.Remove(group);
+                tally.Unsure = 0;
                 progress.Report(tally.Done += group.Length);
             }
         }, cancel);
@@ -311,9 +340,10 @@ public sealed class RabbitBus : IBus
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
         }
-        catch (RabbitException broken) when (tally.Done + tally.Unsure > 0)
+        catch (Exception failure) when (tally.Done + tally.Unsure > 0 && RabbitLine.Explain(failure) is not null)
         {
-            return new BatchOutcome(tally.Done, 0, 0, tally.Unsure == 0 ? broken.Message : $"{broken.Message} RabbitMQ may not have finished the last {Plans.ActionPlan.Messages(tally.Unsure)}, so check them before you try again.");
+            var broken = RabbitLine.Explain(failure)!;
+            return new BatchOutcome(tally.Done, 0, 0, tally.Unsure == 0 ? broken.Message : $"{broken.Message} RabbitMQ may not have finished the last {Plans.ActionPlan.Messages(tally.Unsure)}, so check them before you try again.") { Unsure = Math.Min(Window, tally.Done + tally.Unsure) };
         }
         return new BatchOutcome(tally.Done, 0, 0, tally.Problem.Length > 0 ? tally.Problem : "Stopped before finishing.");
     }
@@ -387,9 +417,10 @@ public sealed class RabbitBus : IBus
             await change(hold, chosen, tally);
             await hold.Settle();
         }
-        catch (RabbitException broken) when (tally.Done + tally.Unsure > 0)
+        catch (Exception failure) when (tally.Done + tally.Unsure > 0 && RabbitLine.Explain(failure) is not null)
         {
-            return new BatchOutcome(tally.Done, missing, 0, string.Join(" ", new[] { tally.Problem, broken.Message, $"RabbitMQ may not have finished the last {Plans.ActionPlan.Messages(Math.Min(Window, tally.Done + tally.Unsure))}, so check them before you try again." }.Where(t => t.Length > 0)));
+            var broken = RabbitLine.Explain(failure)!;
+            return new BatchOutcome(tally.Done, missing, 0, string.Join(" ", new[] { tally.Problem, broken.Message, $"RabbitMQ may not have finished the last {Plans.ActionPlan.Messages(Math.Min(Window, tally.Done + tally.Unsure))}, so check them before you try again." }.Where(t => t.Length > 0))) { Unsure = Math.Min(Window, tally.Done + tally.Unsure) };
         }
         return new BatchOutcome(tally.Done, missing, 0, tally.Problem.Length == 0 && cancel.IsCancellationRequested && tally.Done < keys.Count - missing ? "Stopped." : tally.Problem);
     }
@@ -436,16 +467,17 @@ public sealed class RabbitBus : IBus
         var isExchange = target.Kind == EntityKind.Topic;
         for (var i = 0; i < times.Count; i++)
         {
-            using var request = Ask(HttpMethod.Post, $"api/exchanges/{_virtualHost}/{(isExchange ? Uri.EscapeDataString(target.Name) : "amq.default")}/publish");
+            if (cancel.IsCancellationRequested) return new SendOutcome(i, [], "Stopped before finishing.");
+            using var request = Ask(HttpMethod.Post, $"api/exchanges/{_virtualHost}/{(isExchange ? PathPart(target.Name) : "amq.default")}/publish");
             request.Content = new ByteArrayContent(RabbitOutgoing.Write(message, isExchange ? message.RoutingKey : target.Name, message.MessageId.Length == 0 && times.Count == 1 ? Guid.NewGuid().ToString("N") : message.IdFor(i, times.Count))) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } };
             try
             {
-                if (!(await Send(request, RabbitJson.Default.RabbitRouted, cancel)).Routed)
+                if (!(await Send(request, RabbitJson.Default.RabbitRouted, CancellationToken.None)).Routed)
                     return new SendOutcome(i, [], isExchange ? "No queue takes messages with this routing key and headers, so RabbitMQ dropped it." : "This queue no longer exists.");
             }
             catch (RabbitException failure)
             {
-                return new SendOutcome(i, [], failure.Message);
+                return new SendOutcome(i, [], failure.Status is null ? $"{failure.Message} The message may still have arrived, so check before you send it again." : failure.Message);
             }
             progress.Report(i + 1);
         }
@@ -459,7 +491,7 @@ public sealed class RabbitBus : IBus
         if (!entity.MayPurge) throw new NotSupportedException("RabbitMQ can’t purge a stream.");
         var now = (await Recount(entity, cancel)).Count(shelf);
         var before = (int)Math.Min(int.MaxValue, now > 0 ? now : entity.Count(shelf));
-        using var request = Ask(HttpMethod.Delete, $"api/queues/{_virtualHost}/{Uri.EscapeDataString(entity.Name)}/contents");
+        using var request = Ask(HttpMethod.Delete, $"api/queues/{_virtualHost}/{PathPart(entity.Name)}/contents");
         await Send(request, _ => Task.FromResult(true), CancellationToken.None);
         progress.Report(before);
         return new BatchOutcome(before, 0, 0, "");

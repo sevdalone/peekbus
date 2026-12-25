@@ -38,7 +38,7 @@ public sealed class SettingsTests : IDisposable
     [Fact]
     public void ConnectionsFromEarlierVersionsMayStillBeChanged()
     {
-        File.WriteAllText(Path.Combine(_home, "connections.json"), """[{"Id":"1","Name":"shop","Kind":"ConnectionString","Host":"shop.example"}]""");
+        File.WriteAllText(Path.Combine(_home, "connections.json"), """[{"Id":"5a0b5f0c9c1e4c5f8b7a6d5e4f3c2b1a","Name":"shop","Kind":"ConnectionString","Host":"shop.example"}]""");
         Assert.False(Store().Load()[0].IsKeptReadOnly);
     }
 

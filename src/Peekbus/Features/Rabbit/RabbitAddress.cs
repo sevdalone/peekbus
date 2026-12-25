@@ -37,7 +37,8 @@ public sealed record RabbitAddress(Uri Management, string User, string VirtualHo
         return new RabbitAddress(new Uri(uri.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/"), user.Trim(), virtualHost.Trim() is { Length: > 0 } host ? host : DefaultHost);
     }
 
-    public string Name => VirtualHost == DefaultHost ? Management.Host : $"{Management.Host} {VirtualHost}";
+    private string Server => Management.IsDefaultPort || Management.Port is 15672 or 15671 ? Management.Host : $"{Management.Host}:{Management.Port}";
+    public string Name => VirtualHost == DefaultHost ? Server : $"{Server} {VirtualHost}";
 
     public static bool SendsPasswordInClear(string address)
     {
@@ -45,8 +46,18 @@ public sealed record RabbitAddress(Uri Management, string User, string VirtualHo
         return text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(text, UriKind.Absolute, out var uri) && !IsLocal(uri.Host);
     }
 
-    public static bool SendsPasswordInClear(string address, string messages) => SendsPasswordInClear(address)
-        || messages.Trim().StartsWith("amqp://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(messages.Trim(), UriKind.Absolute, out var uri) && !IsLocal(uri.Host);
+    public static bool SendsPasswordInClear(string address, string messages)
+    {
+        if (SendsPasswordInClear(address)) return true;
+        try
+        {
+            return AmqpPlace.Parse(messages, address.Trim().Length > 0 && Parse(address, "", "").Management.Scheme == Uri.UriSchemeHttps) is { IsEncrypted: false } place && !IsLocal(place.Host);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
 
     private static bool IsLocal(string host) => host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || System.Net.IPAddress.TryParse(host.Trim('[', ']'), out var address) && System.Net.IPAddress.IsLoopback(address);
 }

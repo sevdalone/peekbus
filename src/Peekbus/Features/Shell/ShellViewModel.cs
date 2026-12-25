@@ -23,6 +23,7 @@ namespace Peekbus.Features.Shell;
 
 public sealed record Question(string Text, string Yes, Action Accept)
 {
+    public string No { get; init; } = "Stay here";
     public bool CanAccept => Yes.Length > 0;
 }
 
@@ -41,6 +42,13 @@ public sealed partial class ShellViewModel : ObservableObject
     private AskViewModel? _conversation;
     private readonly Dictionary<string, ComposeViewModel> _drafts = [];
     private ScheduledRuns? _runs;
+    private static readonly TimeSpan SoonEnoughForFocus = TimeSpan.FromSeconds(1);
+    private readonly OpeningMark _opening;
+    private Task _warming = Task.CompletedTask;
+    private IBus? _warmed;
+    private bool _opensNothing;
+    private bool _isOpeningItself;
+    private bool _isLateReview;
     private readonly WriteLock _writeLock;
     private IReadOnlyList<BusEntity> _entities = [];
     private IBus? _bus;
@@ -66,6 +74,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _containers = containers;
         _aiSettings = new AiSettings(folder);
         _clock = clock;
+        _opening = new OpeningMark(folder);
         _copiesChecked = clock.GetUtcNow();
         _preferences = new PreferenceStore(folder);
         _writeLock = new WriteLock(clock, () => Connection is { } connection && _store.IsKeptReadOnly(connection));
@@ -240,6 +249,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public async Task Start(OpenRequest? request = null)
     {
         Connections = _store.Load();
+        _opensNothing = _opening.WasLeft();
         if (Named(request?.Name) is { } named) await Enter(named);
         else if (Connections.Count == 0) ShowConnect();
         else
@@ -352,9 +362,6 @@ public sealed partial class ShellViewModel : ObservableObject
         if (Connection?.Id != id) return;
         ShowLock();
         _conversation?.PermissionChanged();
-        if (!_writeLock.IsBarred) return;
-        Plan?.StopCommand.Execute(null);
-        foreach (var draft in _drafts.Values) draft.StopCommand.Execute(null);
     }
 
     private void CloseSettings()
@@ -388,18 +395,17 @@ public sealed partial class ShellViewModel : ObservableObject
     private Task Use(Connection connection) =>
         MayLeave($"Switch to {connection.Name}", () => _ = Enter(connection)) ? Enter(connection) : Task.CompletedTask;
 
+    private bool IsChanging()
+    {
+        if (Plan is { IsRunning: true } running) Question = new Question($"“{running.Plan.Title}” is still running. Stop it or wait for it to finish first.", "", () => { });
+        else if (_drafts.Values.Any(d => d.IsRunning)) Question = new Question("Messages are still being sent. Stop it or wait for it to finish first.", "", () => { });
+        else return false;
+        return true;
+    }
+
     public bool MayLeave(string yes, Action leave)
     {
-        if (Plan is { IsRunning: true } running)
-        {
-            Question = new Question($"“{running.Plan.Title}” is still running. Stop it or wait for it to finish first.", "", () => { });
-            return false;
-        }
-        if (_drafts.Values.Any(d => d.IsRunning))
-        {
-            Question = new Question("Messages are still being sent. Stop it or wait for it to finish first.", "", () => { });
-            return false;
-        }
+        if (IsChanging()) return false;
         var unsent = _drafts.Values.Count(d => d.IsDirty);
         if (Messages.EditCount == 0 && unsent == 0) return true;
         if (unsent > 0)
@@ -417,6 +423,7 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void AcceptQuestion()
     {
+        if (Question is { Yes.Length: > 0 } && IsChanging()) return;
         var accept = Question?.Accept;
         Question = null;
         accept?.Invoke();
@@ -452,8 +459,26 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         }
         Messages.Attach(_bus);
+        if (_opensNothing)
+        {
+            _opensNothing = false;
+            await RefreshCounts();
+            if (entry == _entries) Question = new Question("Peekbus closed unexpectedly while it was opening messages last time, so it didn’t open any by itself now. Click a queue to read it.", "", () => { }) { No = "OK" };
+            return;
+        }
+        _isOpeningItself = true;
+        _opening.Make();
         await Task.WhenAll(OpenWorst(entry), RefreshCounts());
         await OpenWorst(entry);
+        await _warming;
+        if (entry == _entries) EndOpening();
+    }
+
+    public void EndOpening()
+    {
+        if (!_isOpeningItself) return;
+        _opening.Clear();
+        _isOpeningItself = false;
     }
 
     private void Leave()
@@ -475,6 +500,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _reading = new CancellationTokenSource();
         _refresh = null;
         _countsRead = default;
+        EndOpening();
         IsRefreshing = false;
         Loading = null;
         if (_bus is { } previous) _ = previous.DisposeAsync().AsTask();
@@ -552,6 +578,13 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public Task RefreshCounts() => _refresh is { IsCompleted: false } running ? running : _refresh = ReadCounts();
 
+    private void WarmFirst(IBus bus)
+    {
+        if (_warmed == bus || !_isOpeningItself || Messages.Entity is not null || _entities.FirstOrDefault(e => e.Kind == EntityKind.Queue && !e.IsRabbit) is not { } queue) return;
+        _warmed = bus;
+        _warming = bus.Warm(queue, Shelf.Active);
+    }
+
     private async Task ReadCounts()
     {
         if (_bus is not { } bus || Connection is not { } connection) return;
@@ -565,9 +598,14 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             if (!isReading || bus != _bus) return;
             Status = isFirst ? listing.Text : $"Updating counts, {listing.Percent:F0}%";
-            if (!isFirst) return;
+            if (!isFirst)
+            {
+                WarmFirst(bus);
+                return;
+            }
             Loading = listing;
             ShowEntities(listing.Entities);
+            WarmFirst(bus);
         });
         try
         {
@@ -676,15 +714,26 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void ToggleLock()
     {
-        if (_writeLock.IsOpen) _writeLock.Close();
+        if (_writeLock.IsOpen)
+        {
+            _writeLock.Close();
+            StopChanges();
+        }
         else _writeLock.Open();
         ShowLock();
         if (_writeLock.IsBarred) ShowSettings();
     }
 
+    private void StopChanges()
+    {
+        Plan?.StopCommand.Execute(null);
+        foreach (var draft in _drafts.Values) draft.StopCommand.Execute(null);
+    }
+
     private void ShowLock()
     {
         _writeLock.Check();
+        if (_writeLock.IsBarred) StopChanges();
         OnPropertyChanged(nameof(IsUnlocked));
         OnPropertyChanged(nameof(IsReadOnly));
         OnPropertyChanged(nameof(LockText));
@@ -714,9 +763,14 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private async Task SelectAll(Action? review)
     {
-        if (review is null || !await Messages.Whole || Messages.Rows.Count == 0) return;
+        if (review is null) return;
+        var (entity, shelf, started) = (Messages.Entity, Messages.Shelf, _clock.GetTimestamp());
+        if (!await Messages.Whole || Messages.Rows.Count == 0) return;
+        if (!IsReadingEntity || Connect is not null || Settings is not null || AiApps is not null || Messages.Entity?.Key != entity?.Key || Messages.Shelf != shelf) return;
         Messages.CheckAll(true);
+        _isLateReview = _clock.GetElapsedTime(started) > SoonEnoughForFocus;
         review();
+        _isLateReview = false;
     }
 
     private void BeforeReadingAll(Action read)
@@ -763,7 +817,9 @@ public sealed partial class ShellViewModel : ObservableObject
             _watch.Seen(place.Key);
             Alert = _watch.Alert;
         }
-        return await Messages.Open(place, opened, filter);
+        if (!await Messages.Open(place, opened, filter)) return false;
+        if (!_isOpeningItself) _opening.Clear();
+        return true;
     }
 
     [RelayCommand]
@@ -825,12 +881,15 @@ public sealed partial class ShellViewModel : ObservableObject
             .Select(r => new Edit(r.Message.Key, InspectorViewModel.Format(r.Message), edits[r.Message.Key]))];
     }
 
+    private string PlaceOf(Connection connection) =>
+        Connections.Any(c => c.Id != connection.Id && c.Name == connection.Name && c.Host != connection.Host) ? $"{connection.Name} ({connection.Host})" : connection.Name;
+
     private void Review(ActionPlan plan, IReadOnlyList<long> targets, KeptBatch? batch = null)
     {
         if (_bus is null || Connection is not { } connection || Plan is { IsRunning: true }) return;
-        var review = new PlanViewModel(ConnectionName, plan, targets, EditsFor(plan, targets), _bus, _writeLock)
+        var review = new PlanViewModel(PlaceOf(connection), plan, targets, EditsFor(plan, targets), _bus, _writeLock)
         {
-            TakesFocus = Plan is null,
+            TakesFocus = Plan is null && !_isLateReview,
             KeepIds = Plan?.KeepIds ?? false,
             IsProduction = IsProduction,
             KeepsCopy = Plan is { IsReviewing: true, KeepsCopy: true },
@@ -925,6 +984,7 @@ public sealed partial class ShellViewModel : ObservableObject
             draft.Closed += () => Compose = null;
             draft.Unlocked += ShowLock;
             draft.SettingsAsked += ShowSettings;
+            draft.Asked += question => Question = question;
             draft.Sent += () =>
             {
                 if (bus == _bus) _ = Refresh();

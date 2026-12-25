@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -11,11 +12,13 @@ public static class OpenWindow
     private static readonly TimeSpan AnswerWait = TimeSpan.FromSeconds(3);
     private const byte Accepted = 1;
 
-    private static string NameFor(string home) => $"peekbus-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{Environment.UserName}\n{Path.GetFullPath(home)}")))[..16]}";
+    private static string NameFor(string home) => !OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } own && Path.IsPathFullyQualified(own) ? Path.Combine(own, ShortName(home)) : ShortName(home);
+
+    private static string ShortName(string home) => $"peekbus-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{Environment.UserName}\n{Path.GetFullPath(home)}")))[..16]}";
 
     public static bool HandOver(string home, OpenRequest request) => MayBeOpen(home) && Send(home, request).GetAwaiter().GetResult();
 
-    private static bool MayBeOpen(string home) => OperatingSystem.IsWindows() ? File.Exists($@"\\.\pipe\{NameFor(home)}") : File.Exists(Path.Combine(Path.GetTempPath(), $"CoreFxPipe_{NameFor(home)}"));
+    private static bool MayBeOpen(string home) => OperatingSystem.IsWindows() ? File.Exists($@"\\.\pipe\{NameFor(home)}") : File.Exists(NameFor(home) is var name && Path.IsPathRooted(name) ? name : Path.Combine(Path.GetTempPath(), $"CoreFxPipe_{name}"));
 
     private static async Task<bool> Send(string home, OpenRequest request)
     {
@@ -30,7 +33,7 @@ public static class OpenWindow
             var answer = new byte[1];
             return await pipe.ReadAsync(answer, limit.Token) == 1 && answer[0] == Accepted;
         }
-        catch (Exception closed) when (closed is IOException or TimeoutException or OperationCanceledException or UnauthorizedAccessException)
+        catch (Exception closed) when (closed is IOException or TimeoutException or OperationCanceledException or UnauthorizedAccessException or SocketException)
         {
             return false;
         }
@@ -55,7 +58,7 @@ public static class OpenWindow
             {
                 await Task.Delay(ConnectMilliseconds, CancellationToken.None);
             }
-            catch (Exception refused) when (refused is OperationCanceledException or UnauthorizedAccessException)
+            catch (Exception refused) when (refused is OperationCanceledException or UnauthorizedAccessException or SocketException)
             {
                 return;
             }

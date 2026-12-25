@@ -16,7 +16,8 @@ public sealed class AzureBus : IBus
     private const int ReportEvery = 150;
     private const int ManagementCredits = 10;
     private const int CreditBytes = 8 * 1024;
-    private const string EmulatorFlag = "UseDevelopmentEmulator=true";
+    private const string EmulatorFlag = "UseDevelopmentEmulator";
+    private static readonly string[] Places = [".servicebus.windows.net", ".servicebus.usgovcloudapi.net", ".servicebus.chinacloudapi.cn"];
     private const int EmptyReadLimit = 3;
     private static readonly TimeSpan ReceiveWait = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SessionWait = TimeSpan.FromSeconds(10);
@@ -54,10 +55,20 @@ public sealed class AzureBus : IBus
     public static AzureBus FromConnectionString(string connectionString, string administrationConnectionString) =>
         new(new ServiceBusClient(connectionString), new ServiceBusAdministrationClient(administrationConnectionString, Administration()), IsEmulator(connectionString));
 
-    public static AzureBus FromCredential(string host, TokenCredential credential) =>
-        new(new ServiceBusClient(host, credential), new ServiceBusAdministrationClient(host, credential, Administration()), false);
+    public static void RefuseOtherHost(string host)
+    {
+        if (!Places.Any(p => host.EndsWith(p, StringComparison.OrdinalIgnoreCase)) || !host.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.'))
+            throw new FormatException("This isn’t a Service Bus address. Type the namespace name, or its full address ending in .servicebus.windows.net.");
+    }
 
-    private static bool IsEmulator(string connectionString) => connectionString.Contains(EmulatorFlag, StringComparison.OrdinalIgnoreCase);
+    public static AzureBus FromCredential(string host, TokenCredential credential)
+    {
+        RefuseOtherHost(host);
+        return new(new ServiceBusClient(host, credential), new ServiceBusAdministrationClient(host, credential, Administration()), false);
+    }
+
+    private static bool IsEmulator(string connectionString) => connectionString.Split(';').Select(part => part.Split('=', 2))
+        .Any(part => part.Length == 2 && part[0].Trim().Equals(EmulatorFlag, StringComparison.OrdinalIgnoreCase) && !part[1].Trim().Equals("false", StringComparison.OrdinalIgnoreCase));
 
     private static ServiceBusAdministrationClientOptions Administration()
     {
@@ -70,9 +81,9 @@ public sealed class AzureBus : IBus
     private static string EmulatorAdministration(string connectionString)
     {
         if (!IsEmulator(connectionString)) return connectionString;
-        var parts = connectionString.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var parts = connectionString.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         for (var i = 0; i < parts.Length; i++)
-            if (parts[i].StartsWith("Endpoint=", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(parts[i]["Endpoint=".Length..], UriKind.Absolute, out var uri))
+            if (parts[i].Split('=', 2) is [var name, var place] && name.Trim().Equals("Endpoint", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(place.Trim(), UriKind.Absolute, out var uri))
                 parts[i] = $"Endpoint=sb://{uri.Host}:5300";
         return string.Join(';', parts);
     }
@@ -90,7 +101,6 @@ public sealed class AzureBus : IBus
         var queues = ListQueues(cancel);
         var topics = ListTopics(cancel);
         await Task.WhenAll(tier, queues, topics);
-        if (_peekers.IsEmpty && (await queues).FirstOrDefault() is { } any) _ = Warm(any, Shelf.Active);
         var entities = await ReadSubscriptions(await topics, await queues, progress, cancel);
         if (_isEmulator) await CountByPeeking(entities, cancel);
         return entities;
@@ -294,7 +304,14 @@ public sealed class AzureBus : IBus
         {
             await _pace.Take(matched.Sum(Credits) + matched.Count, cancel);
             await using var sender = _client.CreateSender(entity.SendTarget);
-            await sender.SendMessagesAsync(matched.Select(m => Copy(m, options)), cancel);
+            try
+            {
+                await sender.SendMessagesAsync(matched.Select(m => Copy(m, options)), CancellationToken.None);
+            }
+            catch (Exception lost) when (lost is TimeoutException or ServiceBusException { Reason: ServiceBusFailureReason.ServiceTimeout or ServiceBusFailureReason.ServiceCommunicationProblem or ServiceBusFailureReason.GeneralError })
+            {
+                throw new UnsureSendException(FirstLine(lost), matched.Count);
+            }
             return await CompleteAll(receiver, matched);
         }, cancel);
 
@@ -365,7 +382,7 @@ public sealed class AzureBus : IBus
         var wanted = sequences.ToHashSet();
         var seen = new HashSet<long>();
         var held = new List<ServiceBusReceivedMessage>();
-        var (done, notRemoved, failures, problem) = (0, 0, 0, "");
+        var (done, notRemoved, failures, unsure, problem) = (0, 0, 0, 0, "");
         var gate = new Lock();
         await using var receiver = Receiver(entity, Shelf.DeadLetters, ServiceBusReceiveMode.PeekLock);
         try
@@ -379,6 +396,7 @@ public sealed class AzureBus : IBus
                 if (fresh.Count == 0)
                 {
                     held.AddRange(batch);
+                    if (batch.Count > 0) problem = $"Peekbus couldn’t reach {Plans.ActionPlan.Messages(wanted.Count)}. There may be too many others in front.";
                     break;
                 }
                 var matched = fresh.Where(m => wanted.Contains(m.SequenceNumber)).OrderBy(m => m.SequenceNumber).ToList();
@@ -413,7 +431,8 @@ public sealed class AzureBus : IBus
                     {
                         lock (gate)
                         {
-                            failures = failure is CopyFailedException ? FailuresBeforeStopping : failures + 1;
+                            failures = failure is CopyFailedException or UnsureSendException ? FailuresBeforeStopping : failures + 1;
+                            unsure += (failure as UnsureSendException)?.Count ?? 0;
                             problem = FirstLine(failure);
                             held.AddRange(chunk);
                             foreach (var message in chunk) wanted.Remove(message.SequenceNumber);
@@ -425,13 +444,18 @@ public sealed class AzureBus : IBus
         }
         catch (OperationCanceledException)
         {
-            problem = "Stopped before finishing.";
+            if (problem.Length == 0) problem = "Stopped before finishing.";
+        }
+        catch (Exception failure) when (failure is ServiceBusException or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+        {
+            if (problem.Length == 0) problem = FirstLine(failure);
         }
         finally
         {
             await ReleaseAll(receiver, held);
         }
-        return new BatchOutcome(done, problem.Length == 0 ? wanted.Count : 0, notRemoved, problem);
+        if (unsure > 0) problem = $"{problem} Up to {Plans.ActionPlan.Messages(unsure)} may have gone out, so check for duplicates before you try again.";
+        return new BatchOutcome(done, problem.Length == 0 ? wanted.Count : 0, notRemoved, problem) { Unsure = unsure };
     }
 
     public async Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel)
@@ -752,4 +776,9 @@ public sealed class AzureBus : IBus
         await _peekers.DisposeAsync();
         await _client.DisposeAsync();
     }
+}
+
+internal sealed class UnsureSendException(string message, int count) : InvalidOperationException(message)
+{
+    public int Count => count;
 }

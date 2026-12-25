@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Peekbus.Features.Projects;
+using Peekbus.Platform;
 
 namespace Peekbus.Features.Docker;
 
@@ -119,9 +120,10 @@ public sealed class Containers : IContainers
 
     private static async Task<(DockerState State, string Text)> Ask(string[] words, CancellationToken cancel)
     {
+        if (CommandLineTool.Find(Tool) is not { } tool) return (DockerState.Missing, "");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(Wait);
-        var start = new ProcessStartInfo(Tool, words) { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        var start = new ProcessStartInfo(tool, words) { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
         try
         {
             using var process = Process.Start(start)!;

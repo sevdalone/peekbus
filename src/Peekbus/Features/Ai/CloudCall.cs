@@ -28,7 +28,7 @@ internal sealed class CloudCall(HttpClient http, AiProvider provider, Uri addres
             {
                 throw new AiException($"Can’t reach {service}. Check your network, then ask again.");
             }
-            if (answer.IsSuccessStatusCode) return new StreamReader(await answer.Content.ReadAsStreamAsync(cancel));
+            if (answer.IsSuccessStatusCode) return new StreamReader(new LimitedStream(await answer.Content.ReadAsStreamAsync(cancel), LimitedStream.MostInAnswer));
             var pause = answer.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(attempt);
             if (attempt < MostTries && pause <= LongestPause && (answer.StatusCode == HttpStatusCode.TooManyRequests || (int)answer.StatusCode >= 500))
             {

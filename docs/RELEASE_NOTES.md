@@ -1,8 +1,22 @@
 # Release notes
 
-## Unreleased
+## 0.7.1 (2026-12-25)
 
 - Built with .NET 11. PCs with a processor from before about 2013 are no longer supported.
+
+This version also fixes what a full security audit found. We recommend that everyone updates.
+
+- Holding Enter, or pressing it twice, no longer runs a change right after its review opens. One long press can no longer unlock and run.
+- A review no longer opens over a message you started writing, and an old question can no longer end a running change.
+- If the connection drops during a resend, delete or purge, the result says how many messages are done and how many you should check. Before, it could say that nothing had happened.
+- **Stop** lets the messages already on their way finish, so they aren't left in both places. Making the connection read-only stops a running change.
+- Reviews name where forwarded messages end up, list every queue that RabbitMQ messages go back to, and show hidden characters in names.
+- Cancelling scheduled messages asks first.
+- Peekbus warns about every RabbitMQ messages address without encryption, and sends your Microsoft sign-in only to Azure Service Bus addresses.
+- Stricter checks on Peekbus's own files, on programs it starts, and on answers from servers.
+- CSV exports also protect spreadsheets that split columns at semicolons.
+- If Peekbus closes unexpectedly while it opens messages, the next start doesn't open any by itself.
+- RabbitMQ connections with an unusual port show it in their name.
 
 ## 0.7.0 (2026-12-25)
 
