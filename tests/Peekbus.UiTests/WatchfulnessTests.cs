@@ -219,6 +219,8 @@ public sealed class WatchfulnessTests : IDisposable
         window.Show();
         await stage.Settle();
         var link = about.FindControl<Button>("SponsorButton")!;
+        Assert.True(link.IsVisible);
+        Assert.Equal("https://github.com/sponsors/sevdalone", link.Tag);
         about.ShowSponsor("");
         Assert.False(link.IsVisible);
         about.ShowSponsor("https://shop.example/support");

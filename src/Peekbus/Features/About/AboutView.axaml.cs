@@ -7,7 +7,7 @@ public sealed partial class AboutView : UserControl
 {
     private const string Repository = "https://github.com/sevdalone/peekbus/";
 
-    private static readonly string SponsorPage = "";
+    private const string SponsorPage = "https://github.com/sponsors/sevdalone";
 
     public AboutView()
     {
