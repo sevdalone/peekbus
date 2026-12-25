@@ -1,8 +1,8 @@
 # Release notes
 
-## Not released yet
+## 0.7.2 (2026-12-25)
 
-- Purge counts every deleted message when Service Bus answers slowly. Before, it could say 100 when it had deleted 150.
+- Purge counts every deleted message when Service Bus answers slowly. Before, it could say 100 when it had deleted 150. On partitioned queues and queues with sessions, the number can still be too low.
 - Updated Microsoft's Service Bus message library to 2.7.5.
 
 ## 0.7.1 (2026-12-25)
