@@ -1,0 +1,68 @@
+title: Peekbus: desktop explorer for Azure Service Bus and RabbitMQ
+description: Free, open source desktop app for Azure Service Bus and RabbitMQ. Read dead letters, edit them and send them back, on Windows, Mac and Linux.
+---
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-text">
+      <h1>Get stuck messages moving again</h1>
+      <p class="lead">Peekbus is a free, open source desktop app for Azure Service Bus and RabbitMQ. See why messages failed, fix them, and send them back.</p>
+      {{downloads}}
+      <p class="hero-note">For Macs with Apple silicon, and 64-bit Windows and Linux. MIT license.</p>
+    </div>
+    <svg class="bars" viewBox="0 0 560 420" aria-hidden="true" focusable="false">
+      <rect class="bar" x="40" y="10" width="330" height="58" rx="16"/><rect class="bar" x="40" y="88" width="330" height="58" rx="16"/>
+      <rect class="bar out" x="190" y="166" width="3000" height="58" rx="16"/>
+      <rect class="bar" x="40" y="244" width="330" height="58" rx="16"/><rect class="bar" x="40" y="322" width="330" height="58" rx="16"/>
+    </svg>
+  </div>
+  <div class="wrap shot-wrap">{{shot workbench 1440 900 Peekbus with 214 dead letters of the billing subscription, grouped into three errors, and the body of one message open on the right}}</div>
+</section>
+
+<section class="wrap story">
+  <h2>From “why is this failing?” to fixed</h2>
+  <div class="step">
+    <div><h3>See why they failed</h3><p>Dead letters are counted for every queue and subscription, and grouped by error. One click shows only the 171 payment timeouts. Looking for one order? Search its ID in all queues at once.</p></div>
+    {{shot find 724 330 A list of dead letters with buttons for each error: PaymentGatewayTimeout 171, InvalidCurrency 22, CustomerNotFound 21}}
+  </div>
+  <div class="step flip">
+    <div><h3>Fix one, or all of them</h3><p>Edit a message like a text file. Or select 171 of them, pick a field and type the new value. You see every value before and after.</p></div>
+    {{shot fix 724 330 Editing 171 messages together: payment.gateway changes from primary to backup in every row}}
+  </div>
+  <div class="step narrow">
+    <div><h3>Send them back, with no surprises</h3><p>The review says what will happen before it does: how many messages leave the dead letters, where they arrive, and which other subscriptions get a copy. Send them where they came from or to another queue.</p><p><a href="resend-dead-letters-azure-service-bus.html">How to resend dead letters in Azure Service Bus</a></p></div>
+    {{shot review 414 480 The review panel for resending 171 messages to payment-capture, with counts before and after and a warning}}
+  </div>
+</section>
+
+<section class="band"><div class="wrap two">
+  <div><h2>Safe to open on production</h2><p>Every connection starts read-only. A change needs an unlock, which ends after 10 minutes, and a review. Mark a connection as production and it says so in red.</p></div>
+  <ul class="plain">
+    <li><strong>Undo a purge.</strong> Tick one box and Peekbus keeps an encrypted copy on your computer for 7 days, so you can send the messages again.</li>
+    <li><strong>Leaves room for your apps.</strong> On Basic and Standard namespaces, Peekbus slows itself down so your own apps keep their share.</li>
+    <li><strong>Secrets stay in your system.</strong> Connection strings and passwords are kept in the keychain of your computer. Peekbus collects no usage data.</li>
+  </ul>
+</div></section>
+
+<section class="wrap rabbit">
+  <div class="rabbit-text"><h2>RabbitMQ in the same window</h2><p>Queues, exchanges and bindings, with live counts. Peekbus finds the queues that hold failed messages and sends each message back to the queue it came from.</p><p>RabbitMQ can’t show a message without delivering it. Peekbus tells you what a read will do, and asks first.</p><p><a href="rabbitmq-dead-letter-queue-gui.html">Working with RabbitMQ dead letters</a></p></div>
+  {{shot rabbit-close 1140 500 Resending messages from the RabbitMQ queue billing.failed to the queues they came from}}
+</section>
+
+<section class="wrap more">
+  <h2>Also in the box</h2>
+  <dl>
+    <div><dt>Flow map</dt><dd>See how topics, subscriptions, exchanges and queues connect, and trace an ID to where it waits.</dd></div>
+    <div><dt>Send messages</dt><dd>Write a new one or copy an old one. On Service Bus, send it now, later or repeatedly.</dd></div>
+    <div><dt>Compare</dt><dd>Put two messages side by side, or check what differs between your test and production namespaces.</dd></div>
+    <div><dt>Settings and rules</dt><dd>Look up lock time, tries, expiry, forwarding and the rules that decide which messages arrive.</dd></div>
+    <div><dt>Dead letter alerts</dt><dd>Peekbus tells you when they pile up, also while you work in another app.</dd></div>
+    <div><dt>Ask AI, if you like</dt><dd>Use a model on your own computer or your own API key. Claude Code, Codex and other apps can read the connections you allow, through a built-in MCP server. They can never change anything.</dd></div>
+  </dl>
+</section>
+
+<section class="wrap install" id="install">
+  <h2>Install</h2>
+  <p>Download, unpack, open. Peekbus is one native program and doesn’t need .NET. The downloads aren’t signed yet, so Windows and macOS ask once before the first start.</p>
+  {{install}}
+  <p>No broker at hand? Choose <strong>Open sample shop</strong> and try everything on made-up data.</p>
+</section>

@@ -1,0 +1,45 @@
+title: How to resend dead letters in Azure Service Bus
+description: Why Service Bus messages end up in the dead letter queue, and how to edit and resend them, one or many, without leaving copies behind.
+---
+<h1>How to resend dead letters in Azure Service Bus</h1>
+<p class="lead">Service Bus has no “move back” command. To resend a dead letter, a tool sends a new copy and then removes the old one. Here is how to do that safely.</p>
+<h2>Why messages end up there</h2>
+<p>Every queue and subscription has its own dead letter queue. A message goes there when it was tried too many times (10 by default), when your app rejects it, or when it expires and the queue is set to keep expired messages. Service Bus never deletes dead letters by itself.</p>
+<h2>Before you resend</h2>
+<ul>
+  <li><strong>Fix the cause first.</strong> If the app still fails on the message, it comes straight back.</li>
+  <li><strong>Subscriptions go through their topic.</strong> You can’t send to one subscription. The message goes to the topic, and every subscription whose rules match gets a copy. Check that those apps can handle the same message twice.</li>
+  <li><strong>Watch duplicate detection.</strong> If the queue drops duplicates and you keep the old message ID, a recent message may be dropped silently.</li>
+  <li><strong>The order changes.</strong> Resent messages go to the end of the queue.</li>
+</ul>
+<h2>With Peekbus</h2>
+<ol>
+  <li>Open the queue or subscription. Its dead letters are grouped by error, so you can pick the ones with the same cause.</li>
+  <li>Select them. To change one, press E and edit the body. To change many, choose <strong>Edit all</strong>, pick a field and type the new value.</li>
+  <li>Choose <strong>Resend</strong>. The review shows what leaves, what arrives and who else gets a copy.</li>
+  <li>Unlock the connection and confirm. Peekbus sends each message, then removes it from the dead letters.</li>
+</ol>
+{{shot resend 1440 900 171 dead letters edited together and ready to be resent, with the review on the right}}
+<p>If the connection breaks between the send and the removal, a message can be in both places. Peekbus tells you how many.</p>
+<h2>With the Azure portal</h2>
+<ol>
+  <li>Open your namespace, pick the queue or subscription and choose <strong>Service Bus Explorer</strong>.</li>
+  <li>Switch to the dead letter queue and peek the messages.</li>
+  <li>Select one or more and resend them.</li>
+</ol>
+<p>The portal sends a copy and <a href="https://learn.microsoft.com/en-us/azure/service-bus-messaging/explorer">leaves the original in the dead letter queue</a>. Remove it yourself afterwards, or the count stays the same and the message may be sent twice.</p>
+<h2>In code</h2>
+<p>Receive from the dead letter queue, send a copy, then complete the original. In that order, a crash can leave a duplicate but never lose a message.</p>
+<pre><code>await using var client = new ServiceBusClient(connectionString);
+var dead = client.CreateReceiver("orders", new ServiceBusReceiverOptions
+{
+    SubQueue = SubQueue.DeadLetter
+});
+var sender = client.CreateSender("orders");
+
+while (await dead.ReceiveMessageAsync(TimeSpan.FromSeconds(5)) is { } message)
+{
+    await sender.SendMessageAsync(new ServiceBusMessage(message));
+    await dead.CompleteMessageAsync(message);
+}</code></pre>
+<p>This sends back everything. Test it on a few messages first.</p>

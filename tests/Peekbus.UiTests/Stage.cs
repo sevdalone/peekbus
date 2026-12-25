@@ -204,6 +204,7 @@ internal sealed class Stage : IDisposable
         Shell = new ShellViewModel(Store, folder, Azure, Azure, Ai, Docker, Releases, new Version(0, 8, 0), TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
+        if (Environment.GetEnvironmentVariable("PEEKBUS_SHOTS_SCALE") is { Length: > 0 } scale) Window.SetRenderScaling(double.Parse(scale, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public static async Task<Stage> Welcome(ThemeVariant? theme = null, int width = 1440, int height = 900)

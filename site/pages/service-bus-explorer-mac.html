@@ -1,0 +1,26 @@
+title: Azure Service Bus explorer for Mac: Peekbus
+description: Browse Azure Service Bus queues, topics and dead letters on a Mac with Apple silicon. Peekbus is a free, open source, native desktop app.
+---
+<h1>An Azure Service Bus explorer for Mac</h1>
+<p class="lead">The well-known Service Bus Explorer <a href="https://github.com/paolosalvatori/ServiceBusExplorer">needs Windows 10 or later</a>. Peekbus is a free, open source app that runs natively on Macs with Apple silicon, and on Windows and Linux too.</p>
+{{shot workbench 1440 900 Peekbus on sample data, with queues and topics on the left, dead letters in the middle and one message on the right}}
+<h2>What you can do</h2>
+<ul>
+  <li>Browse queues, topics and subscriptions, with live counts of active messages and dead letters.</li>
+  <li>Read and search messages without taking them from your apps.</li>
+  <li>Edit and resend dead letters, one or many together, to where they came from or to another queue.</li>
+  <li>Send new messages now, at a set time or repeatedly.</li>
+  <li>Look up settings and subscription rules. Peekbus reads them and can’t change them.</li>
+</ul>
+<h2>Install it on a Mac</h2>
+<ol>
+  <li><a href="{{mac}}">Download Peekbus for Mac</a> and unpack it.</li>
+  <li>Move Peekbus to Applications and open it. macOS stops it, because the download isn’t signed yet.</li>
+  <li>Open System Settings, go to Privacy &amp; Security and choose <strong>Open Anyway</strong>. You do this once.</li>
+</ol>
+<p>There is no version for Macs with an Intel processor.</p>
+<h2>Connect to your namespace</h2>
+<p>Paste a connection string from <strong>Shared access policies</strong> in the Azure portal. Or sign in with your Microsoft account, through the browser or the Azure CLI, and pick a namespace from the list. You need Manage rights or the <strong>Azure Service Bus Data Owner</strong> role.</p>
+<p>The <a href="https://learn.microsoft.com/en-us/azure/service-bus-messaging/overview-emulator">Service Bus emulator</a> works as well. If it runs in Docker, <strong>Look in Docker</strong> finds it for you.</p>
+<h2>Or use the Azure portal</h2>
+<p>For a quick look, the <a href="https://learn.microsoft.com/en-us/azure/service-bus-messaging/explorer">explorer in the Azure portal</a> runs in any browser and needs no install. Its peek shows the first 100 messages. Peekbus helps when you have more than that, or need to find, fix and resend many. See <a href="compare.html">how the tools compare</a>.</p>

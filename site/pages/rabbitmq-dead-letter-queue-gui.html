@@ -1,0 +1,27 @@
+title: RabbitMQ dead letter queue GUI: Peekbus
+description: See, edit and resend RabbitMQ dead letters in a free desktop app for Windows, Mac and Linux, and learn what reading a queue does to its messages.
+---
+<h1>A desktop app for RabbitMQ dead letters</h1>
+<p class="lead">In RabbitMQ, a dead letter queue is an ordinary queue that you set up yourself. Peekbus finds those queues, shows why messages failed, and sends them back where they came from.</p>
+{{shot rabbit 1440 900 Nine dead letters in the RabbitMQ queue billing.failed, with a review of where each one goes back to}}
+<h2>How it finds dead letters</h2>
+<p>Peekbus reads your queue settings. Queues that receive dead letters from another queue, or whose name ends in <code>_error</code>, count as dead letters. RabbitMQ notes on each message which queue it died in, so <strong>Resend</strong> can return it there. You can also choose another queue.</p>
+<h2>What reading does to a queue</h2>
+<p>RabbitMQ has no way to only look at messages waiting in a queue. A tool has to take them and put them back. That has effects you should know:</p>
+<ul>
+  <li><strong>They are marked as redelivered.</strong> If your app treats redelivered messages differently, it will notice.</li>
+  <li><strong>Quorum queues before RabbitMQ 4.3 count each read as a failed delivery.</strong> After too many, RabbitMQ deletes the message or moves it to the dead letters.</li>
+  <li><strong>Streams can’t be read this way.</strong> Peekbus shows them without their messages.</li>
+</ul>
+<p>So Peekbus reads nothing until you ask. For the risky quorum queues it warns you every time, and turns resend and delete off.</p>
+<h2>What you can do</h2>
+<ul>
+  <li>Edit one message, or change a field in many at once, and resend.</li>
+  <li>Delete single messages, or purge the queue. Tick a box to keep an encrypted copy for 7 days.</li>
+  <li>Send a new message to a queue or an exchange, and see which queues get it before you send.</li>
+  <li>See exchanges, bindings and queues on one map.</li>
+</ul>
+<h2>Limits</h2>
+<p>RabbitMQ hands out the first 1,000 messages of a queue, so Peekbus reads, resends and deletes within those. For longer queues, repeat the action. Purge empties everything except messages an app is working on.</p>
+<h2>Connect</h2>
+<p>Enter the address you open in the browser to manage RabbitMQ, such as <code>http://localhost:15672</code>, and a user with the management tag. The management plugin must be on. If RabbitMQ runs in Docker on your computer, <strong>Look in Docker</strong> fills this in.</p>

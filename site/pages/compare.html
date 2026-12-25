@@ -1,0 +1,38 @@
+title: Service Bus and RabbitMQ tools compared: Peekbus and others
+description: Peekbus next to the Azure portal explorer, Service Bus Explorer, Messaging Explorer and RabbitGUI. What each runs on, costs and does with dead letters.
+---
+<h1>Peekbus and other queue tools</h1>
+<p class="lead">We make Peekbus, so read this with that in mind. The facts about the other tools come from their own pages, read on 25 December 2026. “Not stated” means we didn’t find it there, not that the tool can’t do it.</p>
+<div class="table" tabindex="0" role="region" aria-label="Comparison of queue tools"><table>
+<thead><tr><th scope="col"></th><th scope="col">Peekbus</th><th scope="col"><a href="https://learn.microsoft.com/en-us/azure/service-bus-messaging/explorer">Azure portal explorer</a></th><th scope="col"><a href="https://github.com/paolosalvatori/ServiceBusExplorer">Service Bus Explorer</a></th><th scope="col"><a href="https://vitorafgomes.github.io/messaging-explorer/">Messaging Explorer</a></th><th scope="col"><a href="https://rabbitgui.com">RabbitGUI</a></th></tr></thead>
+<tbody>
+<tr><th scope="row">Runs on</th><td>Windows, Mac, Linux</td><td>Browser</td><td>Windows</td><td>Windows, Mac, Linux</td><td>Windows, Mac, Linux</td></tr>
+<tr><th scope="row">Price</th><td>Free, MIT</td><td>Part of the portal</td><td>Free, MIT</td><td>Free, MIT</td><td>€29 once</td></tr>
+<tr><th scope="row">Azure Service Bus</th><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Not stated</td></tr>
+<tr><th scope="row">RabbitMQ</th><td>Yes</td><td>No</td><td>Not stated</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Edit a message and resend it</th><td>Yes</td><td>Yes</td><td>Yes</td><td>Not stated</td><td>Not stated</td></tr>
+<tr><th scope="row">Resend many at once</th><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Not stated</td></tr>
+<tr><th scope="row">Change a field in many at once</th><td>Yes</td><td>Not stated</td><td>No, one at a time</td><td>Not stated</td><td>Not stated</td></tr>
+<tr><th scope="row">Resend removes the dead letter</th><td>Yes</td><td>No, it stays</td><td>Not stated</td><td>Yes</td><td>Not stated</td></tr>
+</tbody></table></div>
+<h2>When another tool fits better</h2>
+<ul>
+  <li><strong>Azure portal explorer:</strong> you need a quick look and can’t install anything.</li>
+  <li><strong>Service Bus Explorer:</strong> you are on Windows and want to create or change queues and topics, or you also use Event Hubs, Relay or Notification Hubs. Peekbus only reads settings.</li>
+  <li><strong>Messaging Explorer:</strong> you want another free tool for both brokers. Try both.</li>
+  <li><strong>RabbitGUI:</strong> you use only RabbitMQ and prefer a paid product.</li>
+</ul>
+<h2>When Peekbus fits</h2>
+<ul>
+  <li>You fix failed messages often, and want to change and resend many with one review.</li>
+  <li>You work on production and want read-only by default, a time limit on changes and a way to undo.</li>
+  <li>You use both Service Bus and RabbitMQ, or your team mixes Windows, Mac and Linux.</li>
+</ul>
+<h2>What Peekbus doesn’t do</h2>
+<ul>
+  <li>It can’t create, change or delete queues, topics or rules.</li>
+  <li>It doesn’t support Event Hubs, Amazon SQS or Kafka.</li>
+  <li>Its downloads aren’t signed yet, and there is no version for Intel Macs.</li>
+  <li>It is new. The first version came out in December 2026.</li>
+</ul>
+<p>Something wrong or out of date? <a href="https://github.com/sevdalone/peekbus/issues/new">Tell us</a> and we’ll fix it.</p>
