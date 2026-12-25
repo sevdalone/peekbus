@@ -145,13 +145,15 @@ public sealed class SampleBus : IBus
     {
         var taken = Take(entity, sequences);
         lock (_gate)
-            foreach (var receiver in Receivers(entity))
+            foreach (var receiver in options.Target is { } target ? ReceiversOf(target) : Receivers(entity))
                 foreach (var message in taken)
                     _messages[(receiver, Shelf.Active)].Add(Renewed(message, options));
         progress.Report(taken.Count);
         await Task.Yield();
         return new BatchOutcome(taken.Count, sequences.Count - taken.Count, 0, "");
     }
+
+    private static IEnumerable<string> ReceiversOf(BusEntity target) => Receivers(target.Kind == EntityKind.Topic ? new BusEntity(EntityKind.Subscription, "", target.Name) : target);
 
     private static IEnumerable<string> Receivers(BusEntity entity) =>
         entity.Kind == EntityKind.Queue

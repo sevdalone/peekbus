@@ -98,6 +98,7 @@ public sealed class BusMessage
 
 public sealed record ResendOptions(bool KeepMessageIds, IReadOnlyDictionary<long, string> EditedBodies)
 {
+    public BusEntity? Target { get; init; }
     public static ResendOptions Default { get; } = new(false, new Dictionary<long, string>());
 }
 

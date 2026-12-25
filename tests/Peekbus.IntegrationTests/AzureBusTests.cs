@@ -155,6 +155,26 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task Resending_can_go_to_another_queue_or_topic()
+    {
+        var queue = await DeadQueue(4);
+        var (other, topic) = (Name("other"), Name("topic"));
+        await _admin.CreateQueueAsync(other);
+        await _admin.CreateTopicAsync(topic);
+        await _admin.CreateSubscriptionAsync(topic, "audit");
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        var edits = new Dictionary<long, string> { [dead[1].Sequence] = """{"order":"fixed"}""" };
+        var target = new BusEntity(EntityKind.Queue, other);
+        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.ResendDeadLetters(queue, [dead[0].Sequence, dead[1].Sequence], new ResendOptions(false, edits) { Target = target }, Quiet, default));
+        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.ResendDeadLetters(queue, [dead[2].Sequence], ResendOptions.Default with { Target = new BusEntity(EntityKind.Topic, topic) }, Quiet, default));
+        Assert.Equal(["""{"order":0}""", """{"order":"fixed"}"""], (await bus.Peek(target, Shelf.Active, 0, 100, default)).Select(m => m.Text));
+        Assert.Single(await bus.Peek(new BusEntity(EntityKind.Subscription, "audit", topic), Shelf.Active, 0, 100, default));
+        Assert.Empty(await bus.Peek(queue, Shelf.Active, 0, 100, default));
+        Assert.Equal([dead[3].Sequence], (await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default)).Select(m => m.Sequence));
+    }
+
+    [Fact]
     public async Task Resending_from_a_subscription_goes_through_its_topic()
     {
         var topic = Name("orders");

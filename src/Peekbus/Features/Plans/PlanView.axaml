@@ -5,6 +5,13 @@
     </Grid>
     <ScrollViewer Grid.Row="1">
       <StackPanel Margin="16,6,16,16" Spacing="16">
+        <StackPanel Spacing="6" IsVisible="{Binding OffersTargets}">
+          <TextBlock Text="Send to" Classes="muted strong" />
+          <ComboBox x:Name="TargetBox" Height="34" HorizontalAlignment="Stretch" MaxDropDownHeight="380" IsEnabled="{Binding IsReviewing}" ItemsSource="{Binding Targets}" SelectedItem="{Binding Target}" TextSearch.TextBinding="{Binding Name, DataType={x:Type vm:ResendTarget}}" AutomationProperties.Name="Send to">
+            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResendTarget"><StackPanel Orientation="Horizontal" Spacing="8"><s:Icon Kind="{Binding Icon}" Size="14" /><TextBlock Text="{Binding Name}" /><TextBlock Text="{Binding Note}" Classes="muted" IsVisible="{Binding HasNote}" /></StackPanel></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock x:Name="TargetNote" Text="{Binding TargetNote}" Classes="muted wrap" IsVisible="{Binding HasTargetNote}" />
+        </StackPanel>
         <TextBlock Text="What will happen" Classes="muted strong" IsVisible="{Binding !IsDone}" />
         <ItemsControl ItemsSource="{Binding Plan.Steps}" IsVisible="{Binding !IsDone}">
           <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PlanStep">
@@ -15,6 +22,7 @@
             </Grid>
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
+        <Border Classes="note" IsVisible="{Binding IsHeld}"><TextBlock x:Name="HoldNote" Text="{Binding HoldReason, StringFormat='{}{0}.'}" Classes="caution wrap" /></Border>
         <Border Classes="note" IsVisible="{Binding ShowsOff}"><TextBlock x:Name="OffNote" Text="Changes are off for this connection, so this can’t run. You can allow them in Settings." Classes="caution wrap" /></Border>
         <Border Classes="note" IsVisible="{Binding ShownCaution.Length}"><TextBlock Text="{Binding ShownCaution}" Classes="caution wrap" /></Border>
         <StackPanel Spacing="12" IsVisible="{Binding IsReviewing}">

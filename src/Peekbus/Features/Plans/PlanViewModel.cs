@@ -10,12 +10,17 @@ namespace Peekbus.Features.Plans;
 
 public sealed record Edit(long Sequence, string Before, string After)
 {
-    public bool IsBroken => InspectorViewModel.BrokeJson(Before, After);
+    public bool IsBroken => Before.Length > 0 && InspectorViewModel.BrokeJson(Before, After);
 }
 
 public sealed record EditedLine(string Text, bool IsAdded)
 {
     public bool IsRemoved => !IsAdded;
+}
+
+public sealed record ResendTarget(string Key, string Name, string Note, string Icon)
+{
+    public bool HasNote => Note.Length > 0;
 }
 
 public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOnlyList<long> sequences, IReadOnlyList<Edit> edits, IBus bus, WriteLock writeLock) : ObservableObject
@@ -41,13 +46,16 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsReviewing)), NotifyCanExecuteChangedFor(nameof(RunCommand))]
     private bool _isRunning;
 
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCommand)), NotifyPropertyChangedFor(nameof(IsHeld))]
+    private string _holdReason = "";
+
     [ObservableProperty]
     private double _progress;
 
     [ObservableProperty]
     private string _progressText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShownCaution), nameof(ShowsOff), nameof(Title), nameof(MaySendAgain))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(IsReviewing), nameof(ShownCaution), nameof(ShowsOff), nameof(Title), nameof(MaySendAgain), nameof(OffersTargets), nameof(HasTargetNote))]
     private string _resultTitle = "";
 
     [ObservableProperty]
@@ -57,6 +65,22 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     private bool _isClean;
 
     public ActionPlan Plan => plan;
+    public IReadOnlyList<ResendTarget> Targets { get; init; } = [];
+    public bool OffersTargets => Targets.Count > 1 && !IsDone;
+    public bool HasTargetNote => plan.Target is not null && !IsDone;
+    public string TargetNote => plan.Target is null ? "" : plan.Entity.IsRabbit ? "Not back to where they came from" : $"Not to {Plain.Show(plan.Entity.SendTarget)}, where they came from";
+    public ResendTarget? Target
+    {
+        get => Targets.FirstOrDefault(t => t.Key == (plan.Target?.Key ?? ""));
+        set
+        {
+            if (value is null || value.Key == (plan.Target?.Key ?? "") || !IsReviewing) return;
+            TargetChosen?.Invoke(value.Key);
+        }
+    }
+    public event Action<string>? TargetChosen;
+    public bool IsHeld => HoldReason.Length > 0;
+    public int DoneCount { get; private set; }
     public IReadOnlyList<long> Sequences => sequences;
     public bool TakesFocus { get; init; } = true;
     public Copies? Copies { get; init; }
@@ -78,7 +102,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public string ShownCaution => IsDone ? "" : KeepsCopy ? plan.CautionWithCopy : plan.Caution;
     public bool MaySendAgain => IsDone && KeptId.Length > 0;
     public int EditedCount => edits.Count;
-    public bool HasEdits => edits.Count > 0;
+    public bool HasEdits => edits.Count > 0 && (!plan.IsEditedTogether || edits.Count == 1 || HasBrokenEdits);
     public string EditedText => edits.Count == 1 ? $"1 message goes out with your edit{(_changedLines > PreviewLines ? $". {PreviewLines} of {_changedLines:N0} changed lines are shown" : "")}" : $"{edits.Count:N0} messages go out with your edits";
     public bool HasBrokenEdits => edits.Any(e => e.IsBroken);
     public IReadOnlyList<EditedLine> EditedLines { get; } = edits.Count == 1 ? Preview(Compare(edits[0])) : [];
@@ -88,7 +112,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
 
     public event Action<bool>? Closed;
 
-    private bool CanRun => plan.Count > 0 && !IsRunning && !IsDone && (IsLocked || !plan.NeedsTypedCount || IsCountTyped);
+    private bool CanRun => plan.Count > 0 && !IsRunning && !IsDone && !IsHeld && (IsLocked || !plan.NeedsTypedCount || IsCountTyped);
 
     private static IReadOnlyList<EditedLine> Compare(Edit edit)
     {
@@ -148,7 +172,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         {
             Finish(await (plan.Action switch
             {
-                PlanAction.Resend => bus.ResendDeadLetters(plan.Entity, sequences, new ResendOptions(KeepIds, edits.ToDictionary(e => e.Sequence, e => e.After)), progress, _running.Token),
+                PlanAction.Resend => bus.ResendDeadLetters(plan.Entity, sequences, new ResendOptions(KeepIds, edits.ToDictionary(e => e.Sequence, e => e.After)) { Target = plan.Target }, progress, _running.Token),
                 PlanAction.SendAgain => Copies!.SendAgain(bus, Batch!, plan.Entity, progress, _running.Token),
                 _ when KeepsCopy && OffersCopy => RemoveKeepingCopy(progress),
                 PlanAction.Delete => bus.DeleteDeadLetters(plan.Entity, sequences, progress, _running.Token),
@@ -190,6 +214,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     private void Finish(BatchOutcome outcome)
     {
         var past = plan.Action switch { PlanAction.Resend => "resent", PlanAction.Delete => "deleted", PlanAction.SendAgain => "sent again", _ => "purged" };
+        DoneCount = outcome.Done + outcome.SentButNotRemoved + outcome.Unsure;
         IsClean = outcome.IsClean;
         var notes = new List<string>();
         if (outcome.Problem.Length > 0 && plan.Action == PlanAction.SendAgain) notes.Add($"{outcome.Problem} The copy still has {(outcome.Done > 0 ? "the rest" : plan.Count == 1 ? "it" : "them")}.");
@@ -197,7 +222,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         else if (outcome.Problem.Length > 0) notes.Add($"{outcome.Problem} {(outcome.Done > 0 ? "The rest are" : plan.Count == 1 ? "It is" : "They are")} still in {(plan.Shelf == Shelf.Active ? "this queue" : plan.Entity.IsRabbit ? plan.Entity.Name : "dead letters")}.");
         if (outcome.NotFound > 0) notes.Add($"{ActionPlan.Messages(outcome.NotFound)} had already gone{(plan.Entity.IsRabbit ? " or changed" : "")}.");
         if (outcome.SentButNotRemoved > 0) notes.Add($"{ActionPlan.Messages(outcome.SentButNotRemoved)} went out but stayed in dead letters. Delete them so they aren’t sent twice.");
-        if (notes.Count == 0) notes.Add(!plan.Removes ? $"{(outcome.Done == 1 ? "It" : "They")} went {(plan is { Action: PlanAction.Resend, Entity.IsRabbit: true } ? "back " : "")}to {plan.Destination}." : $"{(outcome.Done == 1 ? "It is" : "They are")} gone from {plan.Entity.Name}.");
+        if (notes.Count == 0) notes.Add(!plan.Removes ? $"{(outcome.Done == 1 ? "It" : "They")} went {(plan is { Action: PlanAction.Resend, Entity.IsRabbit: true, Target: null } ? "back " : "")}to {plan.Destination}." : $"{(outcome.Done == 1 ? "It is" : "They are")} gone from {plan.Entity.Name}.");
         if (KeptId.Length > 0) notes.Add("The copy is kept for 7 days.");
         ResultText = string.Join(" ", notes);
         ResultTitle = outcome is { Done: 0, SentButNotRemoved: 0, Unsure: > 0 } ? $"Some may have been {past}" : outcome is { Done: 0, SentButNotRemoved: 0 } ? $"Nothing was {past}" : $"{ActionPlan.Messages(outcome.Done)} {past}";

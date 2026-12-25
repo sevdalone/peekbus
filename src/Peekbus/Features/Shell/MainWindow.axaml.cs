@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Peekbus.Features.Commands;
@@ -136,6 +137,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (Shell is not { } shell) return;
+        if (key.Key == Key.Escape && (key.Source as Control)?.FindLogicalAncestorOfType<ComboBox>(true) is { IsDropDownOpen: true }) return;
         var command = Shortcuts.Command;
         switch (key.Key)
         {
@@ -219,6 +221,10 @@ public sealed partial class MainWindow : Window
             case Key.Escape when shell.Plan is { IsRunning: false } plan:
                 plan.Close();
                 Messages.FocusTable();
+                break;
+            case Key.Escape when shell.Messages.IsBulkEditing:
+                shell.LeaveTogether();
+                if (!shell.IsAsking) Messages.FocusTable();
                 break;
             case Key.Escape when Inspector.IsKeyboardFocusWithin:
                 Messages.FocusTable();

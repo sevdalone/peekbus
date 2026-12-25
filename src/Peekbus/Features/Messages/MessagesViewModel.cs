@@ -16,6 +16,9 @@ public sealed partial class MessageRow(BusMessage message) : ObservableObject
     [ObservableProperty]
     private bool _isEdited;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Spoken))]
+    private BulkRow? _bulk;
+
     public BusMessage Message { get; } = message;
     public string Sequence { get; } = message.Sequence.ToString();
     public string Enqueued { get; } = message.ScheduledFor is { } time ? time.ToLocalTime().ToString(time.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss" : "MMM d, HH:mm")
@@ -27,7 +30,7 @@ public sealed partial class MessageRow(BusMessage message) : ObservableObject
     public string ShownError => Shorten(Message.Error);
     public string Tries { get; } = message.DeliveryCount.ToString();
     public string Size { get; } = Math.Max(message.FullSize, message.Body.Length) is var size and < 1024 ? $"{size} B" : $"{Math.Max(message.FullSize, message.Body.Length) / 1024.0:F1} KB";
-    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}";
+    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}{(Bulk is { After.Length: > 0 } bulk ? $", {(bulk.Now.Length > 0 ? $"now {bulk.Now}, " : "")}after the edit {bulk.After}" : "")}";
 
     public static string Shorten(string text) => text.Length <= LongestShown ? text : $"{text[..LongestShown]}…";
 }
@@ -58,6 +61,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     private static readonly TimeSpan SlowAfter = TimeSpan.FromMilliseconds(200);
 
     private readonly Dictionary<(string Entity, long Sequence), string> _edits = [];
+    private readonly Dictionary<long, string?> _beforeBulk = [];
     private List<MessageRow> _all = [];
     private IBus? _bus;
     private bool _showsAllChips;
@@ -128,8 +132,16 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty]
     private string _shownText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasChecked), nameof(CheckedText), nameof(AllChecked))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasChecked), nameof(CheckedText), nameof(AllChecked), nameof(ShowsChecked), nameof(CanEditTogether))]
     private int _checkedCount;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsBulkEditing), nameof(ShowsChecked), nameof(CanEditTogether))]
+    private BulkEditViewModel? _bulk;
+
+    public event Action? BulkApplied;
+    public bool IsBulkEditing => Bulk is not null;
+    public bool ShowsChecked => HasChecked && Bulk is null;
+    public bool CanEditTogether => CanChange && CheckedCount > 1 && Bulk is null;
 
     public bool HasEntity => Entity is not null;
     public bool HoldsMessages => Entity is { HoldsMessages: true };
@@ -193,6 +205,7 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     public void Attach(IBus? bus)
     {
+        EndBulk(false);
         _loading.Cancel();
         _bus = bus;
         Entity = null;
@@ -206,6 +219,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         var target = entity.OnlyShelf ?? (entity.HoldsMessages ? shelf : Shelf.Active);
         if (Entity?.Key != entity.Key || Entity.Kind != entity.Kind || Shelf != target)
         {
+            EndBulk(false);
             _loading.Cancel();
             HasMore = false;
             Replace([]);
@@ -421,6 +435,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         {
             row.IsEdited = Entity is { } entity && _edits.ContainsKey((entity.Key, row.Message.Key));
             row.IsChecked = _wasChecked.Contains(row.Message.Key);
+            if (Bulk is not null) row.Bulk = row.IsChecked ? BulkRow.Waiting : BulkRow.NotSelected;
         }
         return rows;
     }
@@ -549,6 +564,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     {
         CheckedCount = Rows.Count(r => r.IsChecked);
         OnPropertyChanged(nameof(AllChecked));
+        Bulk?.Follow([.. Rows.Where(r => r.IsChecked)]);
     }
 
     [RelayCommand]
@@ -623,6 +639,55 @@ public sealed partial class MessagesViewModel : ObservableObject
         : IsCapped ? $"Only the first {Rows.Count:N0} messages are included, because RabbitMQ hands out no more at once." : "";
 
     public IReadOnlyList<BusMessage> Chosen() => [.. Rows.Where(r => r.IsChecked).Select(r => r.Message)];
+
+    public string? EditOf(long key) => Entity is { } entity ? _edits.GetValueOrDefault((entity.Key, key)) : null;
+
+    public BulkEditViewModel? StartBulk()
+    {
+        if (!CanEditTogether) return Bulk;
+        var bulk = new BulkEditViewModel(this);
+        foreach (var row in _all) row.Bulk = BulkRow.NotSelected;
+        Bulk = bulk;
+        bulk.Follow([.. Rows.Where(r => r.IsChecked)]);
+        return bulk;
+    }
+
+    public void EndBulk(bool keepsEdits)
+    {
+        if (Bulk is not { } bulk) return;
+        bulk.Over();
+        if (!keepsEdits)
+            foreach (var key in _beforeBulk.Keys.ToList()) Restore(key);
+        _beforeBulk.Clear();
+        Bulk = null;
+        foreach (var row in _all) (row.Bulk, row.IsEdited) = (null, EditOf(row.Message.Key) is not null);
+        BulkApplied?.Invoke();
+    }
+
+    internal BulkSource SourceOf(BusMessage message) =>
+        new(message.Key, message, _beforeBulk.TryGetValue(message.Key, out var before) ? before : EditOf(message.Key));
+
+    internal void ApplyBulk(IReadOnlyList<BulkResult> results)
+    {
+        if (Entity is not { } entity) return;
+        var byKey = results.ToDictionary(r => r.Key);
+        foreach (var key in _beforeBulk.Keys.Where(k => byKey.GetValueOrDefault(k)?.Body is null).ToList()) Restore(key);
+        foreach (var (key, _, body) in results)
+        {
+            if (body is null) continue;
+            if (!_beforeBulk.ContainsKey(key)) _beforeBulk[key] = EditOf(key);
+            _edits[(entity.Key, key)] = body;
+        }
+        foreach (var row in _all) (row.Bulk, row.IsEdited) = (byKey.GetValueOrDefault(row.Message.Key)?.Row ?? BulkRow.NotSelected, EditOf(row.Message.Key) is not null);
+        BulkApplied?.Invoke();
+    }
+
+    private void Restore(long key)
+    {
+        if (Entity is not { } entity || !_beforeBulk.Remove(key, out var before)) return;
+        if (before is null) _edits.Remove((entity.Key, key));
+        else _edits[(entity.Key, key)] = before;
+    }
 
     public void Edit(long sequence, string? body)
     {

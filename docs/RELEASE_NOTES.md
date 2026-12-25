@@ -1,5 +1,10 @@
 # Release notes
 
+## Not released yet
+
+- Edit many messages at once: select dead letters, choose **Edit all**, pick a field and type its new value. The list shows every value before and after, and nothing changes until you resend.
+- Resend to another queue or topic: the review has a **Send to** list. It shows what arrives there, and warns when messages can't go.
+
 ## 0.7.2 (2026-12-25)
 
 - Purge counts every deleted message when Service Bus answers slowly. Before, it could say 100 when it had deleted 150. On partitioned queues and queues with sessions, the number can still be too low.

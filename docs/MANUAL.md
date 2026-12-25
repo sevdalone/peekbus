@@ -76,7 +76,7 @@ Queues, exchanges and bindings appear on the left and in the flow map, with live
 The steps are the same as for Service Bus: unlock, review, run. These things differ:
 
 - **New message** goes to a queue or an exchange. For an exchange, type the routing key; the review shows which queues get a copy. If no queue takes the message, RabbitMQ drops it and Peekbus says so. RabbitMQ can’t schedule messages.
-- **Resend** returns each dead letter to the queue it came from, with your edits. The review lists the queues. Peekbus removes the old message only after RabbitMQ confirms the new one, so a broken connection can leave a duplicate but never loses a message. The app gets the queue’s name as the routing key. Messages whose queue is gone or unknown stay.
+- **Resend** returns each dead letter to the queue it came from, with your edits. You can also [choose another queue](#resend-somewhere-else). The review lists the queues. Peekbus removes the old message only after RabbitMQ confirms the new one, so a broken connection can leave a duplicate but never loses a message. The app gets the queue’s name as the routing key. Messages whose queue is gone or unknown stay.
 - **Resend and delete** hold the first 1,000 messages of the queue for a moment. Your apps can’t get them meanwhile, and RabbitMQ marks the ones that go back as redelivered. For longer queues, repeat the action.
 - **Resend and delete are off** for quorum queues with a delivery limit before RabbitMQ 4.3, because returning the other messages uses up one of their deliveries. Purge works there.
 - **Purge** leaves messages an app is working on. It works before you read the queue.
@@ -209,7 +209,7 @@ If you connect with a Microsoft account and have no Azure CLI session, the brows
 
 Edits are kept while you look at other queues. They are held in memory only, so Peekbus asks before you switch connection or quit with unsent edits.
 
-A dead letter from a subscription can only be sent to its topic. Every subscription whose rules match gets a copy, so check that they can handle the same message twice.
+A dead letter from a subscription goes back to its topic, because Service Bus can't send to one subscription. Every subscription whose rules match gets a copy, so check that they can handle the same message twice.
 
 If Peekbus loses the connection between sending a message and removing the dead letter, the message can be in both places. The result says how many are affected.
 
@@ -246,9 +246,30 @@ The panel says when something is missing: messages that aren't loaded yet, edits
 
 The file isn't encrypted. On a Mac and Linux, only your user account can open it at first. Delete it when you no longer need it.
 
+### Edit many messages at once
+
+1. Select two or more dead letters and choose **Edit all**, or press Shift E.
+2. Pick a field and type its new value. **Add a field** changes more than one.
+3. The list shows each value now and after the edit. Untick a message to leave it out.
+4. Choose **Resend** and check the review.
+
+The fields come from the JSON bodies of the selected messages. Fields inside lists aren't offered. A value keeps its type: a number stays a number, and text stays text. To make a text empty, type something and delete it again.
+
+Messages without the field, or without a JSON body, are resent unchanged. The line above the fields counts them. The rest of each body keeps its values, but it is sent with the same indentation as in the editor.
+
+You can't type in a single message during this. **Discard edit** or Esc ends it and brings back edits you made before. Opening another queue also ends it. One edit covers up to 64 MB of message bodies.
+
+### Resend somewhere else
+
+The review of a resend has a **Send to** list. It starts at the place the messages came from. Choose another queue or topic to send them there instead, for example when a queue was renamed. Topics without subscriptions aren't listed, because they would lose the messages.
+
+A queue that needs sessions takes only messages with a session ID. The others stay in dead letters, and the review says how many.
+
+In RabbitMQ the list holds queues only.
+
 ## Purge
 
-Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the number of messages to confirm, and Enter runs it. It can't be undone, unless you [keep a copy](#keep-a-copy-and-send-it-again). Live messages can only be purged together; to delete single messages, use the dead letters. If another app is working on some of the messages, Peekbus says that messages are left.
+Purge deletes everything in the tab, including messages hidden by a filter and messages that arrive while it runs. You type the number of messages to confirm, and Enter runs it. It can't be undone, unless you [keep a copy](#keep-a-copy-and-send-it-again). Live messages can only be purged together; to delete single messages, use the dead letters. If another app is working on some of the messages, Peekbus says that messages are left. On partitioned queues and queues with sessions, the number of deleted messages can be too low when Service Bus answers slowly.
 
 ## Keep a copy and send it again
 
@@ -284,6 +305,7 @@ You can compare Service Bus with Service Bus, and RabbitMQ with RabbitMQ. Peekbu
 | Shift ↑ ↓, Shift click | Select a range |
 | ⌘A / Ctrl A | Select all shown |
 | E, R, Delete | Edit, resend, delete |
+| Shift E | Edit all selected messages |
 | ⌘E / Ctrl E | Export messages |
 | ⌘N / Ctrl N | New message |
 | ⌘, / Ctrl , | Settings |

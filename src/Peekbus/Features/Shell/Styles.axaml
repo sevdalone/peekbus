@@ -52,6 +52,8 @@
 
   <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="7" /><Setter Property="Padding" Value="10,0,0,0" /><Setter Property="MinHeight" Value="0" /><Setter Property="FontSize" Value="13" /><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
   <Style Selector="ComboBox:pointerover /template/ Border#Background"><Setter Property="Background" Value="{DynamicResource Hover}" /><Setter Property="BorderBrush" Value="{DynamicResource EdgeStrong}" /></Style>
+  <Style Selector="ComboBox:focus-visible /template/ Border#HighlightBackground"><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="ComboBox:focus-visible /template/ ContentControl#ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
   <Style Selector="ComboBox /template/ Border#PopupBorder"><Setter Property="Background" Value="{DynamicResource Surface}" /><Setter Property="BorderBrush" Value="{DynamicResource Edge}" /><Setter Property="CornerRadius" Value="9" /></Style>
   <Style Selector="ComboBoxItem"><Setter Property="Padding" Value="12,7" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
   <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>

@@ -301,10 +301,10 @@ public sealed class AzureBus : IBus
     }
 
     public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
-        Sweep(entity, sequences, entity.IsPartitioned, progress, async (receiver, matched) =>
+        Sweep(entity, sequences, entity.IsPartitioned || options.Target is { IsPartitioned: true }, progress, async (receiver, matched) =>
         {
             await _pace.Take(matched.Sum(Credits) + matched.Count, cancel);
-            await using var sender = _client.CreateSender(entity.SendTarget);
+            await using var sender = _client.CreateSender((options.Target ?? entity).SendTarget);
             try
             {
                 await sender.SendMessagesAsync(matched.Select(m => Copy(m, options)), CancellationToken.None);

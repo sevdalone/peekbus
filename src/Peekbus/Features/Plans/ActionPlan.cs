@@ -15,7 +15,8 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
     public bool Removes => Action is PlanAction.Delete or PlanAction.Purge;
     public bool MayKeepCopy => Removes && Count > 0 && Entity.ReadCost != ReadCost.UsesDelivery;
     public bool NeedsTypedCount => Action == PlanAction.Purge;
-    public bool CanKeepIds => Action == PlanAction.Resend && !Entity.DetectsDuplicates && !Entity.IsRabbit;
+    public bool CanKeepIds => Action == PlanAction.Resend && !(Target ?? Entity).DetectsDuplicates && !Entity.IsRabbit;
+    public BusEntity? Target { get; init; }
     public string Destination { get; init; } = Plain.Show(Entity.Kind == EntityKind.Queue && Entity.Forwards ? Entity.ForwardsTo : Entity.SendTarget);
     public string CautionWithCopy => Caution.Replace(" They can’t be recovered.", "").Replace("Deleted messages can’t be recovered.", "").Trim();
     public string Verb => Action switch { PlanAction.Resend => "Resend", PlanAction.Delete => "Delete", PlanAction.SendAgain => "Send", _ => "Purge" };
@@ -28,8 +29,7 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
         var steps = new List<PlanStep> { From(entity, Shelf.DeadLetters, count) };
         if (entity.Kind == EntityKind.Queue)
         {
-            if (entity.Forwards) steps.AddRange([new PlanStep(entity.Name, "queue, forwards everything it gets", Messages(count)), new PlanStep(entity.ForwardsTo, "receives the messages", $"{count:N0} more")]);
-            else steps.Add(new PlanStep(entity.Name, "active messages", entity.MayHoldMore(Shelf.Active) ? $"{count:N0} more" : $"{entity.Active:N0} to {entity.Active + count:N0}"));
+            steps.AddRange(Arriving(entity, count));
             return new ActionPlan(PlanAction.Resend, entity, Shelf.DeadLetters, count, steps, "");
         }
         steps.Add(new PlanStep(entity.Topic, "topic, copies each message to its subscriptions", ""));
@@ -40,6 +40,42 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
         steps.Add(new PlanStep(string.Join(", ", others), "also receive a copy if their rules match", $"up to {count:N0}{(others.Count > 1 ? " each" : "")}", true));
         return new ActionPlan(PlanAction.Resend, entity, Shelf.DeadLetters, count, steps,
             $"Service Bus can’t send to one subscription. Check that {Join(others)} can safely handle the same message twice.");
+    }
+
+    private static IReadOnlyList<PlanStep> Arriving(BusEntity queue, long count) => queue.Forwards
+        ? [new PlanStep(queue.Name, "queue, forwards everything it gets", Messages(count)), new PlanStep(queue.ForwardsTo, "receives the messages", $"{count:N0} more")]
+        : [new PlanStep(queue.Name, "active messages", queue.MayHoldMore(Shelf.Active) ? $"{count:N0} more" : $"{queue.Active:N0} to {queue.Active + count:N0}")];
+
+    public static IReadOnlyList<BusEntity> OtherTargets(BusEntity entity, IReadOnlyList<BusEntity> all)
+    {
+        var subscriptions = all.Where(e => e.Kind == EntityKind.Subscription && !e.IsBinding).ToLookup(e => e.Topic);
+        return [.. all.Where(e => e.MaySend && e.Kind != EntityKind.Subscription && e.Name != entity.SendTarget)
+            .Where(e => e.IsRabbit ? e is { Kind: EntityKind.Queue, IsDeadLetterQueue: false } : e.Kind == EntityKind.Queue || subscriptions[e.Name].Any())
+            .Select(e => e.Kind == EntityKind.Queue ? e : e with { IsPartitioned = subscriptions[e.Name].Any(s => s.IsPartitioned), DetectsDuplicates = subscriptions[e.Name].Any(s => s.DetectsDuplicates) })];
+    }
+
+    public static bool MayArrive(BusMessage message, BusEntity target) => !target.RequiresSession || message.SessionId.Length > 0;
+
+    public static ActionPlan ResendTo(BusEntity entity, IReadOnlyList<BusMessage> messages, BusEntity target, IReadOnlyList<BusEntity> all)
+    {
+        var count = messages.Count(m => MayArrive(m, target));
+        List<PlanStep> steps = [From(entity, Shelf.DeadLetters, count)];
+        if (target.Kind == EntityKind.Queue) steps.AddRange(Arriving(target, count));
+        else
+        {
+            var receivers = all.Where(e => e.Kind == EntityKind.Subscription && e.Topic == target.Name).Select(e => e.Forwards ? $"{e.Name} (forwards to {e.ForwardsTo})" : e.Name).ToList();
+            steps.Add(new PlanStep(target.Name, "topic, copies each message to its subscriptions", ""));
+            steps.Add(new PlanStep(string.Join(", ", receivers), "receive a copy if their rules match", $"up to {count:N0}{(receivers.Count > 1 ? " each" : "")}"));
+        }
+        if (messages.Count - count is var refused and > 0) steps.Add(new PlanStep($"{Messages(refused)} can’t go there", $"{target.Name} needs a session ID, and {(refused == 1 ? "it has" : "they have")} none", $"{(refused == 1 ? "stays" : "stay")} here", true));
+        var origin = entity.IsRabbit ? "another queue" : entity.SendTarget;
+        var caution = $"{(entity.IsRabbit ? Held(entity, count) : "")}These messages were written for {origin}. Check that {(target.Kind == EntityKind.Queue ? $"the app reading {(target.Forwards ? target.ForwardsTo : target.Name)} understands" : $"the apps reading {target.Name} understand")} them."
+            + (target.Kind == EntityKind.Topic ? " A message that matches no subscription’s rules is lost." : "");
+        return new ActionPlan(PlanAction.Resend, entity, Shelf.DeadLetters, count, steps, count == 0 ? "" : Plain.Show(caution))
+        {
+            Target = target,
+            Destination = Plain.Show(target.Forwards ? target.ForwardsTo : target.Name),
+        };
     }
 
     public static ActionPlan SendAgain(BusEntity entity, long count, int unsure, IReadOnlyList<BusEntity> all)
@@ -88,6 +124,9 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
         (entity.MayHoldMore(shelf) ? $"The emulator doesn’t report counts, so Peekbus stopped counting at {BusEntity.PeekedCountLimit:N0}. There may be more. " : "")
         + "Purge deletes everything here, including messages that arrive while it runs. They can’t be recovered."
         + (entity.IsRabbit ? " Messages an app is working on right now stay." : ""));
+
+    public bool IsEditedTogether { get; private init; }
+    public ActionPlan Editing(int count, string detail) => count == 0 || Count == 0 ? this : this with { IsEditedTogether = true, Steps = [new PlanStep($"{Messages(count)} edited", detail, ""), .. Steps] };
 
     public ActionPlan Including(string note) => note.Length == 0 ? this : this with { Caution = Caution.Length == 0 ? note : $"{note} {Caution}" };
 

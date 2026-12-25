@@ -12,6 +12,7 @@ A fast desktop app for Azure Service Bus and RabbitMQ, on Windows, macOS and Lin
 - **Hear about new ones.** Peekbus tells you when dead letters pile up, also while you work in another app.
 - **See where it's heading.** A small line shows whether the open queue is growing or draining. Click it for a chart of dead letters and active messages since you connected.
 - **Fix them.** Edit a dead letter and resend it, delete it, or purge the queue. You review every change before it runs.
+- **Fix many at once.** Change a field in all selected messages, see every value before and after, and resend them to where they came from or to another queue.
 - **Undo a delete or purge.** Tick **Keep a copy for 7 days** in the review, and you can send those messages again later. The copies are encrypted and stay on your computer.
 - **Export them.** Save the messages you pick to a JSON or CSV file.
 - **Send messages.** Write a new one or copy an old one. On Service Bus, send it now, at a set time, or repeatedly. On RabbitMQ, send it to a queue or an exchange and see which queues get it.

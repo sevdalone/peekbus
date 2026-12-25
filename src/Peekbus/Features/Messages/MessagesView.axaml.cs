@@ -3,6 +3,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using Peekbus.Features.Export;
 using Peekbus.Features.Shell;
 
@@ -49,7 +50,7 @@ public sealed partial class MessagesView : UserControl
     {
         if (DataContext is not ShellViewModel { CanExport: true } shell) return;
         _export.DataContext = shell.Export;
-        ExportFlyout.ShowAt(shell.Messages.HasChecked ? ExportChecked : ExportButton);
+        ExportFlyout.ShowAt(shell.Messages.IsBulkEditing ? BulkPanel : !shell.Messages.HasChecked ? ExportButton : ExportChecked.IsEffectivelyVisible ? ExportChecked : Selection);
     }
 
     private void OnExportAsked(object? sender, RoutedEventArgs click) => AskExport();
@@ -103,6 +104,17 @@ public sealed partial class MessagesView : UserControl
         key.Handled = true;
     }
 
+    private void OnEditTogether(object? sender, RoutedEventArgs click) => Dispatcher.UIThread.Post(FocusBulk, DispatcherPriority.Loaded);
+
+    private void FocusBulk() => (BulkFields.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault() is { SelectedItem: null } field ? field : (Control?)BulkFields.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(b => b.Classes.Contains("value")))?.Focus(NavigationMethod.Tab);
+
+    private void OnValueKey(object? sender, KeyEventArgs key)
+    {
+        if (key.Key != Key.Enter || key.KeyModifiers != KeyModifiers.None || DataContext is not ShellViewModel { Messages.Bulk: { } bulk }) return;
+        key.Handled = true;
+        if (bulk.ReviewCommand.CanExecute(null)) bulk.ReviewCommand.Execute(null);
+    }
+
     private void OnTableKey(object? sender, KeyEventArgs key)
     {
         if (DataContext is not ShellViewModel shell) return;
@@ -122,6 +134,13 @@ public sealed partial class MessagesView : UserControl
                 Table.SelectedIndex = next;
                 Table.ScrollIntoView(next);
                 FocusTable();
+                break;
+            case Key.E when key.KeyModifiers == KeyModifiers.Shift && shell.Messages.CanEditTogether:
+                shell.EditTogether();
+                Dispatcher.UIThread.Post(FocusBulk, DispatcherPriority.Loaded);
+                break;
+            case Key.E when key.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift && shell.Messages.IsBulkEditing:
+                FocusBulk();
                 break;
             case Key.E when key.KeyModifiers == KeyModifiers.None:
                 EditAsked?.Invoke();

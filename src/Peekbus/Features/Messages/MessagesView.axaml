@@ -1,6 +1,33 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" xmlns:bus="using:Peekbus.Features.Bus" xmlns:tr="using:Peekbus.Features.Trends" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel">
-  <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide"><Setter Property="IsVisible" Value="False" /></Style><Style Selector=":is(UserControl).narrow Button.crowded"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
-  <UserControl.Resources><Flyout x:Key="ExportFlyout" Placement="BottomEdgeAlignedRight" /></UserControl.Resources>
+  <UserControl.Resources><Flyout x:Key="ExportFlyout" Placement="BottomEdgeAlignedRight" />
+    <DataTemplate x:Key="RowTemplate" x:DataType="vm:MessageRow">
+      <Grid ColumnDefinitions="48,Auto,118,3*,5*,Auto,Auto">
+        <CheckBox IsChecked="{Binding IsChecked}" Margin="18,0,0,0" Focusable="False" IsVisible="{Binding $parent[UserControl].((shell:ShellViewModel)DataContext).Messages.CanSelect, FallbackValue=False}" AutomationProperties.Name="Select message" />
+        <TextBlock Grid.Column="1" Text="{Binding Sequence}" Classes="mono wide" Width="84" />
+        <TextBlock Grid.Column="2" Text="{Binding Enqueued}" Classes="mono muted" />
+        <TextBlock Grid.Column="3" Text="{Binding Subject}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+        <DockPanel Grid.Column="4" Margin="0,0,10,0">
+          <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource GoodSoft}" IsVisible="{Binding IsEdited}"><TextBlock Text="Edited" Classes="good" FontSize="12" /></Border>
+          <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource Hover}" IsVisible="{Binding IsScheduled}" ToolTip.Tip="Service Bus delivers this at the time shown"><TextBlock Text="Scheduled" FontSize="12" /></Border>
+          <Panel><TextBlock Text="{Binding ShownError}" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Id}" Classes="mono muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Error.Length}" /></Panel>
+        </DockPanel>
+        <TextBlock Grid.Column="5" Text="{Binding Tries}" Classes="mono wide" Width="50" TextAlignment="Right" />
+        <TextBlock Grid.Column="6" Text="{Binding Size}" Classes="mono muted wide" Width="56" TextAlignment="Right" Margin="0,0,16,0" />
+      </Grid>
+    </DataTemplate>
+    <DataTemplate x:Key="BulkRowTemplate" x:DataType="vm:MessageRow">
+      <Grid ColumnDefinitions="48,Auto,3*,4*,4*">
+        <CheckBox IsChecked="{Binding IsChecked}" Margin="18,0,0,0" Focusable="False" AutomationProperties.Name="Select message" />
+        <TextBlock Grid.Column="1" Text="{Binding Sequence}" Classes="mono wide" Width="84" />
+        <TextBlock Grid.Column="2" Text="{Binding Subject}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+        <Border Grid.Column="3" Classes="value" Classes.old="{Binding Bulk.IsChange, FallbackValue=False}" ToolTip.Tip="{Binding Bulk.Now}"><TextBlock Text="{Binding Bulk.Now, FallbackValue=''}" Classes="mono" TextTrimming="CharacterEllipsis" /></Border>
+        <Border Grid.Column="4" Classes="value" Classes.new="{Binding Bulk.IsChange, FallbackValue=False}" ToolTip.Tip="{Binding Bulk.After}"><Panel><TextBlock Text="{Binding Bulk.After, FallbackValue=''}" Classes="mono" TextTrimming="CharacterEllipsis" IsVisible="{Binding Bulk.IsChange, FallbackValue=False}" /><TextBlock Text="{Binding Bulk.After, FallbackValue=''}" Classes="muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding Bulk.IsSame, FallbackValue=False}" /></Panel></Border>
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+  <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide"><Setter Property="IsVisible" Value="False" /></Style><Style Selector="ListBox#Table"><Setter Property="ItemTemplate" Value="{StaticResource RowTemplate}" /></Style><Style Selector="ListBox#Table.bulk"><Setter Property="ItemTemplate" Value="{StaticResource BulkRowTemplate}" /></Style>
+    <Style Selector="Border.value"><Setter Property="VerticalAlignment" Value="Center" /><Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="Margin" Value="0,0,10,0" /><Setter Property="Padding" Value="0,1" /><Setter Property="CornerRadius" Value="4" /></Style><Style Selector="Border.value.old"><Setter Property="Padding" Value="6,1" /><Setter Property="Background" Value="{DynamicResource DangerSoft}" /></Style><Style Selector="Border.value.new"><Setter Property="Padding" Value="6,1" /><Setter Property="Background" Value="{DynamicResource GoodSoft}" /></Style>
+    <Style Selector=":is(UserControl).narrow Border#Selection Button"><Setter Property="Padding" Value="8,0" /></Style><Style Selector=":is(UserControl).narrow Button.crowded"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
   <Panel>
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" IsVisible="{Binding Messages.HasEntity}">
       <Grid ColumnDefinitions="*,Auto,Auto,Auto" Height="32" Margin="18,12,18,0">
@@ -46,46 +73,57 @@
       </ItemsControl>
       </Grid>
       <StackPanel Grid.Row="3">
-      <Border Background="{DynamicResource Checked}" CornerRadius="7" Margin="18,0,18,6" Padding="12,5,6,5" IsVisible="{Binding Messages.HasChecked}">
-        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+      <Border x:Name="Selection" Background="{DynamicResource Checked}" CornerRadius="7" Margin="18,0,18,6" Padding="12,5,6,5" IsVisible="{Binding Messages.ShowsChecked}">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
           <TextBlock Text="{Binding Messages.CheckedText}" Classes="strong" />
           <Button Grid.Column="1" Classes="link" Classes.crowded="{Binding Messages.CanChange}" Margin="8,0,6,0" HorizontalAlignment="Left" Command="{Binding Messages.ToggleAllCommand}">
             <Panel><TextBlock Text="Select all shown" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Messages.AllChecked}" /><TextBlock Text="Clear" IsVisible="{Binding Messages.AllChecked}" /></Panel>
           </Button>
-          <Button Grid.Column="2" x:Name="ExportChecked" Classes="small" Click="OnExportAsked" Margin="0,0,6,0" AutomationProperties.Name="Export selected messages"><StackPanel Orientation="Horizontal"><s:Icon Kind="download" Size="14" /><TextBlock Text="Export" Classes="wide" Margin="6,0,0,0" /></StackPanel></Button>
-          <Button Grid.Column="3" Classes="small" Command="{Binding PlanDeleteCommand}" IsVisible="{Binding Messages.CanChange}" Margin="0,0,6,0"><TextBlock Text="Delete" Classes="danger" /></Button>
-          <Button Grid.Column="4" Classes="small primary" Command="{Binding PlanResendCommand}" IsVisible="{Binding Messages.CanChange}" Content="Resend" />
+          <Button Grid.Column="2" x:Name="ExportChecked" Classes="small" Classes.crowded="{Binding Messages.CanEditTogether}" Click="OnExportAsked" Margin="0,0,6,0" AutomationProperties.Name="Export selected messages"><StackPanel Orientation="Horizontal"><s:Icon Kind="download" Size="14" /><TextBlock Text="Export" Classes="wide" Margin="6,0,0,0" /></StackPanel></Button>
+          <Button Grid.Column="3" Classes="small" Command="{Binding EditTogetherCommand}" x:Name="EditTogether" Click="OnEditTogether" IsVisible="{Binding Messages.CanEditTogether}" Margin="0,0,6,0" Content="Edit all" ToolTip.Tip="Change one field in all selected messages (Shift E)" />
+          <Button Grid.Column="4" Classes="small" Command="{Binding PlanDeleteCommand}" IsVisible="{Binding Messages.CanChange}" Margin="0,0,6,0"><TextBlock Text="Delete" Classes="danger" /></Button>
+          <Button Grid.Column="5" Classes="small primary" Command="{Binding PlanResendCommand}" IsVisible="{Binding Messages.CanChange}" Content="Resend" />
         </Grid>
+      </Border>
+      <Border x:Name="BulkPanel" Background="{DynamicResource Checked}" CornerRadius="7" Margin="18,0,18,6" Padding="12,8,8,8" IsVisible="{Binding Messages.IsBulkEditing}">
+        <StackPanel Spacing="8" DataContext="{Binding Messages.Bulk}" x:DataType="vm:BulkEditViewModel">
+          <DockPanel><TextBlock DockPanel.Dock="Left" Text="{Binding Title, FallbackValue=''}" Classes="strong wrap" VerticalAlignment="Top" /><TextBlock x:Name="BulkStatus" Text="{Binding Status, FallbackValue=''}" Classes="muted wrap" Margin="10,0,0,0" AutomationProperties.LiveSetting="Polite" /></DockPanel>
+          <ItemsControl x:Name="BulkFields" ItemsSource="{Binding Changes}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FieldChange">
+              <Grid ColumnDefinitions="30,3*,26,3*,Auto">
+                <Panel><TextBlock Text="Set" Classes="muted" IsVisible="{Binding IsFirst}" /><TextBlock Text="and" Classes="muted" IsVisible="{Binding !IsFirst}" /></Panel>
+                <ComboBox Grid.Column="1" Classes="field" Height="30" HorizontalAlignment="Stretch" MaxDropDownHeight="380" PlaceholderText="Field" ItemsSource="{Binding Owner.Fields}" SelectedItem="{Binding Field}" TextSearch.TextBinding="{Binding Label, DataType={x:Type vm:JsonField}}" AutomationProperties.Name="Field to change"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:JsonField"><TextBlock Text="{Binding Label}" Classes="mono" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+                <TextBlock Grid.Column="2" Text="to" Classes="muted" HorizontalAlignment="Center" />
+                <TextBox Grid.Column="3" Classes="value" Height="30" FontFamily="{DynamicResource Mono}" FontSize="12" VerticalContentAlignment="Center" PlaceholderText="New value" Text="{Binding Value}" KeyDown="OnValueKey" AutomationProperties.Name="New value" AutomationProperties.HelpText="{Binding Problem}" />
+                <Button Grid.Column="4" Classes="small quiet" Padding="6,0" Margin="4,0,0,0" Command="{Binding RemoveCommand}" IsVisible="{Binding MayRemove}" ToolTip.Tip="Leave this field alone" AutomationProperties.Name="Leave this field alone"><s:Icon Kind="x" Size="13" /></Button>
+              </Grid>
+            </DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+            <Button Classes="link" Padding="0" Command="{Binding AddFieldCommand}" Content="Add a field" Margin="30,0,0,0" />
+            <Button Grid.Column="2" x:Name="DiscardBulk" Classes="small quiet" Command="{Binding DiscardCommand}" Content="Discard edit" />
+            <Button Grid.Column="3" x:Name="ReviewBulk" Classes="small primary" Margin="6,0,0,0" Command="{Binding ReviewCommand}" Content="Resend" />
+          </Grid>
+        </StackPanel>
       </Border>
       <TextBlock x:Name="FixNote" Text="{Binding Messages.FixNote}" Classes="muted wrap" Margin="18,10,18,8" IsVisible="{Binding Messages.FixNote.Length}" />
       </StackPanel>
       <Border Grid.Row="4" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" IsVisible="{Binding Messages.Rows.Count}">
-        <Grid ColumnDefinitions="48,Auto,118,3*,5*,Auto,Auto" Height="28">
+        <Panel>
+        <Grid ColumnDefinitions="48,Auto,3*,4*,4*" Height="28" IsVisible="{Binding Messages.IsBulkEditing}">
+          <CheckBox IsChecked="{Binding Messages.AllChecked, Mode=OneWay}" Command="{Binding Messages.ToggleAllCommand}" Margin="18,0,0,0" AutomationProperties.Name="Select all shown" />
+          <TextBlock Grid.Column="1" Text="{Binding Messages.SequenceTitle}" Classes="muted wide" Width="84" /><TextBlock Grid.Column="2" Text="Subject" Classes="muted" /><TextBlock Grid.Column="3" Text="Now" Classes="muted" /><TextBlock Grid.Column="4" Text="After the edit" Classes="muted" />
+        </Grid>
+        <Grid ColumnDefinitions="48,Auto,118,3*,5*,Auto,Auto" Height="28" IsVisible="{Binding !Messages.IsBulkEditing}">
           <CheckBox IsChecked="{Binding Messages.AllChecked, Mode=OneWay}" Command="{Binding Messages.ToggleAllCommand}" IsVisible="{Binding Messages.CanSelect}" Margin="18,0,0,0" AutomationProperties.Name="Select all shown" />
           <TextBlock Grid.Column="1" Text="{Binding Messages.SequenceTitle}" Classes="muted wide" Width="84" /><Button Grid.Column="2" Classes="column" Command="{Binding Messages.ToggleSortCommand}" ToolTip.Tip="{Binding Messages.SortText}" AutomationProperties.Name="{Binding Messages.SortText}"><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="{Binding Messages.TimeTitle}" Classes="muted" /><Panel><s:Icon Kind="arrow-down" Size="12" Classes="muted" IsVisible="{Binding Messages.IsNewestFirst}" /><s:Icon Kind="arrow-up" Size="12" Classes="muted" IsVisible="{Binding !Messages.IsNewestFirst}" /></Panel></StackPanel></Button><TextBlock Grid.Column="3" Text="Subject" Classes="muted" />
           <Panel Grid.Column="4"><TextBlock Text="Error" Classes="muted" IsVisible="{Binding Messages.IsDeadShelf}" /><TextBlock Text="Message ID" Classes="muted" IsVisible="{Binding Messages.IsActiveShelf}" /></Panel>
           <TextBlock Grid.Column="5" Text="Tries" Classes="muted wide" Width="50" TextAlignment="Right" /><TextBlock Grid.Column="6" Text="Size" Classes="muted wide" Width="56" TextAlignment="Right" Margin="0,0,16,0" />
-        </Grid>
+        </Grid></Panel>
       </Border>
-      <ListBox Grid.Row="5" x:Name="Table" Focusable="True" Classes="table" ItemsSource="{Binding Messages.Rows}" SelectedItem="{Binding Messages.Selected}" AutomationProperties.Name="Messages">
+      <ListBox Grid.Row="5" x:Name="Table" Focusable="True" Classes="table" Classes.bulk="{Binding Messages.IsBulkEditing}" ItemsSource="{Binding Messages.Rows}" SelectedItem="{Binding Messages.Selected}" AutomationProperties.Name="Messages">
         <ListBox.Styles><Style Selector="ListBoxItem" x:DataType="vm:MessageRow"><Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" /></Style></ListBox.Styles>
-        <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:MessageRow">
-            <Grid ColumnDefinitions="48,Auto,118,3*,5*,Auto,Auto">
-              <CheckBox IsChecked="{Binding IsChecked}" Margin="18,0,0,0" Focusable="False" IsVisible="{Binding $parent[UserControl].((shell:ShellViewModel)DataContext).Messages.CanSelect, FallbackValue=False}" AutomationProperties.Name="Select message" />
-              <TextBlock Grid.Column="1" Text="{Binding Sequence}" Classes="mono wide" Width="84" />
-              <TextBlock Grid.Column="2" Text="{Binding Enqueued}" Classes="mono muted" />
-              <TextBlock Grid.Column="3" Text="{Binding Subject}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
-              <DockPanel Grid.Column="4" Margin="0,0,10,0">
-                <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource GoodSoft}" IsVisible="{Binding IsEdited}"><TextBlock Text="Edited" Classes="good" FontSize="12" /></Border>
-                <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource Hover}" IsVisible="{Binding IsScheduled}" ToolTip.Tip="Service Bus delivers this at the time shown"><TextBlock Text="Scheduled" FontSize="12" /></Border>
-                <Panel><TextBlock Text="{Binding ShownError}" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Id}" Classes="mono muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Error.Length}" /></Panel>
-              </DockPanel>
-              <TextBlock Grid.Column="5" Text="{Binding Tries}" Classes="mono wide" Width="50" TextAlignment="Right" />
-              <TextBlock Grid.Column="6" Text="{Binding Size}" Classes="mono muted wide" Width="56" TextAlignment="Right" Margin="0,0,16,0" />
-            </Grid>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
       </ListBox>
       <StackPanel Grid.Row="5" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Width="200" IsVisible="{Binding Messages.IsSlow}"><TextBlock Text="Reading messages" Classes="muted" HorizontalAlignment="Center" /><ProgressBar IsIndeterminate="{Binding Messages.IsSlow}" /></StackPanel>
       <StackPanel Grid.Row="5" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="340" IsVisible="{Binding Messages.IsEmpty}">

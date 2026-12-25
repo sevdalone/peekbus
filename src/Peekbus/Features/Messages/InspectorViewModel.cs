@@ -27,8 +27,9 @@ public sealed partial class InspectorViewModel : ObservableObject
         messages.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(MessagesViewModel.Selected) && !_isPreview) Show(messages.Selected?.Message);
-            if (change.PropertyName == nameof(MessagesViewModel.CanChange)) UpdateEditable();
+            if (change.PropertyName is nameof(MessagesViewModel.CanChange) or nameof(MessagesViewModel.Bulk)) UpdateEditable();
         };
+        messages.BulkApplied += ShowAgain;
     }
 
     public TextDocument Document { get; }
@@ -44,10 +45,10 @@ public sealed partial class InspectorViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsShowingProperties))]
     private bool _isShowingBody = true;
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(MayDiscard))]
     private bool _isEditable;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasEdits))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasEdits), nameof(MayDiscard))]
     private string _editText = "";
 
     [ObservableProperty]
@@ -55,6 +56,7 @@ public sealed partial class InspectorViewModel : ObservableObject
 
     public bool HasMessage => Message is not null;
     public bool HasEdits => EditText.Length > 0;
+    public bool MayDiscard => HasEdits && IsEditable;
     public bool IsShowingProperties => !IsShowingBody;
     public string Title => Message is null ? "" : Message.Subject.Length > 0 ? Message.Subject : "(no subject)";
     public string SequenceText => Message?.Sequence.ToString() ?? "";
@@ -74,7 +76,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         Document.Text = _original;
     }
 
-    private void UpdateEditable() => IsEditable = !_isPreview && Message is { IsEditable: true } && _messages.CanChange;
+    private void UpdateEditable() => IsEditable = !_isPreview && Message is { IsEditable: true } && _messages is { CanChange: true, Bulk: null };
 
     public void Preview(BusMessage message, string entity)
     {
@@ -92,13 +94,20 @@ public sealed partial class InspectorViewModel : ObservableObject
         Show(_messages.Selected?.Message);
     }
 
+    private void ShowAgain()
+    {
+        if (_isPreview || Message is not { } message || Document.Text == (_messages.EditOf(message.Key) ?? _original)) return;
+        Message = null;
+        Show(message);
+    }
+
     private void Show(BusMessage? message)
     {
-        if (message is not null && Message?.Key == message.Key && _messages.Edits.ContainsKey(message.Key)) return;
+        if (message is not null && Message?.Key == message.Key && _messages.EditOf(message.Key) is not null) return;
         _isShowing = true;
         Message = message;
         _original = message is null ? "" : Format(message);
-        Document.Text = message is not null && !_isPreview && _messages.Edits.TryGetValue(message.Key, out var edited) ? edited : _original;
+        Document.Text = message is not null && !_isPreview ? _messages.EditOf(message.Key) ?? _original : _original;
         Document.UndoStack.ClearAll();
         _isShowing = false;
         Facts = message is null ? [] : [.. Describe(message).Where(f => f.Value.Length > 0)];
@@ -117,9 +126,9 @@ public sealed partial class InspectorViewModel : ObservableObject
     private void CompareLines()
     {
         ChangedLines.Clear();
-        if (Message is not null && !_isPreview && _messages.Edits.ContainsKey(Message.Key))
+        if (Message is not null && !_isPreview && _messages.EditOf(Message.Key) is not null)
             foreach (var line in LineChanges.Between(_original, Document.Text)) ChangedLines.Add(line);
-        EditText = Message is null || _isPreview || !_messages.Edits.ContainsKey(Message.Key) ? ""
+        EditText = Message is null || _isPreview || _messages.EditOf(Message.Key) is null ? ""
             : BrokeJson(_original, Document.Text) ? "Not valid JSON"
             : ChangedLines.Count switch { 0 => "Lines removed", 1 => "1 line changed", var n => $"{n} lines changed" };
         IsBroken = EditText == "Not valid JSON";

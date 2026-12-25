@@ -96,11 +96,15 @@ public sealed partial class ShellViewModel : ObservableObject
         Tree.Hovered += entity => _ = _bus?.Warm(entity, BestShelf(entity));
         Commands = new CommandBarViewModel(() => new CommandContext(_entities, Messages.Entity?.Key ?? "", _writeLock.IsOpen)
             { OtherConnections = OtherConnections, UnlockLabel = _writeLock.IsBarred ? "" : _writeLock.UnlockLabel, CanExport = CanExport, CanCompare = CanCompare, HasRemoved = HasRemoved }, intent => _ = Run(intent));
+        Messages.BulkApplied += () =>
+        {
+            if (Plan is { IsReviewing: true, Plan.Action: PlanAction.Resend }) FollowSelection();
+        };
         Messages.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(MessagesViewModel.CheckedCount)) FollowSelection();
             if (change.PropertyName is nameof(MessagesViewModel.CheckedCount) or nameof(MessagesViewModel.Rows) or nameof(MessagesViewModel.ShownText)) OnPropertyChanged(nameof(ShowsExport));
-            if (change.PropertyName is nameof(MessagesViewModel.CanChange) or nameof(MessagesViewModel.AsksFirst)) OnPropertyChanged(nameof(CanFix));
+            if (change.PropertyName is nameof(MessagesViewModel.CanChange) or nameof(MessagesViewModel.AsksFirst) or nameof(MessagesViewModel.Bulk)) OnPropertyChanged(nameof(CanFix));
             if (change.PropertyName is nameof(MessagesViewModel.Entity) or nameof(MessagesViewModel.Shelf)) ShowTrend();
             if (change.PropertyName == nameof(MessagesViewModel.Entity))
             {
@@ -230,7 +234,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsComparing => Compare is not null;
     public bool IsShowingRemoved => Removed is not null;
     public bool IsReadingEntity => Everywhere is null && Ask is null && Flow is null && Compose is null && Compare is null && Removed is null;
-    public bool CanFix => Messages is { CanChange: true, AsksFirst: false } && IsReadingEntity;
+    public bool CanFix => Messages is { CanChange: true, AsksFirst: false, Bulk: null } && IsReadingEntity;
     public bool IsAsking => Question is not null;
     public bool IsUnlocked => _writeLock.IsOpen;
     public bool IsReadOnly => !IsUnlocked;
@@ -566,13 +570,14 @@ public sealed partial class ShellViewModel : ObservableObject
         var isSendAgain = done.Plan.Action == PlanAction.SendAgain;
         HasRemoved = Connection is { } connection && _store.CopiesOf(connection).Any;
         if (Removed is { } removed) _ = removed.Read();
+        if (done is { Plan.Action: PlanAction.Resend, DoneCount: > 0 } && Messages.Entity?.Key == done.Plan.Entity.Key) Messages.EndBulk(true);
         if (done.IsClean && !isSendAgain)
         {
             Messages.ForgetEdits(done.Plan.Entity, done.Sequences);
             if (Messages.Entity?.Key == done.Plan.Entity.Key && Messages.Shelf == done.Plan.Shelf)
                 Messages.RemoveRows(done.Plan.Action == PlanAction.Purge ? [.. Messages.Rows.Select(r => r.Message.Key)] : done.Sequences);
         }
-        await (isSendAgain ? RefreshCounts() : Recount(done.Plan.Entity));
+        await (isSendAgain || done.Plan.Target is not null ? RefreshCounts() : Recount(done.Plan.Entity));
         if (Messages.Entity?.Key == done.Plan.Entity.Key && await Messages.Reload(true) && await Messages.Whole) Messages.ForgetMissingEdits();
     }
 
@@ -823,17 +828,59 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void PlanResend()
+    public void PlanResend() => PlanResend(Plan is { IsReviewing: true, Plan.Action: PlanAction.Resend } open ? open.Plan.Target?.Key ?? "" : "");
+
+    internal void PlanResend(string chosen)
     {
+        if (Plan is null && Messages.Bulk is { HoldReason.Length: > 0 }) return;
         RememberTick();
-        if (Messages is { CanChange: true, Entity: { } entity } && Messages.Targets() is { Count: > 0 } targets)
-            Review((entity.IsRabbit ? ActionPlan.SendBack(entity, Messages.Chosen(), _entities) : ActionPlan.Resend(entity, targets.Count, _entities)).Including(NotLoaded()),
-                entity.IsRabbit ? ActionPlan.MayGoBack(Messages.Chosen(), _entities) : targets);
+        if (Messages is not { CanChange: true, Entity: { } entity } || Messages.Targets() is not { Count: > 0 } targets) return;
+        var messages = Messages.Chosen();
+        var others = ActionPlan.OtherTargets(entity, _entities);
+        var target = chosen.Length > 0 ? others.FirstOrDefault(t => t.Key == chosen) : null;
+        if (target is null && chosen.Length > 0)
+        {
+            Plan = null;
+            return;
+        }
+        var plan = target is not null ? ActionPlan.ResendTo(entity, messages, target, _entities)
+            : entity.IsRabbit ? ActionPlan.SendBack(entity, messages, _entities) : ActionPlan.Resend(entity, targets.Count, _entities);
+        IReadOnlyList<long> sent = target is not null ? [.. messages.Where(m => ActionPlan.MayArrive(m, target)).Select(m => m.Key)]
+            : entity.IsRabbit ? ActionPlan.MayGoBack(messages, _entities) : targets;
+        var edits = EditsFor(sent);
+        if (Messages.Bulk is { } bulk) plan = plan.Editing(edits.Count, bulk.Detail);
+        Review(plan.Including(NotLoaded()), sent, edits, others);
+    }
+
+    [RelayCommand]
+    public void EditTogether()
+    {
+        if (Plan is { IsRunning: true } || !Messages.CanEditTogether) return;
+        if (Plan is { Plan.Action: not PlanAction.Resend }) Plan = null;
+        if (Messages.StartBulk() is not { } bulk) return;
+        bulk.ReviewAsked += PlanResend;
+        bulk.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(BulkEditViewModel.HoldReason) && Plan is { IsReviewing: true, Plan.Action: PlanAction.Resend } open) open.HoldReason = bulk.HoldReason;
+        };
+        if (Plan is { } review) review.HoldReason = bulk.HoldReason;
+    }
+
+    public void LeaveTogether()
+    {
+        if (Messages.Bulk is not { } bulk || Plan is { IsRunning: true }) return;
+        if (!bulk.HasInput) bulk.DiscardCommand.Execute(null);
+        else Question = new Question("You haven’t resent these messages with your edit yet. Discard it?", "Discard edit", () => bulk.DiscardCommand.Execute(null));
     }
 
     [RelayCommand]
     public void PlanDelete()
     {
+        if (Messages.IsBulkEditing)
+        {
+            LeaveTogether();
+            return;
+        }
         RememberTick();
         if (Messages is { CanChange: true, Entity: { } entity } && Messages.Targets() is { Count: > 0 } targets)
             Review(ActionPlan.Delete(entity, targets.Count).Including(NotLoaded()), targets);
@@ -872,22 +919,32 @@ public sealed partial class ShellViewModel : ObservableObject
         else PlanDelete();
     }
 
-    private IReadOnlyList<Edit> EditsFor(ActionPlan plan, IReadOnlyList<long> targets)
+    private IReadOnlyList<Edit> EditsFor(IReadOnlyList<long> targets)
     {
-        if (plan.Action != PlanAction.Resend) return [];
         var edits = Messages.Edits;
         if (edits.Count == 0) return [];
-        return [.. Messages.Rows.Where(r => edits.ContainsKey(r.Message.Key) && targets.Contains(r.Message.Key))
-            .Select(r => new Edit(r.Message.Key, InspectorViewModel.Format(r.Message), edits[r.Message.Key]))];
+        var wanted = targets.ToHashSet();
+        var edited = Messages.Rows.Where(r => wanted.Contains(r.Message.Key) && edits.ContainsKey(r.Message.Key)).ToList();
+        return [.. edited.Select(r => new Edit(r.Message.Key, edited.Count > 1 && r.Bulk is { IsChange: true } ? "" : InspectorViewModel.Format(r.Message), edits[r.Message.Key]))];
+    }
+
+    private IReadOnlyList<ResendTarget> TargetsFor(BusEntity entity, IReadOnlyList<BusEntity> others)
+    {
+        List<ResendTarget> targets =
+        [
+            entity.IsRabbit ? new("", "Where they came from", "", "arrow-right") : new("", Plain.Show(entity.SendTarget), "where they came from", entity.Kind == EntityKind.Queue ? "inbox" : "route"),
+            .. others.OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).Select(o => new ResendTarget(o.Key, Plain.Show(o.Name), o.Kind == EntityKind.Queue ? "" : "topic", o.Kind == EntityKind.Queue ? "inbox" : "route")),
+        ];
+        return Plan is { } open && open.Targets.SequenceEqual(targets) ? open.Targets : targets;
     }
 
     private string PlaceOf(Connection connection) =>
         Connections.Any(c => c.Id != connection.Id && c.Name == connection.Name && c.Host != connection.Host) ? $"{connection.Name} ({connection.Host})" : connection.Name;
 
-    private void Review(ActionPlan plan, IReadOnlyList<long> targets, KeptBatch? batch = null)
+    private void Review(ActionPlan plan, IReadOnlyList<long> targets, IReadOnlyList<Edit>? edits = null, IReadOnlyList<BusEntity>? others = null, KeptBatch? batch = null)
     {
         if (_bus is null || Connection is not { } connection || Plan is { IsRunning: true }) return;
-        var review = new PlanViewModel(PlaceOf(connection), plan, targets, EditsFor(plan, targets), _bus, _writeLock)
+        var review = new PlanViewModel(PlaceOf(connection), plan, targets, edits ?? [], _bus, _writeLock)
         {
             TakesFocus = Plan is null && !_isLateReview,
             KeepIds = Plan?.KeepIds ?? false,
@@ -895,7 +952,10 @@ public sealed partial class ShellViewModel : ObservableObject
             KeepsCopy = Plan is { IsReviewing: true, KeepsCopy: true },
             Copies = _store.CopiesOf(connection),
             Batch = batch,
+            Targets = others is null ? [] : TargetsFor(plan.Entity, others),
+            HoldReason = plan.Action == PlanAction.Resend ? Messages.Bulk?.HoldReason ?? "" : "",
         };
+        review.TargetChosen += PlanResend;
         review.SendAgainAsked += id => _ = SendAgain(connection, id);
         review.Unlocked += ShowLock;
         review.SettingsAsked += ShowSettings;
@@ -1061,7 +1121,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private void SendAgain(RemovedBatch batch)
     {
         if (batch.Target is not { } target || !batch.MaySend) return;
-        Review(ActionPlan.SendAgain(target, batch.Batch.Left, Math.Min(batch.Batch.Unsure, batch.Batch.Left), _entities), [], batch.Batch);
+        Review(ActionPlan.SendAgain(target, batch.Batch.Left, Math.Min(batch.Batch.Unsure, batch.Batch.Left), _entities), [], batch: batch.Batch);
     }
 
     private async Task SendAgain(Connection connection, string id)
