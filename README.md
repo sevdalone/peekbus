@@ -2,9 +2,9 @@
 
 # Peekbus
 
-A fast desktop app for Azure Service Bus and RabbitMQ, on Windows, macOS and Linux. See what is stuck in your queues, find out why, and fix it.
+Peekbus is a free, open source desktop explorer for **Azure Service Bus** and **RabbitMQ**, on Windows, Mac and Linux. Read the messages in your queues, topics and subscriptions, find out why they end up in the **dead letter queue**, then edit and resend them.
 
-![Dead letters of a subscription, grouped by error, with one message open](docs/workbench.png)
+![Peekbus showing the dead letters of an Azure Service Bus subscription, grouped by error, with one message open](docs/workbench.png)
 
 ## What it does
 
@@ -23,7 +23,7 @@ A fast desktop app for Azure Service Bus and RabbitMQ, on Windows, macOS and Lin
 - **Say what you want.** Press ⌘K or Ctrl K and type `resend billing where error is Timeout`.
 - **Ask AI, if you like.** Use a model on your own computer or a cloud service with your own key. Claude Code, Codex and other AI apps can read the connections you allow, through a built-in MCP server.
 
-![Map of topics, subscriptions and queues, with one path highlighted](docs/flow-map.png)
+![Peekbus flow map of Service Bus topics, subscriptions and queues, with one path highlighted](docs/flow-map.png)
 
 ## Install
 
