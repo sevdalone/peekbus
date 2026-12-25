@@ -28,7 +28,15 @@ Peekbus is a free, open source desktop explorer for **Azure Service Bus** and **
 
 ## Install
 
-Get the file for your system from the [releases page](https://github.com/sevdalone/peekbus/releases) and unpack it. There is nothing else to install.
+On a Mac with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask sevdalone/tap/peekbus
+```
+
+Then open Peekbus once and choose **Open Anyway** in System Settings, Privacy & Security.
+
+Or get the file for your system from the [releases page](https://github.com/sevdalone/peekbus/releases) and unpack it. There is nothing else to install.
 
 | System | File | First start |
 |---|---|---|

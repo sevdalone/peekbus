@@ -48,7 +48,7 @@ A RabbitMQ container must publish its management port, 15672, and the emulator n
 
 Set up the command once:
 
-- **Mac:** `sudo ln -s /Applications/Peekbus.app/Contents/MacOS/Peekbus /usr/local/bin/peekbus`, if Peekbus is in Applications.
+- **Mac:** Homebrew sets it up for you. Otherwise, `sudo ln -s /Applications/Peekbus.app/Contents/MacOS/Peekbus /usr/local/bin/peekbus`, if Peekbus is in Applications.
 - **Linux:** `ln -s <the folder you unpacked>/Peekbus ~/.local/bin/peekbus`.
 - **Windows:** add the folder with `Peekbus.exe` to your `Path`.
 
