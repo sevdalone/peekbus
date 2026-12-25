@@ -118,10 +118,20 @@ public sealed class AuditTests : IDisposable
     public void AToolIsNeverTakenFromTheCurrentFolder()
     {
         var name = OperatingSystem.IsWindows() ? "tool.exe" : "tool";
-        File.WriteAllText(Path.Combine(_home, name), "");
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(_home, name), UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        Assert.Null(CommandLineTool.Find("tool", $".{Path.PathSeparator}{Path.GetRelativePath(Environment.CurrentDirectory, _home)}"));
-        Assert.Equal(Path.Combine(_home, name), CommandLineTool.Find("tool", $".{Path.PathSeparator}{_home}"));
+        var folder = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, $"tools-{Guid.NewGuid():N}"));
+        try
+        {
+            var tool = Path.Combine(folder.FullName, name);
+            File.WriteAllText(tool, "");
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            Assert.True(File.Exists(Path.Combine(folder.Name, name)));
+            Assert.Null(CommandLineTool.Find("tool", $".{Path.PathSeparator}{folder.Name}"));
+            Assert.Equal(tool, CommandLineTool.Find("tool", $".{Path.PathSeparator}{folder.FullName}"));
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
     }
 
     [Fact]
