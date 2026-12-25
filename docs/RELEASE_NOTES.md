@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.7.0 (2026-12-25)
 
 - Undo a delete or purge: tick **Keep a copy for 7 days** in the review, and send the messages again from **Removed messages**. The copies are encrypted, stay on your computer and are deleted after 7 days.
 - Counts over time: a small line next to the tabs shows whether a queue is growing or draining. Click it for charts since you connected.
