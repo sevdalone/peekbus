@@ -342,6 +342,51 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.Equal(new BatchOutcome(30, 0, 0, ""), await bus.Purge(queue, Shelf.Active, Quiet, default));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Resending_to_a_partitioned_queue_delivers_every_message_once(bool fromPartitioned)
+    {
+        Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator has no partitioned queues.");
+        var (from, to) = (Name("q"), Name("q"));
+        await _admin.CreateQueueAsync(new CreateQueueOptions(from) { EnablePartitioning = fromPartitioned });
+        await _admin.CreateQueueAsync(new CreateQueueOptions(to) { EnablePartitioning = true });
+        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var sender = client.CreateSender(from);
+        for (var i = 0; i < 30; i++)
+        {
+            var message = new ServiceBusMessage($"{i}");
+            if (i % 3 > 0) message.PartitionKey = $"p{i % 10}";
+            await sender.SendMessageAsync(message);
+        }
+        await using var receiver = client.CreateReceiver(from);
+        for (var left = 30; left > 0;)
+            foreach (var message in await receiver.ReceiveMessagesAsync(left, TimeSpan.FromSeconds(10)))
+            {
+                await receiver.DeadLetterMessageAsync(message);
+                left--;
+            }
+        await using var bus = Bus();
+        var all = await bus.ListEntities(null, default);
+        var (queue, target) = (all.Single(e => e.Name == from), all.Single(e => e.Name == to));
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        Assert.Equal(30, dead.Count);
+        Assert.Equal(new BatchOutcome(30, 0, 0, ""), await bus.ResendDeadLetters(queue, [.. dead.Select(m => m.Sequence)], ResendOptions.Default with { Target = target }, Quiet, default));
+        Assert.Empty(await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default));
+        Assert.Empty(await bus.Peek(queue, Shelf.Active, 0, 100, default));
+        var arrived = new Dictionary<string, string?>();
+        await using var reader = client.CreateReceiver(to, new ServiceBusReceiverOptions { ReceiveMode = ServiceBusReceiveMode.ReceiveAndDelete });
+        while (await reader.ReceiveMessagesAsync(50, TimeSpan.FromSeconds(10)) is { Count: > 0 } batch)
+            foreach (var message in batch) arrived.Add(message.Body.ToString(), message.PartitionKey);
+        Assert.Equal(30, arrived.Count);
+        Assert.All(arrived.Where(m => int.Parse(m.Key) % 3 > 0), m => Assert.Equal($"p{int.Parse(m.Key) % 10}", m.Value));
+        await using var direct = client.CreateSender(to);
+        await direct.SendMessageAsync(new ServiceBusMessage("direct"));
+        var keyByAzure = (await reader.ReceiveMessageAsync(TimeSpan.FromSeconds(10))).PartitionKey;
+        Assert.True(int.TryParse(keyByAzure, out _), $"Azure gave the key '{keyByAzure}'.");
+        Assert.All(arrived.Where(m => int.Parse(m.Key) % 3 == 0), m => Assert.True(int.TryParse(m.Value, out _), m.Value));
+    }
+
     [Fact]
     public async Task A_new_message_keeps_every_field_and_property_type()
     {
