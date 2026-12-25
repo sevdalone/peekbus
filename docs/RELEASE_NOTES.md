@@ -1,6 +1,6 @@
 # Release notes
 
-## Not released yet
+## 0.10.1 (2026-12-25)
 
 - Linux: you can remove a connection again when its password is already gone from the system keyring. Before, Peekbus said the keyring refused the request, and the connection stayed.
 
