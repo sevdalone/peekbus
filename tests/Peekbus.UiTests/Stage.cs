@@ -12,6 +12,7 @@ using Peekbus.Features.Bus;
 using Peekbus.Features.Connections;
 using Peekbus.Features.Docker;
 using Peekbus.Features.Shell;
+using Peekbus.Features.Updates;
 using Peekbus.Platform;
 
 [assembly: AvaloniaTestApplication(typeof(Peekbus.UiTests.Stage))]
@@ -108,6 +109,17 @@ internal sealed class FakeAi : IAiModels, IChatModel
     }
 }
 
+internal sealed class FakeReleases : IReleases
+{
+    public Version? Out { get; set; }
+    public int Asked { get; private set; }
+    public Task<Version> Newest(CancellationToken cancel)
+    {
+        Asked++;
+        return Out is { } version ? Task.FromResult(version) : throw new HttpRequestException("offline");
+    }
+}
+
 internal sealed class FakeContainers : IContainers
 {
     public DockerAnswer Answer { get; set; } = new(DockerState.Running, [], "");
@@ -178,6 +190,7 @@ internal sealed class Stage : IDisposable
     public FakeSecrets Secrets { get; } = new();
     public FakeAi Ai { get; } = new();
     public FakeContainers Docker { get; } = new();
+    public FakeReleases Releases { get; } = new();
     public ConnectionStore Store { get; }
     public ShellViewModel Shell { get; }
     public MainWindow Window { get; }
@@ -188,7 +201,7 @@ internal sealed class Stage : IDisposable
         Application.Current!.RequestedThemeVariant = theme;
         var folder = new AppFolder(_home);
         Store = new ConnectionStore(folder, Secrets, candidate => Connector(candidate));
-        Shell = new ShellViewModel(Store, folder, Azure, Azure, Ai, Docker, TimeProvider.System);
+        Shell = new ShellViewModel(Store, folder, Azure, Azure, Ai, Docker, Releases, new Version(0, 8, 0), TimeProvider.System);
         Window = new MainWindow { DataContext = Shell, Width = width, Height = height };
         Window.Show();
     }

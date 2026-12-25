@@ -121,6 +121,7 @@ Choose the settings button next to **Flow map**, press ⌘, (Ctrl ,), or type `s
 - **Theme.** Same as the system, light or dark.
 - **An unlock lasts** 5, 10, 15 or 30 minutes. A shorter time also shortens an unlock that is already open.
 - **Tell me about new dead letters.** Never, from the first one, or from 10 or 100 new ones in a queue or subscription.
+- **New versions.** Off at first. Tick it, and Peekbus asks GitHub for the newest version number once a day while it is open, and shows a note at the top when a new version is out. **Dismiss** hides the note until the version after that. You download and install a new version yourself. To check once without turning this on, choose the Peekbus icon at the top left, then **Check for a new version**.
 - **Your connections.** One row for each connection:
   - **Production.** A tick shows the production mark next to the name and in every review. It changes nothing else.
   - **Changes.** Untick it for a connection you only ever want to read. The button at the top right then says **Always read-only** and opens Settings. A send, resend, delete or purge that is running there stops, and what it has already done stays done. Other open Peekbus windows refuse new changes at once, and stop a running one within a few seconds. This protects against slips in Peekbus. It doesn't change your permissions on the server, and other apps aren't affected. A connection that you remove and add again starts with changes allowed.
@@ -352,6 +353,7 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 - After a crash: `last-crash.txt` in the same folder, with the version, the system, the kind of error and where in Peekbus it happened. It has no error messages, because those can hold names or message contents. Peekbus mentions it once at the next start and sends it nowhere. A crash inside the operating system's own code may leave no file.
 - While messages open at the start: `opening.txt` in the same folder. If Peekbus closes unexpectedly at that moment, the next start opens no messages by itself and tells you.
 - Message bodies: written to disk only when you export them or tick **Keep a copy for 7 days**. Copies are in the `removed` folder of the same folder, encrypted with AES-256. The key is in your keychain. Peekbus deletes a copy after 7 days, or at its next start if it was closed.
+- When Peekbus last looked for a new version, what it found and which one you dismissed: `updates.json` in the same folder. The request to GitHub has no data about you or your connections, but GitHub sees your IP address.
 - Counts over time: only in memory.
 - Edits, questions and answers: never written to disk.
 - No telemetry.

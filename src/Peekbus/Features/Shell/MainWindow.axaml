@@ -6,7 +6,7 @@
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="2">
         <Button x:Name="AboutButton" Classes="quiet" Width="34" Padding="0" HorizontalContentAlignment="Center" ToolTip.Tip="About Peekbus" AutomationProperties.Name="About Peekbus">
           <Image Source="avares://Peekbus/Assets/Icon/peekbus.png" Width="22" Height="22" RenderOptions.BitmapInterpolationMode="HighQuality" />
-          <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><about:AboutView x:Name="About" /></Flyout></Button.Flyout>
+          <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><about:AboutView x:Name="About" DataContext="{Binding Updates}" /></Flyout></Button.Flyout>
         </Button>
         <Button Grid.Column="1" x:Name="ConnectionButton" Classes="quiet" IsVisible="{Binding IsConnected}" HorizontalAlignment="Left" ToolTip.Tip="Switch connection">
           <DockPanel HorizontalSpacing="8"><s:Icon DockPanel.Dock="Right" Kind="chevrons-up-down" Size="13" Classes="muted" /><Border DockPanel.Dock="Right" x:Name="ProductionMark" Classes="mark" IsVisible="{Binding IsProduction}"><TextBlock Text="Production" /></Border><TextBlock Text="{Binding ConnectionName}" TextTrimming="CharacterEllipsis" /></DockPanel>
@@ -60,6 +60,10 @@
     <Border x:Name="CrashNote" Classes="note" CornerRadius="0" IsVisible="{Binding HasCrashed}">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto"><s:Icon Kind="triangle-alert" Classes="caution" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="Peekbus closed because of an error last time. The error is saved on this computer, without message contents." Classes="wrap" AutomationProperties.LiveSetting="Polite" />
         <Button Grid.Column="2" x:Name="ShowCrash" Classes="small" Content="Show error file" Click="OnShowCrash" Margin="12,0,6,0" /><Button Grid.Column="3" x:Name="DismissCrash" Classes="small" Content="Dismiss" Command="{Binding DismissCrashCommand}" /></Grid>
+    </Border>
+    <Border x:Name="VersionNote" Classes="note plain" CornerRadius="0" IsVisible="{Binding Updates.ShowsNews}">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto"><s:Icon Kind="info" Classes="muted" Margin="0,0,10,0" /><TextBlock Grid.Column="1" Text="{Binding Updates.News}" Classes="wrap" AutomationProperties.LiveSetting="Polite" />
+        <Button Grid.Column="2" x:Name="OpenVersion" Classes="small" Content="Open download page" Click="OnOpenVersion" Margin="12,0,6,0" /><Button Grid.Column="3" x:Name="DismissVersion" Classes="small" Content="Dismiss" Command="{Binding Updates.DismissCommand}" ToolTip.Tip="Say nothing more about this version" /></Grid>
     </Border>
     <Border x:Name="ExportNote" Classes="note" Classes.good="{Binding !Export.Result.IsProblem, FallbackValue=False}" Classes.bad="{Binding Export.Result.IsProblem, FallbackValue=False}" CornerRadius="0" IsVisible="{Binding Export.HasResult}">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto"><Panel Margin="0,0,10,0"><s:Icon Kind="circle-check" Classes="good" IsVisible="{Binding Export.Result.IsDone, FallbackValue=False}" /><s:Icon Kind="triangle-alert" Classes="danger" IsVisible="{Binding Export.Result.IsProblem, FallbackValue=False}" /></Panel><TextBlock Grid.Column="1" Text="{Binding Export.Result.Text, FallbackValue=''}" Classes="wrap" AutomationProperties.LiveSetting="Polite" />

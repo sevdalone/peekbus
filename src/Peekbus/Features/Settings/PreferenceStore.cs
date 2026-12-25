@@ -13,6 +13,7 @@ public sealed record Preferences(Look Look, int UnlockMinutes)
     public static readonly Preferences Usual = new(Look.System, 10);
 
     public int? AlertAt { get; init; } = UsualAlert;
+    public bool TellsAboutVersions { get; init; }
 
     [JsonIgnore]
     public int AlertLeast => AlertAt is { } least && AlertChoices.Contains(least) ? least : UsualAlert;
@@ -31,7 +32,7 @@ public sealed class PreferenceStore(AppFolder folder)
 
     public Preferences Read() => folder.Read(FileName, PreferenceJson.Default.Preferences) is not { } saved ? Preferences.Usual
         : new Preferences(Enum.IsDefined(saved.Look) ? saved.Look : Look.System,
-            Preferences.UnlockChoices.Contains(saved.UnlockMinutes) ? saved.UnlockMinutes : Preferences.Usual.UnlockMinutes) { AlertAt = saved.AlertLeast };
+            Preferences.UnlockChoices.Contains(saved.UnlockMinutes) ? saved.UnlockMinutes : Preferences.Usual.UnlockMinutes) { AlertAt = saved.AlertLeast, TellsAboutVersions = saved.TellsAboutVersions };
 
     public void Save(Preferences preferences) => folder.Write(FileName, preferences, PreferenceJson.Default.Preferences);
 }

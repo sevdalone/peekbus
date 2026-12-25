@@ -58,6 +58,7 @@ public sealed partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            Shell?.Updates.Watch(false);
             _clock.Stop();
             Shell?.EndOpening();
             _pace.Stop();
@@ -275,6 +276,11 @@ public sealed partial class MainWindow : Window
     private async void OnShowCrash(object? sender, RoutedEventArgs click)
     {
         if (Shell is { HasCrashed: true } shell) await Launcher.LaunchFileInfoAsync(new FileInfo(shell.CrashPath));
+    }
+
+    private async void OnOpenVersion(object? sender, RoutedEventArgs click)
+    {
+        if (Shell?.Updates.Page is { } page) await Launcher.LaunchUriAsync(page);
     }
 
     private async void OnOpenExport(object? sender, RoutedEventArgs click)

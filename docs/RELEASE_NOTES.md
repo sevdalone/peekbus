@@ -1,5 +1,9 @@
 # Release notes
 
+## Not released yet
+
+- Peekbus can tell you when a new version is out. This is off until you turn it on under **New versions** in Settings. To check once, choose the Peekbus icon, then **Check for a new version**.
+
 ## 0.8.0 (2026-12-25)
 
 - Edit many messages at once: select dead letters, choose **Edit all**, pick a field and type its new value. The list shows every value before and after, and nothing changes until you resend.

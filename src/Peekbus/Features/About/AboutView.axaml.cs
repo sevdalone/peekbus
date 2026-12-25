@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Peekbus.Features.Updates;
 
 namespace Peekbus.Features.About;
 
@@ -27,6 +28,13 @@ public sealed partial class AboutView : UserControl
     private void OnSponsor(object? sender, RoutedEventArgs click)
     {
         if (SponsorButton.Tag is string { Length: > 0 } page && TopLevel.GetTopLevel(this) is { } top) _ = top.Launcher.LaunchUriAsync(new Uri(page));
+    }
+
+    private void OnVersion(object? sender, RoutedEventArgs click)
+    {
+        if (DataContext is not UpdatesViewModel updates) return;
+        if (updates.Page is { } page && TopLevel.GetTopLevel(this) is { } top) _ = top.Launcher.LaunchUriAsync(page);
+        else updates.CheckCommand.Execute(null);
     }
 
     private void OnSettings(object? sender, RoutedEventArgs click) => SettingsAsked?.Invoke();

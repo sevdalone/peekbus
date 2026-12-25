@@ -16,6 +16,7 @@ using Peekbus.Features.Messages;
 using Peekbus.Features.Plans;
 using Peekbus.Features.Removed;
 using Peekbus.Features.Terminal;
+using Peekbus.Features.Updates;
 using Peekbus.Features.Trends;
 using Peekbus.Features.Settings;
 using Peekbus.Platform;
@@ -66,8 +67,9 @@ public sealed partial class ShellViewModel : ObservableObject
     private readonly IContainers _containers;
     private DateTimeOffset _copiesChecked;
 
-    public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, IAzureAccounts accounts, IAiModels aiModels, IContainers containers, TimeProvider clock)
+    public ShellViewModel(ConnectionStore store, AppFolder folder, INamespaceFinder finder, IAzureAccounts accounts, IAiModels aiModels, IContainers containers, IReleases releases, Version version, TimeProvider clock)
     {
+        Updates = new UpdatesViewModel(releases, folder, version, clock);
         _store = store;
         _finder = finder;
         _accounts = accounts;
@@ -119,6 +121,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public MessagesViewModel Messages { get; }
     public ExportViewModel Export { get; }
+    public UpdatesViewModel Updates { get; }
     public InspectorViewModel Inspector { get; }
     public EntityTreeViewModel Tree { get; }
     public CommandBarViewModel Commands { get; }
@@ -261,6 +264,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public async Task Start(OpenRequest? request = null)
     {
+        Updates.Watch(_preferences.Read().TellsAboutVersions);
         Connections = _store.Load();
         _opensNothing = _opening.WasLeft();
         if (Named(request?.Name) is { } named) await Enter(named);
@@ -365,6 +369,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _writeLock.Last(preferences.UnlockLength);
         _watch.Start(preferences.AlertLeast);
         Alert = _watch.Alert;
+        Updates.Watch(preferences.TellsAboutVersions);
         LookChosen?.Invoke(preferences.Look);
         ShowLock();
     }

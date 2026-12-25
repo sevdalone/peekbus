@@ -65,6 +65,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var now = preferences.Read();
         _unlockTime = new UnlockTime(now.UnlockMinutes);
         _alertLevel = new AlertLevel(now.AlertLeast);
+        _tellsAboutVersions = now.TellsAboutVersions;
         Looks = [new(Look.System, "Same as the system", now.Look == Look.System, Choose), new(Look.Light, "Light", now.Look == Look.Light, Choose), new(Look.Dark, "Dark", now.Look == Look.Dark, Choose)];
         Cloud = new CloudSetupViewModel(models, ai.Model is { IsLocal: false } last ? last.Provider : null, ServicesChanged);
         ShowRules();
@@ -81,6 +82,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private AlertLevel _alertLevel;
+
+    [ObservableProperty]
+    private bool _tellsAboutVersions;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasConnections), nameof(HasNoConnections))]
     private IReadOnlyList<ConnectionRules> _connections = [];
@@ -124,6 +128,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnUnlockTimeChanged(UnlockTime value) => Prefer(p => p with { UnlockMinutes = value.Minutes });
 
     partial void OnAlertLevelChanged(AlertLevel value) => Prefer(p => p with { AlertAt = value.Least });
+
+    partial void OnTellsAboutVersionsChanged(bool value) => Prefer(p => p with { TellsAboutVersions = value });
 
     private void Choose(Look look) => Prefer(p => p with { Look = look });
 

@@ -12,7 +12,7 @@
     <StackPanel Grid.Row="1"><Border Height="1" Background="{DynamicResource Line}" /><Border Classes="note bad" CornerRadius="0" IsVisible="{Binding Problem.Length}"><TextBlock x:Name="Problem" Text="{Binding Problem}" Classes="danger wrap" MaxWidth="720" AutomationProperties.LiveSetting="Assertive" /></Border></StackPanel>
     <ScrollViewer Grid.Row="2">
       <StackPanel MaxWidth="{Binding PageWidth}" Margin="24,26,24,56" Spacing="36">
-        <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="20">
+        <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="20">
           <TextBlock Text="Theme" Classes="strong" />
           <ItemsControl Grid.Column="1" x:Name="Looks" ItemsSource="{Binding Looks}" AutomationProperties.Name="Theme">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -27,6 +27,11 @@
           <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
             <ComboBox x:Name="AlertLevel" Width="180" Height="32" HorizontalAlignment="Left" ItemsSource="{Binding AlertLevels}" SelectedItem="{Binding AlertLevel}" AutomationProperties.Name="Tell me about new dead letters"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:AlertLevel"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
             <TextBlock Text="Counted for each queue or subscription of the open connection, also while you work in another app." Classes="muted wrap" />
+          </StackPanel>
+          <TextBlock Grid.Row="3" Text="New versions" Classes="strong" VerticalAlignment="Top" Margin="0,7,0,0" />
+          <StackPanel Grid.Row="3" Grid.Column="1" Spacing="6">
+            <CheckBox x:Name="TellsAboutVersions" IsChecked="{Binding TellsAboutVersions}" Content="Tell me when a new version of Peekbus is out" />
+            <TextBlock Text="Peekbus then asks GitHub for the newest version number once a day. It sends nothing about you or your connections, but GitHub sees your IP address. You download and install a new version yourself." Classes="muted wrap" />
           </StackPanel>
         </Grid>
 
