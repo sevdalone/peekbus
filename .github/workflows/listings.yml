@@ -1,0 +1,47 @@
+name: Check winget files
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A released version, such as 0.10.0
+        required: true
+permissions:
+  contents: read
+jobs:
+  winget:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Write the files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: ./scripts/listings.sh "$VERSION"
+      - name: Validate, install, start and remove
+        shell: pwsh
+        run: |
+          winget --version
+          winget validate --manifest artifacts/listings/winget --disable-interactivity
+          if ($LASTEXITCODE) { throw "The files are not valid" }
+          winget settings --enable LocalManifestFiles
+          winget install --manifest artifacts/listings/winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "The install failed" }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          $exe = (Get-Command peekbus).Source
+          $exe
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 10
+          $app.Refresh()
+          if ($app.HasExited) { throw "Peekbus closed by itself with code $($app.ExitCode)" }
+          "Window: $($app.MainWindowTitle)"
+          Stop-Process $app
+          Start-Sleep 2
+          winget uninstall --manifest artifacts/listings/winget --disable-interactivity
+          if ($LASTEXITCODE) { throw "The uninstall failed" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: listings
+          path: artifacts/listings
+          retention-days: 7
