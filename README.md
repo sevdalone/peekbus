@@ -29,8 +29,8 @@ Get the file for your system from the [releases page](https://github.com/sevdalo
 | System | File | First start |
 |---|---|---|
 | Mac with Apple silicon | `Peekbus-osx-arm64.zip` | Open Peekbus once, then choose **Open Anyway** in System Settings, Privacy & Security |
-| Windows (x64) | `Peekbus-win-x64.zip` | Run `Peekbus.exe`, choose **More info**, then **Run anyway** |
-| Linux (x64) | `Peekbus-linux-x64.tar.gz` | Run `./Peekbus` |
+| Windows (x64, processor from about 2013 or later) | `Peekbus-win-x64.zip` | Run `Peekbus.exe`, choose **More info**, then **Run anyway** |
+| Linux (x64, processor from about 2013 or later) | `Peekbus-linux-x64.tar.gz` | Run `./Peekbus` |
 
 The extra step is there because the downloads aren't signed yet. `SHA256SUMS.txt` lists their checksums.
 

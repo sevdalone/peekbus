@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- Built with .NET 11. PCs with a processor from before about 2013 are no longer supported.
+
 ## 0.7.0 (2026-12-25)
 
 - Undo a delete or purge: tick **Keep a copy for 7 days** in the review, and send the messages again from **Removed messages**. The copies are encrypted, stay on your computer and are deleted after 7 days.
