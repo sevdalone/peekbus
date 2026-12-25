@@ -16,6 +16,7 @@ public sealed partial class MainWindow : Window
     private const int LongestRepeatDelay = 2_000;
     private long _enterDown;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer _live = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _pace = new() { Interval = TimeSpan.FromSeconds(0.5) };
     private static readonly TimeSpan LeastAway = TimeSpan.FromMinutes(1);
     private const int AwayPace = 3;
@@ -50,11 +51,16 @@ public sealed partial class MainWindow : Window
         Closing += OnClosing;
         _clock.Tick += OnTick;
         _pace.Tick += (_, _) => Shell?.CheckPace();
+        _live.Tick += (_, _) =>
+        {
+            if (WindowState != WindowState.Minimized && Shell is { IsReadingEntity: true } shell) _ = shell.Messages.CatchUp();
+        };
         Activated += (_, _) => Attention.Clear(this);
         Opened += (_, _) =>
         {
             _clock.Start();
             _pace.Start();
+            _live.Start();
         };
         Closed += (_, _) =>
         {
@@ -62,6 +68,7 @@ public sealed partial class MainWindow : Window
             _clock.Stop();
             Shell?.EndOpening();
             _pace.Stop();
+            _live.Stop();
         };
     }
 

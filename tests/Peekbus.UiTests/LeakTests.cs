@@ -98,7 +98,7 @@ public class LeakTests
     public async Task Memory_stays_level_over_many_rounds()
     {
         using var stage = await Stage.Sample();
-        for (var i = 0; i < 5; i++) await Round(stage);
+        for (var i = 0; i < 14; i++) await Round(stage);
         var perRound = new List<long>();
         var before = await Heap(stage);
         for (var stretch = 0; stretch < 4; stretch++)

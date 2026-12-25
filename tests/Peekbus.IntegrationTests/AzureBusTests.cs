@@ -5,6 +5,7 @@ using DotNet.Testcontainers.Networks;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Export;
 using Peekbus.Features.Import;
+using Peekbus.Features.Messages;
 using Testcontainers.MsSql;
 using Testcontainers.ServiceBus;
 
@@ -122,6 +123,35 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.Equal(first[0].DeliveryCount, second[0].DeliveryCount);
         Assert.Equal(("PaymentTimeout", "No answer", "OrderPlaced", "c0"), (first[0].DeadLetterReason, first[0].DeadLetterDescription, first[0].Subject, first[0].CorrelationId));
         Assert.Equal("Source", Assert.Single(first[0].Properties).Name);
+    }
+
+    [Fact]
+    public async Task Live_adds_new_messages_and_dead_letters_in_any_order()
+    {
+        var name = Name("live");
+        await _admin.CreateQueueAsync(name);
+        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var sender = client.CreateSender(name);
+        foreach (var id in new[] { "first", "second" }) await sender.SendMessageAsync(new ServiceBusMessage("{}") { MessageId = id });
+        await using var bus = Bus();
+        var messages = new MessagesViewModel();
+        messages.Attach(bus);
+        var entity = await bus.Recount(new BusEntity(EntityKind.Queue, name), default);
+        await messages.Open(entity, Shelf.Active, MessageFilter.None);
+        messages.ToggleLive();
+        await sender.SendMessageAsync(new ServiceBusMessage("{}") { MessageId = "third" });
+        await messages.CatchUp();
+        Assert.Equal(["third", "second", "first"], messages.Rows.Select(r => r.Message.MessageId));
+        await using var receiver = client.CreateReceiver(name);
+        var held = new List<ServiceBusReceivedMessage>();
+        while (held.Count < 3) held.Add(await receiver.ReceiveMessageAsync());
+        await receiver.DeadLetterMessageAsync(held.Single(m => m.MessageId == "second"));
+        await messages.Open(await bus.Recount(entity, default), Shelf.DeadLetters, MessageFilter.None);
+        Assert.Equal("second", Assert.Single(messages.Rows).Message.MessageId);
+        foreach (var id in new[] { "first", "third" }) await receiver.DeadLetterMessageAsync(held.Single(m => m.MessageId == id));
+        for (var i = 0; i < 5; i++) await messages.CatchUp();
+        Assert.Equal(["third", "second", "first"], messages.Rows.Select(r => r.Message.MessageId));
+        Assert.Equal(["third", "first"], messages.Rows.Where(r => r.IsNew).Select(r => r.Message.MessageId));
     }
 
     [Fact]

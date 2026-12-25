@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- Live: turn on **Live** above the list, or press L, and new messages show up as they arrive, without a refresh. The list keeps your place, your selection and your search. For Service Bus queues and subscriptions.
 - Group messages by any field, not only by error: choose **Error** or **Group by** above the list, or press G, and pick a message detail, a property or a field in the JSON body.
 - Add up to three of those fields as columns with the button at the right of the groups. Peekbus remembers the grouping and columns of each queue.
 

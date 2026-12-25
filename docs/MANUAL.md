@@ -111,6 +111,18 @@ Dead letters are grouped by error, with a count for each. Click a group to see o
 
 The fields come from the first 200 messages in the list. Lists inside a body can't be used. Peekbus remembers the grouping and columns of each queue and subscription.
 
+## See messages arrive
+
+Turn on **Live** above the list, or press L. It stays on while you look at other queues, until you turn it off or change the connection.
+
+- **Active** checks for new messages every second. They stay in the list after your apps take them, so you can still read them. Messages that your apps take within about a second may never show. Refresh to see only what is there now.
+- **Dead letters** checks the count every five seconds and adds what is new, marked **New** until you select it. A dead letter keeps the number it had in the queue, so it can land further down the list. With more than 1,000 dead letters loaded, Live looks only among the newest 1,000. Refresh finds the others.
+- The search and the groups apply to new messages too. Live waits while you edit many messages at once and while the window is minimized.
+- Each check costs a few of the namespace's credits, and Peekbus never changes a message to read it.
+- Live stops by itself after 50,000 new messages or 256 MB, or when the connection fails three times in a row, and says so.
+
+Live isn't available for RabbitMQ, where every look marks messages as redelivered, or for partitioned queues, which have no single order.
+
 ## Read-only by default
 
 Every connection opens read-only. Sending, resend, delete and purge need an unlock, which lasts 10 minutes and ends when you switch connection. The button at the top right shows the state and locks it again. In [Settings](#settings) you can choose another length, or turn changes off for a connection so that it can't be unlocked at all.
@@ -350,6 +362,7 @@ You can compare Service Bus with Service Bus, and RabbitMQ with RabbitMQ. Peekbu
 | Shift E | Edit all selected messages |
 | C | Compare the two selected messages |
 | G | Group messages by a field |
+| L | Turn Live on or off |
 | S | Settings and rules of the open queue |
 | ⌘E / Ctrl E | Export messages |
 | ⌘I / Ctrl I | Import messages |

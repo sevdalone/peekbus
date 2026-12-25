@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -23,8 +24,14 @@ public sealed partial class MessagesView : UserControl
         DeadTab.SizeChanged += (_, _) => FitSearch();
         ActiveTab.SizeChanged += (_, _) => FitSearch();
         Table.AddHandler(KeyDownEvent, OnTableKey, RoutingStrategies.Tunnel);
-        Table.SelectionChanged += (_, _) => Dispatcher.UIThread.Post(KeepFocus, DispatcherPriority.Loaded);
+        Table.SelectionChanged += (_, _) =>
+        {
+            if (Table.SelectedItem == _lastSelected) return;
+            _lastSelected = Table.SelectedItem;
+            Dispatcher.UIThread.Post(KeepFocus, DispatcherPriority.Loaded);
+        };
         Table.AddHandler(PointerPressedEvent, OnTablePress, RoutingStrategies.Tunnel);
+        Table.Items.CollectionChanged += OnRowsChanged;
         ExportFlyout.Content = _export;
         _export.Chosen += OnExport;
         FieldFlyout.Content = _picker;
@@ -42,6 +49,23 @@ public sealed partial class MessagesView : UserControl
         SearchBox.AddHandler(KeyDownEvent, OnSearchKey, RoutingStrategies.Tunnel);
     }
 
+    private void OnRowsChanged(object? sender, NotifyCollectionChangedEventArgs change)
+    {
+        if (change is not { Action: NotifyCollectionChangedAction.Add, NewItems.Count: var added } || Table.Scroll is not ScrollViewer { Offset.Y: > 0 } scroll || Table.ItemCount == added) return;
+        var height = scroll.Extent.Height / (Table.ItemCount - added - _rowsAbove);
+        if (change.NewStartingIndex * height >= scroll.Offset.Y + _rowsAbove * height) return;
+        _rowsAbove += added;
+        if (_rowsAbove > added) return;
+        var place = scroll.Offset.Y;
+        Dispatcher.UIThread.Post(() =>
+        {
+            place += _rowsAbove * height;
+            _rowsAbove = 0;
+            Table.UpdateLayout();
+            scroll.Offset = scroll.Offset.WithY(place);
+        }, DispatcherPriority.Send);
+    }
+
     private void FitSearch()
     {
         var tabs = new[] { DeadTab, ActiveTab }.Where(t => t.IsVisible).Sum(t => t.Bounds.Width + t.Margin.Left + t.Margin.Right);
@@ -54,6 +78,8 @@ public sealed partial class MessagesView : UserControl
     private readonly ExportView _export = new();
 
     private readonly FieldPickerView _picker = new();
+    private int _rowsAbove;
+    private object? _lastSelected;
 
     private Flyout FieldFlyout => (Flyout)Resources["FieldFlyout"]!;
 
@@ -190,6 +216,9 @@ public sealed partial class MessagesView : UserControl
                 break;
             case Key.C when key.KeyModifiers == KeyModifiers.None && shell.Messages.CanCompareTwo:
                 shell.ComparePair();
+                break;
+            case Key.L when key.KeyModifiers == KeyModifiers.None:
+                shell.Messages.ToggleLive();
                 break;
             case Key.G when key.KeyModifiers == KeyModifiers.None:
                 OnGroupAsked(null, key);

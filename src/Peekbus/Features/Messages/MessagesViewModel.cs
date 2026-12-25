@@ -33,7 +33,10 @@ public sealed partial class MessageRow(BusMessage message, RowFields? fields = n
     public string ShownError => Shorten(Message.Error);
     public string Tries { get; } = message.DeliveryCount.ToString();
     public string Size { get; } = Math.Max(message.FullSize, message.Body.Length) is var size and < 1024 ? $"{size} B" : $"{Math.Max(message.FullSize, message.Body.Length) / 1024.0:F1} KB";
-    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}{(fields is null ? "" : string.Concat(fields.Columns.Select((c, i) => $", {c.Label} {Cell(i)}")))}{(Bulk is { After.Length: > 0 } bulk ? $", {(bulk.Now.Length > 0 ? $"now {bulk.Now}, " : "")}after the edit {bulk.After}" : "")}";
+    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}{(IsNew ? ", new" : "")}{(fields is null ? "" : string.Concat(fields.Columns.Select((c, i) => $", {c.Label} {Cell(i)}")))}{(Bulk is { After.Length: > 0 } bulk ? $", {(bulk.Now.Length > 0 ? $"now {bulk.Now}, " : "")}after the edit {bulk.After}" : "")}";
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Spoken))]
+    private bool _isNew;
 
     public string? Cell1 => Cell(0);
     public string? Cell2 => Cell(1);
@@ -89,12 +92,19 @@ public sealed partial class MessagesViewModel : ObservableObject
     private const int ChipLimit = 6;
     private const int MostChips = 200;
     private const int SampledRows = 200;
+    private const int MostLiveFailures = 3;
     private static readonly TimeSpan SlowAfter = TimeSpan.FromMilliseconds(200);
 
     private readonly Dictionary<(string Entity, long Sequence), string> _edits = [];
     private readonly Dictionary<long, string?> _beforeBulk = [];
     private List<MessageRow> _all = [];
     private readonly RowFields _fields = new();
+    private readonly LiveTail _tail = new();
+    private bool _isRead;
+    private bool _isCatchingUp;
+    private int _liveFailures;
+    private int _liveRows;
+    private long _liveBytes;
     private IBus? _bus;
     private QueueViews? _views;
     private bool _showsAllChips;
@@ -108,10 +118,10 @@ public sealed partial class MessagesViewModel : ObservableObject
     private bool _mayUseDelivery;
     private MessageFilter _waitingFilter = MessageFilter.None;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange), nameof(CanSelect), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange), nameof(CanSelect), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote), nameof(MayFollow), nameof(ShowsListBar))]
     private BusEntity? _entity;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(GroupLabel), nameof(GroupSpoken), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(GroupLabel), nameof(GroupSpoken), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText), nameof(LiveTip))]
     private Shelf _shelf = Shelf.Active;
 
     [ObservableProperty]
@@ -140,6 +150,9 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SortText))]
     private bool _isNewestFirst = true;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(LiveSpoken), nameof(EmptyText))]
+    private bool _isLive;
 
     [ObservableProperty]
     private int _hiddenChips;
@@ -233,10 +246,15 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string? Column2 => ColumnLabel(1);
     public string? Column3 => ColumnLabel(2);
     public bool HasLoaded => _all.Count > 0;
+    public bool MayFollow => Entity is { HoldsMessages: true, IsRabbit: false, IsPartitioned: false } && _tail.IsNumberedInOrder;
+    public bool ShowsListBar => HasLoaded || MayFollow;
+    public string LiveSpoken => IsLive ? "Live is on. New messages show as they arrive" : "Live is off";
+    public string LiveTip => IsDeadShelf ? "Add new dead letters as they arrive (L)" : "Add new messages as they arrive (L). They stay in the list after your apps take them.";
     private string? ColumnLabel(int at) => at < _fields.Columns.Count ? _fields.Columns[at].Label : null;
     private bool IsChipOn => Chips.Any(c => c.IsOn);
     public string EmptyTitle => Search.Length > 0 || IsChipOn ? "No messages match" : IsDeadShelf ? "No dead letters" : "No active messages";
     public string EmptyText => Search.Length > 0 || IsChipOn ? "Clear the search or the filter above to see the rest."
+        : IsLive && MayFollow ? "New messages show up here as they arrive."
         : IsDeadShelf ? "Messages that fail too often end up here." : "Messages show up here while they wait to be processed.";
     public string ActiveError => Chips.FirstOrDefault(c => c.IsOn)?.Error ?? "";
     public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet") + (IsCapped ? $". RabbitMQ hands out only the oldest {_all.Count:N0}" : "");
@@ -257,6 +275,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         _loading.Cancel();
         _bus = bus;
         Entity = null;
+        IsLive = false;
         AsksFirst = _mayMarkRedelivered = _mayUseDelivery = false;
         _edits.Clear();
         Replace([]);
@@ -399,6 +418,8 @@ public sealed partial class MessagesViewModel : ObservableObject
         Problem = "";
         IsLoadingRest = false;
         Whole = Task.FromResult(false);
+        _tail.Restart();
+        (_isRead, _liveFailures, _liveRows, _liveBytes) = (false, 0, 0, 0);
         var kept = Selected?.Message.Key ?? -1;
         if (Entity is not { HoldsMessages: true } entity || _bus is not { } bus)
         {
@@ -428,6 +449,7 @@ public sealed partial class MessagesViewModel : ObservableObject
             Replace(await ReadFirst(bus, entity, loading.Token), filter);
             Selected = Rows.FirstOrDefault(r => r.Message.Key == kept) ?? Rows.FirstOrDefault();
         });
+        if (isRead) _isRead = true;
         var other = Shelf == Shelf.Active ? Shelf.DeadLetters : Shelf.Active;
         if (isRead && entity.Count(other) > 0) _ = bus.Warm(entity, other);
         if (isRead && HasMore)
@@ -481,6 +503,7 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     private void Finish(bool forgetEmptyFilter)
     {
+        if (_isRead && !HasMore && Entity?.Count(Shelf) == _all.Count) _tail.Counted(_all.Count);
         IsLoading = false;
         IsLoadingRest = false;
         if (forgetEmptyFilter && Rows.Count == 0 && !CurrentFilter.IsEmpty) Replace(_all);
@@ -567,13 +590,103 @@ public sealed partial class MessagesViewModel : ObservableObject
         cancel.ThrowIfCancellationRequested();
         HasMore = hasMore;
         if (rows.Count > 0) _next = next(rows);
+        Prepare(rows);
+        return rows;
+    }
+
+    private void Prepare(List<MessageRow> rows)
+    {
+        if (rows.Count > 0) _tail.Took(rows[^1].Message.Sequence);
         foreach (var row in rows)
         {
             row.IsEdited = Entity is { } entity && _edits.ContainsKey((entity.Key, row.Message.Key));
             row.IsChecked = _wasChecked.Contains(row.Message.Key);
             if (Bulk is not null) row.Bulk = row.IsChecked ? BulkRow.Waiting : BulkRow.NotSelected;
         }
-        return rows;
+    }
+
+    [RelayCommand]
+    public void ToggleLive()
+    {
+        if (!MayFollow) return;
+        IsLive = !IsLive;
+        if (_isRead) Problem = "";
+        (_liveFailures, _liveRows, _liveBytes) = (0, 0, 0);
+    }
+
+    public async Task CatchUp()
+    {
+        if (!IsLive || !_isRead || _isCatchingUp || IsLoading || Bulk is not null || !MayFollow || HasMore && !_readsBack || _bus is not { } bus || Entity is not { } entity) return;
+        var (loading, all, shelf, isWhole) = (_loading, _all, Shelf, !HasMore);
+        var loaded = shelf == Shelf.Active ? [] : all.ToList();
+        _isCatchingUp = true;
+        try
+        {
+            var (rows, counted) = await Task.Run(async () =>
+            {
+                var arrivals = await _tail.ReadNew(bus, entity, shelf, loaded, isWhole, loading.Token);
+                return (Rowed(arrivals.Messages, _fields), arrivals.Counted);
+            }, loading.Token);
+            if (loading != _loading || all != _all || !IsLive || Bulk is not null) return;
+            _tail.Counted(counted);
+            _liveFailures = 0;
+            if (rows.Count > 0) Arrive(rows);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception failure) when (Friendly.Expected(failure))
+        {
+            if (loading != _loading || ++_liveFailures < MostLiveFailures) return;
+            IsLive = false;
+            Problem = $"Live stopped. {Friendly.Explain(failure)}";
+        }
+        finally
+        {
+            _isCatchingUp = false;
+        }
+    }
+
+    partial void OnSelectedChanged(MessageRow? value)
+    {
+        if (value is not null) value.IsNew = false;
+    }
+
+    private void Arrive(List<MessageRow> rows)
+    {
+        Prepare(rows);
+        foreach (var row in rows) row.IsNew = IsDeadShelf;
+        var isAfter = _all.Count == 0 || rows[0].Message.Sequence > _all[^1].Message.Sequence;
+        _all.AddRange(rows);
+        if (!isAfter) _all.Sort((a, b) => a.Message.Sequence.CompareTo(b.Message.Sequence));
+        BuildChips(CurrentFilter);
+        var filter = CurrentFilter with { Text = Search.Trim() };
+        var matches = filter.IsEmpty ? rows : rows.Where(FilterRows(filter)).ToList();
+        foreach (var row in matches) row.PropertyChanged += OnRowChanged;
+        if (isAfter && IsNewestFirst) _rowList.InsertRange(0, matches.AsEnumerable().Reverse());
+        else if (isAfter) _rowList.AddRange(matches);
+        else
+            foreach (var row in matches) _rowList.Insert(PlaceOf(row.Message.Sequence), row);
+        if (matches.Count > 0) IsEmpty = false;
+        Selected ??= Rows.FirstOrDefault();
+        Describe();
+        _liveRows += rows.Count;
+        _liveBytes += rows.Sum(r => (long)r.Message.Body.Length);
+        if (_liveRows < RowsPerRun && _liveBytes < BytesPerRun) return;
+        IsLive = false;
+        Problem = $"Live stopped after {_liveRows:N0} new messages to save memory. Refresh, then turn it on again.";
+    }
+
+    private int PlaceOf(long sequence)
+    {
+        var (low, high) = (0, _rowList.Count);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (_rowList[middle].Message.Sequence > sequence == IsNewestFirst) low = middle + 1;
+            else high = middle;
+        }
+        return low;
     }
 
     private void Add(List<MessageRow> rows)
@@ -684,6 +797,8 @@ public sealed partial class MessagesViewModel : ObservableObject
         OnPropertyChanged(nameof(EmptyTitle));
         OnPropertyChanged(nameof(EmptyText));
         OnPropertyChanged(nameof(HasLoaded));
+        OnPropertyChanged(nameof(MayFollow));
+        OnPropertyChanged(nameof(ShowsListBar));
         CountChecked();
     }
 

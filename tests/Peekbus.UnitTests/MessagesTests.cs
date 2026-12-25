@@ -14,7 +14,8 @@ public class MessagesTests
     {
         public int Resends { get; private set; }
         public Task Check(CancellationToken cancel) => Task.CompletedTask;
-        public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => Task.FromResult(entity);
+        public Func<int>? Count { get; init; }
+        public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => Task.FromResult(Count is null ? entity : entity with { Active = Count(), DeadLetters = Count() });
         public Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel) => Task.FromResult<IReadOnlyList<BusEntity>>([Orders, Refunds]);
         public async Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) => [.. (await peek(entity, cancel)).Where(m => m.Sequence >= fromSequence).Take(count)];
         public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) => throw new NotSupportedException();
