@@ -1,6 +1,6 @@
 # Release notes
 
-## Not released yet
+## 0.9.0 (2026-12-25)
 
 - Import messages: choose **Import** above the messages and pick a JSON file that Peekbus exported. The review shows where the messages go and which ones can't be imported. If it stops halfway, **Import the rest** sends only what is missing.
 - JSON exports now list which RabbitMQ properties the server added, under `brokerProperties`, and keep nested headers as JSON.

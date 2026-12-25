@@ -8,6 +8,6 @@
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
   </PropertyGroup>
 </Project>
