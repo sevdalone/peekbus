@@ -149,7 +149,12 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         await messages.Open(await bus.Recount(entity, default), Shelf.DeadLetters, MessageFilter.None);
         Assert.Equal("second", Assert.Single(messages.Rows).Message.MessageId);
         foreach (var id in new[] { "first", "third" }) await receiver.DeadLetterMessageAsync(held.Single(m => m.MessageId == id));
-        for (var i = 0; i < 5; i++) await messages.CatchUp();
+        for (var i = 0; i < 60 && messages.Rows.Count < 3; i++)
+        {
+            await messages.CatchUp();
+            if (i > 5) await Task.Delay(500);
+        }
+        Assert.True(messages.IsLive, messages.Problem);
         Assert.Equal(["third", "second", "first"], messages.Rows.Select(r => r.Message.MessageId));
         Assert.Equal(["third", "first"], messages.Rows.Where(r => r.IsNew).Select(r => r.Message.MessageId));
     }
@@ -380,6 +385,24 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.DoesNotContain(one.Settings, s => s.Name.StartsWith("Rule paid", StringComparison.Ordinal));
         Assert.Equal(described.Settings, (await bus.DescribeOne(new BusEntity(EntityKind.Queue, queue), default)).Settings);
         Assert.NotEmpty((await bus.DescribeOne(new BusEntity(EntityKind.Topic, topic), default)).Settings);
+    }
+
+    [Fact]
+    public async Task Live_is_not_offered_for_a_partitioned_queue()
+    {
+        Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator has no partitioned queues.");
+        var name = Name("parts");
+        await _admin.CreateQueueAsync(new CreateQueueOptions(name) { EnablePartitioning = true });
+        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var sender = client.CreateSender(name);
+        for (var i = 0; i < 10; i++) await sender.SendMessageAsync(new ServiceBusMessage("{}"));
+        await using var bus = Bus();
+        var messages = new MessagesViewModel();
+        messages.Attach(bus);
+        await messages.Open((await bus.ListEntities(null, default)).Single(e => e.Name == name), Shelf.Active, MessageFilter.None);
+        await messages.Whole;
+        Assert.Equal(10, messages.Rows.Count);
+        Assert.False(messages.MayFollow);
     }
 
     [Fact]
