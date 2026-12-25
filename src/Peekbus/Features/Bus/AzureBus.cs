@@ -232,6 +232,16 @@ public sealed class AzureBus : IBus
         })];
     }
 
+    public async Task<OneDescribed> DescribeOne(BusEntity entity, CancellationToken cancel)
+    {
+        await _pace.TakeLast((entity.Kind == EntityKind.Subscription ? 2 : 1) * ManagementCredits, cancel);
+        if (entity.Kind == EntityKind.Queue) return new OneDescribed(AzureSettings.Of((await _admin.GetQueueAsync(entity.Name, cancel)).Value).Settings);
+        if (entity.Kind == EntityKind.Topic) return new OneDescribed(AzureSettings.Of((await _admin.GetTopicAsync(entity.Name, cancel)).Value).Settings);
+        var rules = Collect(_admin.GetRulesAsync(entity.Topic, entity.Name, cancel), cancel);
+        var subscription = (await _admin.GetSubscriptionAsync(entity.Topic, entity.Name, cancel)).Value;
+        return new OneDescribed(AzureSettings.Of(subscription, []).Settings, "Rules", "No rules, so this subscription gets no messages.") { Rules = AzureSettings.Rules(await rules) };
+    }
+
     public async Task<IReadOnlyList<Described>> Describe(CancellationToken cancel)
     {
         await _pace.TakeLast(2 * ManagementCredits, cancel);

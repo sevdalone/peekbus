@@ -8,6 +8,7 @@ using Peekbus.Features.Compare;
 using Peekbus.Features.Compose;
 using Peekbus.Features.Connections;
 using Peekbus.Features.Entities;
+using Peekbus.Features.EntitySettings;
 using Peekbus.Features.Export;
 using Peekbus.Features.Flow;
 using Peekbus.Features.Docker;
@@ -137,20 +138,26 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWorking), nameof(IsConnecting), nameof(IsChoosingSettings), nameof(IsSample), nameof(IsAlerting))]
     private SettingsViewModel? _settings;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlanning), nameof(IsInspecting), nameof(ShowsSide), nameof(RemovedSpan))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlanning), nameof(IsShowingDetails), nameof(IsInspecting), nameof(ShowsSide), nameof(RemovedSpan))]
     private PlanViewModel? _plan;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSearchingEverywhere), nameof(CanFix), nameof(IsReadingEntity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSearchingEverywhere), nameof(CanFix), nameof(IsReadingEntity), nameof(IsShowingDetails), nameof(IsInspecting))]
     private EverywhereViewModel? _everywhere;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsMapping), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsMapping), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity), nameof(IsShowingDetails), nameof(IsInspecting))]
     private FlowMapViewModel? _flow;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsComparing), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsComparing), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity), nameof(IsShowingDetails), nameof(IsInspecting))]
     private CompareViewModel? _compare;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsShowingRemoved), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsShowingRemoved), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity), nameof(IsShowingDetails), nameof(IsInspecting))]
     private RemovedViewModel? _removed;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsComparingMessages), nameof(ShowsSide), nameof(CanFix), nameof(IsReadingEntity), nameof(IsShowingDetails), nameof(IsInspecting))]
+    private MessagePairViewModel? _pair;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsShowingDetails), nameof(IsInspecting))]
+    private EntitySettingsViewModel? _details;
 
     [ObservableProperty]
     private Trend? _trend;
@@ -158,10 +165,10 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasRemoved;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAskingAi), nameof(CanFix), nameof(IsReadingEntity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAskingAi), nameof(CanFix), nameof(IsReadingEntity), nameof(IsShowingDetails), nameof(IsInspecting))]
     private AskViewModel? _ask;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsComposing), nameof(IsInspecting), nameof(CanFix), nameof(CanCopy), nameof(IsReadingEntity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsComposing), nameof(CanFix), nameof(CanCopy), nameof(IsReadingEntity), nameof(IsShowingDetails), nameof(IsInspecting))]
     private ComposeViewModel? _compose;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAsking))]
@@ -218,7 +225,8 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool CanExport => Messages.Rows.Count > 0 && IsReadingEntity && IsWorking;
     public bool ShowsExport => Messages is { HasChecked: false, Rows.Count: > 0 };
     public bool IsPlanning => Plan is not null;
-    public bool IsInspecting => Plan is null && Compose is null;
+    public bool IsShowingDetails => Details is not null && Plan is null && IsReadingEntity;
+    public bool IsInspecting => Plan is null && Compose is null && !IsShowingDetails;
     public bool MayWrite => Messages.Entity is { MaySend: true };
     private bool NeedsUnlockToRead => Messages.Entity?.ReadCost == ReadCost.UsesDelivery && !IsUnlocked;
     public string ReadLabel => NeedsUnlockToRead ? _writeLock.UnlockLabel : Messages.Entity?.ReadCost == ReadCost.UsesDelivery ? "Read once" : "Read messages";
@@ -229,11 +237,12 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsSearchingEverywhere => Everywhere is not null;
     public bool IsAskingAi => Ask is not null;
     public bool IsMapping => Flow is not null;
-    public bool ShowsSide => Flow is null && Compare is null && (Removed is null || Plan is not null);
+    public bool ShowsSide => Flow is null && Compare is null && Pair is null && (Removed is null || Plan is not null);
     public int RemovedSpan => Plan is null ? 3 : 1;
     public bool IsComparing => Compare is not null;
+    public bool IsComparingMessages => Pair is not null;
     public bool IsShowingRemoved => Removed is not null;
-    public bool IsReadingEntity => Everywhere is null && Ask is null && Flow is null && Compose is null && Compare is null && Removed is null;
+    public bool IsReadingEntity => Everywhere is null && Ask is null && Flow is null && Compose is null && Compare is null && Pair is null && Removed is null;
     public bool CanFix => Messages is { CanChange: true, AsksFirst: false, Bulk: null } && IsReadingEntity;
     public bool IsAsking => Question is not null;
     public bool IsUnlocked => _writeLock.IsOpen;
@@ -491,6 +500,8 @@ public sealed partial class ShellViewModel : ObservableObject
         Everywhere?.Close();
         Flow?.Close();
         Compare?.Close();
+        Pair = null;
+        Details?.Close();
         Removed = null;
         HasRemoved = false;
         _trends.Forget();
@@ -822,6 +833,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _watch.Seen(place.Key);
             Alert = _watch.Alert;
         }
+        if (Details is { } details) _ = details.Follow(place);
         if (!await Messages.Open(place, opened, filter)) return false;
         if (!_isOpeningItself) _opening.Clear();
         return true;
@@ -932,8 +944,8 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         List<ResendTarget> targets =
         [
-            entity.IsRabbit ? new("", "Where they came from", "", "arrow-right") : new("", Plain.Show(entity.SendTarget), "where they came from", entity.Kind == EntityKind.Queue ? "inbox" : "route"),
-            .. others.OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).Select(o => new ResendTarget(o.Key, Plain.Show(o.Name), o.Kind == EntityKind.Queue ? "" : "topic", o.Kind == EntityKind.Queue ? "inbox" : "route")),
+            entity.IsRabbit ? new("", "Where they came from", "", "arrow-right") : new("", Plain.Show(entity.SendTarget), "where they came from", entity.Kind == EntityKind.Queue ? "inbox" : "waypoints"),
+            .. others.OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).Select(o => new ResendTarget(o.Key, Plain.Show(o.Name), o.Kind == EntityKind.Queue ? "" : "topic", o.Kind == EntityKind.Queue ? "inbox" : "waypoints")),
         ];
         return Plan is { } open && open.Targets.SequenceEqual(targets) ? open.Targets : targets;
     }
@@ -1076,6 +1088,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         Flow?.Close();
         Compare?.Close();
+        Pair = null;
         if (Removed is null) return;
         if (Plan is { IsRunning: false }) Plan = null;
         Removed = null;
@@ -1089,6 +1102,30 @@ public sealed partial class ShellViewModel : ObservableObject
         Compose = null;
         Everywhere?.Close();
         Ask = null;
+    }
+
+    [RelayCommand]
+    public void ShowDetails()
+    {
+        if (_bus is not { } bus || Messages.Entity is not { } entity || Plan is { IsRunning: true }) return;
+        if (IsShowingDetails)
+        {
+            Details!.Close();
+            return;
+        }
+        Plan = null;
+        Details ??= new EntitySettingsViewModel(bus, () => Details = null);
+        _ = Details.Follow(entity);
+    }
+
+    [RelayCommand]
+    public void ComparePair()
+    {
+        if (!Messages.CanCompareTwo || Plan is { IsRunning: true }) return;
+        var two = Messages.Chosen().OrderBy(m => m.Sequence).ToList();
+        ClearPage();
+        if (!Messages.CanCompareTwo) return;
+        Pair = new MessagePairViewModel(two[0], Messages.EditOf(two[0].Key), two[1], Messages.EditOf(two[1].Key), () => Pair = null);
     }
 
     [RelayCommand]

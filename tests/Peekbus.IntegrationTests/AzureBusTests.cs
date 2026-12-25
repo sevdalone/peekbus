@@ -307,6 +307,11 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.Contains(new Setting("Lock lasts", "30 seconds"), described.Settings);
         Assert.Contains(all, d => d.What == "Topic" && d.Name == topic);
         Assert.Contains(new Setting("Rule paid", "Amount > 0"), all.Single(d => d.Name == $"{topic}/billing").Settings);
+        var one = await bus.DescribeOne(new BusEntity(EntityKind.Subscription, "billing", topic), default);
+        Assert.Equal([new Setting("paid", "Amount > 0")], one.Rules);
+        Assert.DoesNotContain(one.Settings, s => s.Name.StartsWith("Rule paid", StringComparison.Ordinal));
+        Assert.Equal(described.Settings, (await bus.DescribeOne(new BusEntity(EntityKind.Queue, queue), default)).Settings);
+        Assert.NotEmpty((await bus.DescribeOne(new BusEntity(EntityKind.Topic, topic), default)).Settings);
     }
 
     [Fact]

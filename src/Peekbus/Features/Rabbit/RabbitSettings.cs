@@ -16,12 +16,17 @@ internal static class RabbitSettings
 
     public static IReadOnlyList<Described> Of(IReadOnlyList<RabbitQueue> queues, IReadOnlyList<RabbitExchange> exchanges, IReadOnlyList<RabbitBinding> bindings) =>
     [
-        .. queues.Select(q => new Described("Queue", "inbox", q.Name,
-            [new("Type", q.Type ?? Text(q.Arguments, "x-queue-type") ?? "classic"), .. Kept(q.Durable, q.AutoDelete), .. Values(q.Arguments, q.EffectivePolicyDefinition)])),
-        .. exchanges.Where(e => e.Name.Length > 0 && !e.Name.StartsWith(BuiltIn, StringComparison.Ordinal)).Select(e => new Described("Exchange", "waypoints", e.Name,
-            [new("Type", e.Type), new("Internal", YesNo(e.Internal)), .. Kept(e.Durable, e.AutoDelete), .. Values(e.Arguments, default)])),
+        .. queues.Select(q => new Described("Queue", "inbox", q.Name, Of(q))),
+        .. exchanges.Where(e => e.Name.Length > 0 && !e.Name.StartsWith(BuiltIn, StringComparison.Ordinal)).Select(e => new Described("Exchange", "waypoints", e.Name, Of(e))),
         .. bindings.Where(b => b.Source.Length > 0).Select(b => new Described($"Binding, {Route(b)}", "git-branch", $"{b.Source} to {b.Destination}", [])),
     ];
+
+    public static IReadOnlyList<Setting> Of(RabbitQueue queue) => [new("Type", queue.Type ?? Text(queue.Arguments, "x-queue-type") ?? "classic"), .. Kept(queue.Durable, queue.AutoDelete), .. Values(queue.Arguments, queue.EffectivePolicyDefinition)];
+
+    public static IReadOnlyList<Setting> Of(RabbitExchange exchange) => [new("Type", exchange.Type), new("Internal", YesNo(exchange.Internal)), .. Kept(exchange.Durable, exchange.AutoDelete), .. Values(exchange.Arguments, default)];
+
+    public static IReadOnlyList<Setting> Bindings(IReadOnlyList<RabbitBinding> bindings, bool fromExchange) =>
+        [.. bindings.Where(b => b.Source.Length > 0).Select(b => new Setting(fromExchange ? $"To {b.Destination}" : $"From {b.Source}", Route(b))).OrderBy(b => b.Name, StringComparer.Ordinal).ThenBy(b => b.Value, StringComparer.Ordinal)];
 
     private static IEnumerable<Setting> Kept(bool? isDurable, bool? autoDelete)
     {

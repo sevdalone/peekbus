@@ -26,4 +26,5 @@ public interface IBus : IAsyncDisposable
     Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException("This connection can’t keep copies.");
     Task<SentAgain> SendAgain(BusEntity entity, IReadOnlyList<ReadOnlyMemory<byte>> copies, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException("This connection can’t send copies.");
     Task<IReadOnlyList<Described>> Describe(CancellationToken cancel) => throw new NotSupportedException("This connection can’t be compared.");
+    Task<OneDescribed> DescribeOne(BusEntity entity, CancellationToken cancel) => throw new NotSupportedException("Peekbus can’t read the settings here.");
 }

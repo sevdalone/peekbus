@@ -85,6 +85,16 @@ public sealed class RabbitBus : IBus
         return RabbitTopology.Build(await queues, await exchanges, await bindings, await policies, _version);
     }
 
+    public async Task<OneDescribed> DescribeOne(BusEntity entity, CancellationToken cancel)
+    {
+        var isExchange = entity.Kind == EntityKind.Topic;
+        var path = $"api/{(isExchange ? "exchanges" : "queues")}/{_virtualHost}/{PathPart(entity.Name)}";
+        var bindings = Get($"{path}/bindings{(isExchange ? "/source" : "")}", RabbitJson.Default.ListRabbitBinding, cancel);
+        var settings = isExchange ? RabbitSettings.Of(await Get(path, RabbitJson.Default.RabbitExchange, cancel))
+            : RabbitSettings.Of(await Get($"{path}?disable_stats=true&enable_queue_totals=true", RabbitJson.Default.RabbitQueue, cancel));
+        return new OneDescribed(settings, "Bindings", isExchange ? "No bindings, so messages sent here are lost." : "No bindings. Apps can still send to this queue by name.") { Rules = RabbitSettings.Bindings(await bindings, isExchange) };
+    }
+
     public async Task<IReadOnlyList<Described>> Describe(CancellationToken cancel)
     {
         var queues = Pages($"api/queues/{_virtualHost}?disable_stats=true&enable_queue_totals=true", RabbitJson.Default.RabbitPageRabbitQueue, cancel);

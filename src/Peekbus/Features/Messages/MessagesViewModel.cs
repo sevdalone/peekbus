@@ -132,15 +132,16 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty]
     private string _shownText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasChecked), nameof(CheckedText), nameof(AllChecked), nameof(ShowsChecked), nameof(CanEditTogether))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasChecked), nameof(CheckedText), nameof(AllChecked), nameof(ShowsChecked), nameof(CanEditTogether), nameof(CanCompareTwo))]
     private int _checkedCount;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsBulkEditing), nameof(ShowsChecked), nameof(CanEditTogether))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsBulkEditing), nameof(ShowsChecked), nameof(CanEditTogether), nameof(CanCompareTwo))]
     private BulkEditViewModel? _bulk;
 
     public event Action? BulkApplied;
     public bool IsBulkEditing => Bulk is not null;
     public bool ShowsChecked => HasChecked && Bulk is null;
+    public bool CanCompareTwo => CheckedCount == 2 && Bulk is null;
     public bool CanEditTogether => CanChange && CheckedCount > 1 && Bulk is null;
 
     public bool HasEntity => Entity is not null;

@@ -46,8 +46,10 @@ internal static class AzureSettings
         new("Needs sessions", YesNo(subscription.RequiresSession)),
         new("Deleted when unused for", Spell(subscription.AutoDeleteOnIdle)),
         new("Status", $"{subscription.Status}"),
-        .. rules.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Select(r => new Setting($"Rule {r.Name}", Rule(r))),
+        .. Rules(rules).Select(r => r with { Name = $"Rule {r.Name}" }),
     ]) { Parent = $"Topic\n{subscription.TopicName}" };
+
+    public static IReadOnlyList<Setting> Rules(IReadOnlyList<RuleProperties> rules) => [.. rules.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Select(r => new Setting(r.Name, Rule(r)))];
 
     internal static string Rule(RuleProperties rule)
     {

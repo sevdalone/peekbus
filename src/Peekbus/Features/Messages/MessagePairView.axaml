@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" x:Class="Peekbus.Features.Messages.MessagePairView" x:DataType="vm:MessagePairViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.side"><Setter Property="Padding" Value="8,4" /></Style>
+    <Style Selector="Border.side.differs"><Setter Property="Background" Value="{DynamicResource CautionSoft}" /></Style>
+    <Style Selector="Border.side.missing"><Setter Property="Background" Value="{DynamicResource SurfaceSide}" /></Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,Auto,*" Background="{DynamicResource Surface}">
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="18,12,12,12">
+      <TextBlock Text="Compare messages" Classes="h1" />
+      <TextBlock Grid.Column="1" x:Name="PairSummary" Text="{Binding Summary}" Classes="muted" Margin="16,3,12,0" TextTrimming="CharacterEllipsis" />
+      <CheckBox Grid.Column="2" x:Name="ShowAll" IsChecked="{Binding ShowsAll}" Content="Show what is the same" Margin="0,0,12,0" />
+      <Button Grid.Column="3" Classes="small quiet" Command="{Binding CloseCommand}" ToolTip.Tip="Back to messages" AutomationProperties.Name="Back to messages"><s:Icon Kind="x" /></Button>
+    </Grid>
+    <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,1"><Grid ColumnDefinitions="110,*,24,*" Height="30" Margin="18,0">
+      <TextBlock Grid.Column="1" Text="{Binding LeftTitle}" Classes="strong" Margin="8,0" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="3" Text="{Binding RightTitle}" Classes="strong" Margin="8,0" TextTrimming="CharacterEllipsis" /></Grid></Border>
+    <ListBox Grid.Row="2" x:Name="PairRows" ItemsSource="{Binding Rows}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Differences">
+      <ListBox.Styles><Style Selector="ListBoxItem" x:DataType="vm:PairRow"><Setter Property="IsHitTestVisible" Value="{Binding IsRow}" /><Setter Property="CornerRadius" Value="0" /><Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" /></Style></ListBox.Styles>
+      <ListBox.ItemTemplate><DataTemplate x:DataType="vm:PairRow"><Panel>
+        <TextBlock Text="{Binding Heading}" Classes="strong" Margin="18,18,18,6" IsVisible="{Binding IsHeading}" />
+        <TextBlock Text="{Binding Gap}" Classes="muted" FontSize="12" Margin="136,5,18,5" IsVisible="{Binding IsGap}" />
+        <Grid ColumnDefinitions="110,*,24,*" Margin="18,0" IsVisible="{Binding IsRow}">
+          <TextBlock Text="{Binding Name}" Classes="muted wrap" VerticalAlignment="Top" Margin="0,3,8,3" ToolTip.Tip="{Binding Name}" />
+          <Border Grid.Column="1" Classes="side" Classes.differs="{Binding Differs}" Classes.missing="{Binding IsMissingLeft}"><TextBlock Text="{Binding ShownLeft}" Classes="mono wrap" VerticalAlignment="Top" /></Border>
+          <TextBlock Grid.Column="2" Text="≠" Classes="caution strong" HorizontalAlignment="Center" IsVisible="{Binding Differs}" />
+          <Border Grid.Column="3" Classes="side" Classes.differs="{Binding Differs}" Classes.missing="{Binding IsMissingRight}"><TextBlock Text="{Binding ShownRight}" Classes="mono wrap" VerticalAlignment="Top" /></Border>
+        </Grid></Panel></DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+  </Grid>
+</UserControl>

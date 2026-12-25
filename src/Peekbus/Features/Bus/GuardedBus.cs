@@ -71,5 +71,7 @@ public sealed class GuardedBus(IBus inner, WriteLock writeLock) : IBus
 
     public Task<IReadOnlyList<Described>> Describe(CancellationToken cancel) => inner.Describe(cancel);
 
+    public Task<OneDescribed> DescribeOne(BusEntity entity, CancellationToken cancel) => inner.DescribeOne(entity, cancel);
+
     public ValueTask DisposeAsync() => inner.DisposeAsync();
 }

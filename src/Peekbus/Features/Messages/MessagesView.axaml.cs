@@ -93,6 +93,7 @@ public sealed partial class MessagesView : UserControl
 
     private void OnTablePress(object? sender, PointerPressedEventArgs press)
     {
+        if (press.Source is Control { DataContext: MessageRow } pressed && pressed.FindAncestorOfType<CheckBox>(true) is null) (DataContext as ShellViewModel)?.Details?.Close();
         if (press.KeyModifiers == KeyModifiers.Shift && (press.Source as Control)?.DataContext is MessageRow row) (DataContext as ShellViewModel)?.Messages.CheckThrough(row);
     }
 
@@ -119,6 +120,7 @@ public sealed partial class MessagesView : UserControl
     {
         if (DataContext is not ShellViewModel shell) return;
         var command = Shortcuts.Command;
+        if (key.Key is Key.Up or Key.Down || key is { Key: Key.E, KeyModifiers: KeyModifiers.None }) shell.Details?.Close();
         switch (key.Key)
         {
             case Key.Space when key.KeyModifiers == KeyModifiers.None:
@@ -144,6 +146,12 @@ public sealed partial class MessagesView : UserControl
                 break;
             case Key.E when key.KeyModifiers == KeyModifiers.None:
                 EditAsked?.Invoke();
+                break;
+            case Key.C when key.KeyModifiers == KeyModifiers.None && shell.Messages.CanCompareTwo:
+                shell.ComparePair();
+                break;
+            case Key.S when key.KeyModifiers == KeyModifiers.None:
+                shell.ShowDetails();
                 break;
             case Key.R when key.KeyModifiers == KeyModifiers.None:
                 shell.PlanResend();

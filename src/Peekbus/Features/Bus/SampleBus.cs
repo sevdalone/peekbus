@@ -104,6 +104,21 @@ public sealed class SampleBus : IBus
 
     public Task Check(CancellationToken cancel) => Task.CompletedTask;
 
+    public Task<OneDescribed> DescribeOne(BusEntity entity, CancellationToken cancel)
+    {
+        IReadOnlyList<Setting> kept = [new("Messages expire after", "14 days"), new("Status", "Active")];
+        if (entity.Kind == EntityKind.Topic) return Task.FromResult(new OneDescribed([new("Keeps order", "Yes"), new("Drops duplicates", "No"), new("Largest size", "1,024 MB"), .. kept]));
+        IReadOnlyList<Setting> settings =
+        [
+            new("Lock lasts", "1 minute"), new("Tries before dead letter", "10"), new("Expired messages", "Go to dead letters"),
+            new("Forwards to", entity.Forwards ? entity.ForwardsTo : "Nowhere"), new("Needs sessions", "No"), .. kept,
+        ];
+        return Task.FromResult(entity.Kind == EntityKind.Queue ? new OneDescribed(settings) : new OneDescribed(settings, "Rules")
+        {
+            Rules = entity.Name == "billing" ? [new("large-orders", "sys.Label = 'OrderPlaced' AND total > 250, then SET priority = 'high'"), new("order-events", "sys.Label IN ('OrderPlaced', 'OrderAmended', 'OrderCancelled')")] : [new("$Default", "Every message")],
+        });
+    }
+
     public async Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) =>
         (await ListEntities(null, cancel)).First(e => e.Key == entity.Key && e.Kind == entity.Kind);
 

@@ -9,3 +9,8 @@ public sealed record Described(string What, string Icon, string Name, IReadOnlyL
     public string Parent { get; init; } = "";
     public string Detail { get; init; } = "";
 }
+
+public sealed record OneDescribed(IReadOnlyList<Setting> Settings, string RulesTitle = "", string NoRules = "")
+{
+    public IReadOnlyList<Setting> Rules { get; init; } = [];
+}

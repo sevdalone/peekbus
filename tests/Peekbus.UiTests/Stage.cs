@@ -131,6 +131,8 @@ internal sealed class SlowBus : IBus
     public Func<Task<IReadOnlyList<Described>>>? Settings { get; init; }
     public bool IsClosed { get; private set; }
     public Task<IReadOnlyList<Described>> Describe(CancellationToken cancel) => Settings!();
+    public Func<Task<OneDescribed>>? One { get; init; }
+    public Task<OneDescribed> DescribeOne(BusEntity entity, CancellationToken cancel) => One is null ? _inner.DescribeOne(entity, cancel) : One();
     public Func<bool, bool> Slowed { get; set; } = _ => false;
     public bool IsSlowed(bool countsToo) => Slowed(countsToo);
 

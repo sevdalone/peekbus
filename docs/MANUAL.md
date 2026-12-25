@@ -201,6 +201,18 @@ What an app reads, message contents included, goes to the AI service behind it. 
 
 If you connect with a Microsoft account and have no Azure CLI session, the browser may open when an AI app first reads a connection. The sample shop is always readable, so you can try this without Azure.
 
+## Settings and rules
+
+Choose **Settings** above the messages, or press S. The panel on the right shows how the open queue, topic, subscription or exchange is set up: lock time, tries before dead letter, expiry, forwarding and more. A subscription also lists its rules. In RabbitMQ, a queue or exchange lists its bindings.
+
+The panel stays open while you go through the list on the left. Selecting a message or pressing Esc closes it. Peekbus only reads settings and can't change them.
+
+## Compare two messages
+
+Select two messages and choose **Compare**, or press C. The older one is on the left. Body lines, properties and details that differ are marked with ≠. Tick **Show what is the same** to see everything.
+
+If you edited one of the messages, the comparison uses your edit and says so.
+
 ## Fix and resend a message
 
 1. Select a dead letter and press E, or click in the body.
@@ -306,6 +318,8 @@ You can compare Service Bus with Service Bus, and RabbitMQ with RabbitMQ. Peekbu
 | ⌘A / Ctrl A | Select all shown |
 | E, R, Delete | Edit, resend, delete |
 | Shift E | Edit all selected messages |
+| C | Compare the two selected messages |
+| S | Settings and rules of the open queue |
 | ⌘E / Ctrl E | Export messages |
 | ⌘N / Ctrl N | New message |
 | ⌘, / Ctrl , | Settings |

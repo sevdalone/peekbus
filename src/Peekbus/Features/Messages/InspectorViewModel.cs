@@ -135,7 +135,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         ChangesShown?.Invoke();
     }
 
-    private static IEnumerable<Fact> Describe(BusMessage message)
+    internal static IEnumerable<Fact> Describe(BusMessage message)
     {
         yield return new Fact("Error", message.DeadLetterReason.Length > 0 ? message.Error : "", false, true);
         yield return new Fact("Reason", message.DeadLetterReason != message.Error ? message.DeadLetterReason : "", false, false);
@@ -199,34 +199,5 @@ public sealed partial class InspectorViewModel : ObservableObject
         {
             return null;
         }
-    }
-}
-
-internal static class LineChanges
-{
-    private const int ExactLimit = 1500;
-
-    public static IEnumerable<int> Between(string before, string after)
-    {
-        var old = before.ReplaceLineEndings("\n").Split('\n');
-        var now = after.ReplaceLineEndings("\n").Split('\n');
-        var start = 0;
-        while (start < old.Length && start < now.Length && old[start] == now[start]) start++;
-        var end = 0;
-        while (end < old.Length - start && end < now.Length - start && old[^(end + 1)] == now[^(end + 1)]) end++;
-        var (a, b) = (old[start..^end], now[start..^end]);
-        if (a.Length > ExactLimit || b.Length > ExactLimit) return Enumerable.Range(start + 1, b.Length);
-        var common = new int[a.Length + 1, b.Length + 1];
-        for (var i = a.Length - 1; i >= 0; i--)
-        for (var j = b.Length - 1; j >= 0; j--)
-            common[i, j] = a[i] == b[j] ? common[i + 1, j + 1] + 1 : Math.Max(common[i + 1, j], common[i, j + 1]);
-        var changed = new List<int>();
-        for (int i = 0, j = 0; j < b.Length;)
-        {
-            if (i < a.Length && a[i] == b[j]) (i, j) = (i + 1, j + 1);
-            else if (i < a.Length && common[i + 1, j] >= common[i, j + 1]) i++;
-            else changed.Add(start + ++j);
-        }
-        return changed;
     }
 }

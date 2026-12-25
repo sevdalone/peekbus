@@ -1,0 +1,22 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.EntitySettings" xmlns:bus="using:Peekbus.Features.Bus" x:Class="Peekbus.Features.EntitySettings.EntitySettingsView" x:DataType="vm:EntitySettingsViewModel">
+  <Grid RowDefinitions="Auto,*">
+    <Grid ColumnDefinitions="*,Auto" Margin="16,14,12,8">
+      <StackPanel><TextBlock Text="{Binding Title, StringFormat='Settings of {0}'}" Classes="h2 wrap" /><TextBlock Text="{Binding Place}" Classes="muted wrap" Margin="0,3,0,0" /></StackPanel>
+      <Button Grid.Column="1" x:Name="CloseSettings" Classes="small quiet" VerticalAlignment="Top" Command="{Binding CloseCommand}" ToolTip.Tip="Close" AutomationProperties.Name="Close"><s:Icon Kind="x" /></Button>
+    </Grid>
+    <ScrollViewer Grid.Row="1"><StackPanel Margin="16,6,16,16">
+      <StackPanel Spacing="8" IsVisible="{Binding IsReading}"><ProgressBar IsIndeterminate="{Binding IsReading}" MinHeight="2" Height="2" /><TextBlock Text="Reading the settings" Classes="muted" AutomationProperties.LiveSetting="Polite" /></StackPanel>
+      <Border Classes="note bad" IsVisible="{Binding Problem.Length}"><StackPanel Spacing="8"><TextBlock Text="{Binding Problem}" Classes="wrap" /><Button Classes="small" Content="Try again" Command="{Binding ReadCommand}" /></StackPanel></Border>
+      <StackPanel IsVisible="{Binding HasAnswer}">
+        <ItemsControl x:Name="SettingRows" ItemsSource="{Binding Found.Settings, FallbackValue={x:Null}}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="bus:Setting">
+          <Border BorderBrush="{DynamicResource LineSoft}" BorderThickness="0,0,0,1" Padding="0,6"><Grid ColumnDefinitions="*,*"><TextBlock Text="{Binding Name}" Classes="muted wrap" VerticalAlignment="Top" Margin="0,0,12,0" /><SelectableTextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" LineHeight="19" VerticalAlignment="Top" SelectionBrush="{DynamicResource Chosen}" /></Grid></Border>
+        </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        <StackPanel IsVisible="{Binding HasRules}"><TextBlock Text="{Binding Found.RulesTitle, FallbackValue=''}" Classes="strong" Margin="0,22,0,6" />
+          <ItemsControl x:Name="RuleRows" ItemsSource="{Binding Found.Rules, FallbackValue={x:Null}}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="bus:Setting">
+            <StackPanel Spacing="4" Margin="0,4,0,10"><SelectableTextBlock Text="{Binding Name}" TextWrapping="Wrap" SelectionBrush="{DynamicResource Chosen}" /><Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10,7"><SelectableTextBlock Text="{Binding Value}" Classes="mono" TextWrapping="Wrap" SelectionBrush="{DynamicResource Chosen}" /></Border></StackPanel>
+          </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel>
+        <TextBlock Text="{Binding Found.NoRules, FallbackValue=''}" Classes="muted wrap" Margin="0,18,0,0" IsVisible="{Binding HasNoRules}" />
+      </StackPanel>
+    </StackPanel></ScrollViewer>
+  </Grid>
+</UserControl>

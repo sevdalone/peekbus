@@ -4,6 +4,8 @@
 
 - Edit many messages at once: select dead letters, choose **Edit all**, pick a field and type its new value. The list shows every value before and after, and nothing changes until you resend.
 - Resend to another queue or topic: the review has a **Send to** list. It shows what arrives there, and warns when messages can't go.
+- Compare two messages: select two and choose **Compare**. Body lines, properties and details stand side by side, and only the differences show at first.
+- Settings and rules: choose **Settings** above the messages to see how a queue, topic, subscription or exchange is set up, with its rules or bindings. Peekbus only reads them.
 
 ## 0.7.2 (2026-12-25)
 

@@ -196,6 +196,10 @@ public sealed partial class MainWindow : Window
                 comparison.Close();
                 Messages.FocusTable();
                 break;
+            case Key.Escape when shell.Pair is { } pair:
+                pair.Close();
+                Messages.FocusTable();
+                break;
             case Key.Escape when shell.Flow is { } map:
                 if (map.Selected is not null) map.Selected = null;
                 else if (map.HasTrace) map.ClearTraceCommand.Execute(null);
@@ -225,6 +229,10 @@ public sealed partial class MainWindow : Window
             case Key.Escape when shell.Messages.IsBulkEditing:
                 shell.LeaveTogether();
                 if (!shell.IsAsking) Messages.FocusTable();
+                break;
+            case Key.Escape when shell is { IsShowingDetails: true, Details: { } details }:
+                details.Close();
+                Messages.FocusTable();
                 break;
             case Key.Escape when Inspector.IsKeyboardFocusWithin:
                 Messages.FocusTable();

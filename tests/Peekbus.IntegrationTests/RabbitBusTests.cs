@@ -231,6 +231,10 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         Assert.Contains(new Setting("Type", "topic"), all.Single(d => d.What == "Exchange" && d.Name == name).Settings);
         Assert.Contains(all, d => d.What == "Binding, order.*" && d.Name == $"{name} to {name}");
         Assert.DoesNotContain(all, d => d.Name.StartsWith("amq.", StringComparison.Ordinal));
+        var one = await bus.DescribeOne(new BusEntity(EntityKind.Queue, name) { Broker = Broker.RabbitMq }, default);
+        Assert.Equal(queue.Settings, one.Settings);
+        Assert.Equal([new Setting($"From {name}", "order.*")], one.Rules);
+        Assert.Equal([new Setting($"To {name}", "order.*")], (await bus.DescribeOne(new BusEntity(EntityKind.Topic, name) { Broker = Broker.RabbitMq }, default)).Rules);
     }
 
     [Fact]
