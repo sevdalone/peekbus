@@ -52,6 +52,36 @@ public static class JsonFields
         }
     }
 
+    public static string[] Path(string key) => key.Split(Separator);
+
+    public static string? Find(ReadOnlySpan<byte> json, string[] path)
+    {
+        if (!json.TrimStart(" \t\r\n"u8).StartsWith("{"u8)) return null;
+        try
+        {
+            var reader = new Utf8JsonReader(json);
+            reader.Read();
+            for (var level = 0; reader.Read() && reader.TokenType == JsonTokenType.PropertyName;)
+            {
+                var isWanted = reader.ValueTextEquals(path[level]);
+                reader.Read();
+                if (!isWanted) reader.Skip();
+                else if (level == path.Length - 1) return reader.TokenType switch
+                {
+                    JsonTokenType.String => reader.GetString(),
+                    JsonTokenType.StartObject or JsonTokenType.StartArray => null,
+                    _ => Encoding.UTF8.GetString(reader.ValueSpan),
+                };
+                else if (reader.TokenType == JsonTokenType.StartObject) level++;
+                else return null;
+            }
+        }
+        catch (Exception broken) when (broken is JsonException or InvalidOperationException)
+        {
+        }
+        return null;
+    }
+
     public static string Label(string key) => string.Join('.', key.Split(Separator).Select(part => part.Length == 0 || part.Contains('.') ? $"[\"{part}\"]" : part));
 
     public static FieldKind KindOf(JsonTokenType type) => type switch

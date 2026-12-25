@@ -40,7 +40,9 @@
   <Style Selector="Button.column"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Height" Value="28" /><Setter Property="FontWeight" Value="Normal" /></Style>
   <Style Selector="Button.chip"><Setter Property="Height" Value="28" /><Setter Property="Padding" Value="9,0" /><Setter Property="CornerRadius" Value="6" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Margin" Value="0,0,6,6" /></Style>
   <Style Selector="Button.chip.on"><Setter Property="Background" Value="{DynamicResource DangerSoft}" /><Setter Property="BorderBrush" Value="{DynamicResource Danger}" /><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
+  <Style Selector="Button.chip.calm.on"><Setter Property="Background" Value="{DynamicResource Chosen}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
   <Style Selector="Button.chip.on:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource DangerSoft}" /><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
+  <Style Selector="Button.chip.calm.on:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Chosen}" /><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
   <Style Selector=":is(Button):focus-visible"><Setter Property="FocusAdorner"><FocusAdornerTemplate><Border BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="8" Margin="-2" /></FocusAdornerTemplate></Setter></Style>
 
   <Style Selector="TextBox">

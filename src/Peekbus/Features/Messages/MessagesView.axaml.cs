@@ -27,6 +27,16 @@ public sealed partial class MessagesView : UserControl
         Table.AddHandler(PointerPressedEvent, OnTablePress, RoutingStrategies.Tunnel);
         ExportFlyout.Content = _export;
         _export.Chosen += OnExport;
+        FieldFlyout.Content = _picker;
+        _picker.Finished += () =>
+        {
+            FieldFlyout.Hide();
+            FocusTable();
+        };
+        HeaderCells.LayoutUpdated += (_, _) =>
+        {
+            if (_picker.DataContext is FieldPicker picker) picker.IsTight = HeaderCells.LeftOut > 0;
+        };
         ToolTip.SetTip(ExportButton, $"Save these messages to a file ({(OperatingSystem.IsMacOS() ? "⌘E" : "Ctrl E")})");
         ToolTip.SetTip(ImportButton, $"Send the messages of an exported file ({(OperatingSystem.IsMacOS() ? "⌘I" : "Ctrl I")})");
         SearchBox.AddHandler(KeyDownEvent, OnSearchKey, RoutingStrategies.Tunnel);
@@ -42,6 +52,22 @@ public sealed partial class MessagesView : UserControl
     private const double SideMargins = 40;
     private const double RoomForFullHint = 160;
     private readonly ExportView _export = new();
+
+    private readonly FieldPickerView _picker = new();
+
+    private Flyout FieldFlyout => (Flyout)Resources["FieldFlyout"]!;
+
+    private void OnGroupAsked(object? sender, RoutedEventArgs click) => AskFields(GroupButton, m => m.PickGroup(out _));
+
+    private void OnColumnsAsked(object? sender, RoutedEventArgs click) => AskFields(ColumnsButton, m => m.PickColumns(out _));
+
+    private void AskFields(Control place, Func<MessagesViewModel, FieldPicker> picker)
+    {
+        if (DataContext is not ShellViewModel { Messages: { HasLoaded: true } messages }) return;
+        _picker.DataContext = picker(messages);
+        FieldFlyout.Placement = place == GroupButton ? PlacementMode.BottomEdgeAlignedLeft : PlacementMode.BottomEdgeAlignedRight;
+        FieldFlyout.ShowAt(place);
+    }
 
     private Flyout ExportFlyout => (Flyout)Resources["ExportFlyout"]!;
 
@@ -164,6 +190,9 @@ public sealed partial class MessagesView : UserControl
                 break;
             case Key.C when key.KeyModifiers == KeyModifiers.None && shell.Messages.CanCompareTwo:
                 shell.ComparePair();
+                break;
+            case Key.G when key.KeyModifiers == KeyModifiers.None:
+                OnGroupAsked(null, key);
                 break;
             case Key.S when key.KeyModifiers == KeyModifiers.None:
                 shell.ShowDetails();

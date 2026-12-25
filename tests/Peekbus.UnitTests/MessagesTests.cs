@@ -10,7 +10,7 @@ public class MessagesTests
     private static readonly BusEntity Orders = new(EntityKind.Queue, "orders") { DeadLetters = 3 };
     private static readonly BusEntity Refunds = new(EntityKind.Queue, "refunds") { DeadLetters = 3 };
 
-    private sealed class ScriptedBus(Func<BusEntity, CancellationToken, Task<IReadOnlyList<BusMessage>>> peek) : IBus
+    internal sealed class ScriptedBus(Func<BusEntity, CancellationToken, Task<IReadOnlyList<BusMessage>>> peek) : IBus
     {
         public int Resends { get; private set; }
         public Task Check(CancellationToken cancel) => Task.CompletedTask;

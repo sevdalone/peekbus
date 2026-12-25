@@ -96,9 +96,20 @@ If an address starts with `http://` or `amqp://` and isn’t on this computer, y
 
 The newest messages show first and you can work with them straight away. The rest loads in the background, with progress at the bottom. **Stop** keeps what is loaded, and **Load more** carries on. Click **Enqueued** to start from the oldest message instead.
 
-Searches and error filters also apply to messages that arrive later. **Select all** covers only the messages loaded so far, and the review says so. If you ask the command bar to resend or delete, Peekbus loads the rest first.
+Searches and groups also apply to messages that arrive later. **Select all** covers only the messages loaded so far, and the review says so. If you ask the command bar to resend or delete, Peekbus loads the rest first.
 
 Partitioned queues start with the oldest messages, because Service Bus numbers each partition separately.
+
+## Group messages and add columns
+
+Dead letters are grouped by error, with a count for each. Click a group to see only its messages.
+
+- To group by something else, choose **Error** above the list, or **Group by** on the active tab, or press G. You can pick a message detail such as **Subject** or **Session ID**, a property, or a field in the JSON body. **No value** holds the messages without that field.
+- To add columns, use the button at the right of the groups. You can add up to three. **Sequence**, **Tries** and **Size** make room for them, and the panel on the right still shows the sequence number.
+- The six largest groups show first. **More** shows up to 200.
+- In a narrow list some columns don't fit. Make the window or the list wider to see them.
+
+The fields come from the first 200 messages in the list. Lists inside a body can't be used. Peekbus remembers the grouping and columns of each queue and subscription.
 
 ## Read-only by default
 
@@ -338,6 +349,7 @@ You can compare Service Bus with Service Bus, and RabbitMQ with RabbitMQ. Peekbu
 | E, R, Delete | Edit, resend, delete |
 | Shift E | Edit all selected messages |
 | C | Compare the two selected messages |
+| G | Group messages by a field |
 | S | Settings and rules of the open queue |
 | ⌘E / Ctrl E | Export messages |
 | ⌘I / Ctrl I | Import messages |
@@ -367,6 +379,7 @@ A Basic or Standard namespace has 1,000 credits a second, shared by every app th
 - Connection strings, RabbitMQ passwords and API keys: macOS Keychain, Windows Credential Manager, or the Linux Secret Service (needs `secret-tool`).
 - Names and counts of queues and topics: a cache file in your user folder, so the tree shows at once.
 - Which model you chose, and which connections may use a cloud model: a settings file in the same folder.
+- The grouping and columns you chose for each queue: a `views` file for each connection in the same folder. It has the names of the fields, never their values, and goes when you forget the connection.
 - The theme and how long an unlock lasts: `settings.json` in the same folder. Whether a connection allows changes is kept with the connection.
 - The names of the tenants your browser accounts can read, never their tokens: a file in the same folder. **Sign out** removes them.
 - After a crash: `last-crash.txt` in the same folder, with the version, the system, the kind of error and where in Peekbus it happened. It has no error messages, because those can hold names or message contents. Peekbus mentions it once at the next start and sends it nowhere. A crash inside the operating system's own code may leave no file.

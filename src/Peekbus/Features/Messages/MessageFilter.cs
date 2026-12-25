@@ -6,16 +6,25 @@ public sealed record MessageFilter(string Error, string Text, bool IsExactError 
 {
     public static MessageFilter None { get; } = new("", "");
 
-    public bool IsEmpty => Error.Length == 0 && Text.Length == 0;
+    public MessageField Field { get; init; } = MessageField.Error;
+    public bool IsBlank { get; init; }
+    public bool IsEmpty => Error.Length == 0 && Text.Length == 0 && !IsBlank;
 
     public Func<BusMessage, bool> Compile()
     {
+        var matches = CompileText();
+        return message => MatchesError(Field.Read(message)) && matches(message);
+    }
+
+    public Func<BusMessage, bool> CompileText()
+    {
+        if (Text.Length == 0) return _ => true;
         var search = new BodySearch(Text);
-        return message => MatchesError(message.Error) && (Text.Length == 0 || search.Matches(message.Body.Span) || Details(message).Any(Has));
+        return message => search.Matches(message.Body.Span) || Details(message).Any(Has);
     }
 
     public bool MatchesError(string error) =>
-        Error.Length == 0 || (IsExactError ? error == Error : error.Contains(Error, StringComparison.OrdinalIgnoreCase));
+        IsBlank ? error.Length == 0 : Error.Length == 0 || (IsExactError ? error == Error : error.Contains(Error, StringComparison.OrdinalIgnoreCase));
 
     private bool Has(string value) => value.Contains(Text, StringComparison.OrdinalIgnoreCase);
 

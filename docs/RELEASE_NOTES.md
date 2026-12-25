@@ -1,5 +1,10 @@
 # Release notes
 
+## Not released yet
+
+- Group messages by any field, not only by error: choose **Error** or **Group by** above the list, or press G, and pick a message detail, a property or a field in the JSON body.
+- Add up to three of those fields as columns with the button at the right of the groups. Peekbus remembers the grouping and columns of each queue.
+
 ## 0.9.0 (2026-12-25)
 
 - Import messages: choose **Import** above the messages and pick a JSON file that Peekbus exported. The review shows where the messages go and which ones can't be imported. If it stops halfway, **Import the rest** sends only what is missing.

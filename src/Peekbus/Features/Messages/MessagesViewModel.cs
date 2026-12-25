@@ -6,8 +6,11 @@ using Peekbus.Features.Shell;
 
 namespace Peekbus.Features.Messages;
 
-public sealed partial class MessageRow(BusMessage message) : ObservableObject
+public sealed partial class MessageRow(BusMessage message, RowFields? fields = null) : ObservableObject
 {
+    private sealed record Kept(MessageField Field, string Value);
+
+    private Kept? _group;
     private const int LongestShown = 300;
 
     [ObservableProperty]
@@ -30,12 +33,35 @@ public sealed partial class MessageRow(BusMessage message) : ObservableObject
     public string ShownError => Shorten(Message.Error);
     public string Tries { get; } = message.DeliveryCount.ToString();
     public string Size { get; } = Math.Max(message.FullSize, message.Body.Length) is var size and < 1024 ? $"{size} B" : $"{Math.Max(message.FullSize, message.Body.Length) / 1024.0:F1} KB";
-    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}{(Bulk is { After.Length: > 0 } bulk ? $", {(bulk.Now.Length > 0 ? $"now {bulk.Now}, " : "")}after the edit {bulk.After}" : "")}";
+    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}{(fields is null ? "" : string.Concat(fields.Columns.Select((c, i) => $", {c.Label} {Cell(i)}")))}{(Bulk is { After.Length: > 0 } bulk ? $", {(bulk.Now.Length > 0 ? $"now {bulk.Now}, " : "")}after the edit {bulk.After}" : "")}";
+
+    public string? Cell1 => Cell(0);
+    public string? Cell2 => Cell(1);
+    public string? Cell3 => Cell(2);
+
+    private string? Cell(int at) => fields is not null && at < fields.Columns.Count ? Plain.Show(Shorten(fields.Columns[at].Read(Message))) : null;
+
+    public void ColumnsChanged()
+    {
+        OnPropertyChanged(nameof(Cell1));
+        OnPropertyChanged(nameof(Cell2));
+        OnPropertyChanged(nameof(Cell3));
+        OnPropertyChanged(nameof(Spoken));
+    }
+
+    public string ValueOf(MessageField field)
+    {
+        if (field.IsError) return Error;
+        if (_group is { } known && known.Field == field) return known.Value;
+        var value = field.Read(Message);
+        _group = new Kept(field, value);
+        return value;
+    }
 
     public static string Shorten(string text) => text.Length <= LongestShown ? text : $"{text[..LongestShown]}…";
 }
 
-public sealed partial class ErrorChip(string error, int count, bool isExact) : ObservableObject
+public sealed partial class ErrorChip(MessageField source, string error, int count, bool isExact) : ObservableObject
 {
     [ObservableProperty]
     private int _count = count;
@@ -45,7 +71,10 @@ public sealed partial class ErrorChip(string error, int count, bool isExact) : O
 
     public string Error { get; } = error;
     public bool IsExact { get; } = isExact;
-    public string Label => IsExact ? MessageRow.Shorten(Error) : $"has “{Error}”";
+    public bool IsBlank => IsExact && Error.Length == 0;
+    public bool IsCalm => !source.IsError;
+    public string Tip => source.IsError ? "Show only this error" : IsBlank ? $"Show only messages without {source.Label}" : $"Show only this {source.Label}";
+    public string Label => IsBlank ? "No value" : IsExact ? Plain.Show(MessageRow.Shorten(Error)) : $"has “{Error}”";
 }
 
 public sealed partial class MessagesViewModel : ObservableObject
@@ -58,12 +87,16 @@ public sealed partial class MessagesViewModel : ObservableObject
     private const int EmulatorRowsPerRun = 500;
     private const long BytesPerRun = 256L * 1024 * 1024;
     private const int ChipLimit = 6;
+    private const int MostChips = 200;
+    private const int SampledRows = 200;
     private static readonly TimeSpan SlowAfter = TimeSpan.FromMilliseconds(200);
 
     private readonly Dictionary<(string Entity, long Sequence), string> _edits = [];
     private readonly Dictionary<long, string?> _beforeBulk = [];
     private List<MessageRow> _all = [];
+    private readonly RowFields _fields = new();
     private IBus? _bus;
+    private QueueViews? _views;
     private bool _showsAllChips;
     private bool _isCheckingMany;
     private CancellationTokenSource _loading = new();
@@ -78,7 +111,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange), nameof(CanSelect), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote))]
     private BusEntity? _entity;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(GroupLabel), nameof(GroupSpoken), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText))]
     private Shelf _shelf = Shelf.Active;
 
     [ObservableProperty]
@@ -110,6 +143,9 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     [ObservableProperty]
     private int _hiddenChips;
+
+    [ObservableProperty]
+    private string _leftOutChips = "";
 
     [ObservableProperty]
     private bool _isEmpty;
@@ -189,8 +225,18 @@ public sealed partial class MessagesViewModel : ObservableObject
     public bool HasChecked => CheckedCount > 0;
     public string CheckedText => $"{CheckedCount:N0} selected";
     public bool AllChecked => Rows.Count > 0 && CheckedCount == Rows.Count;
-    public string EmptyTitle => Search.Length > 0 || ActiveError.Length > 0 ? "No messages match" : IsDeadShelf ? "No dead letters" : "No active messages";
-    public string EmptyText => Search.Length > 0 || ActiveError.Length > 0 ? "Clear the search or the error filter to see the rest."
+    public string GroupLabel => _fields.Group.IsError ? IsDeadShelf ? "Error" : "Group by" : _fields.Group.Label;
+    public string GroupSpoken => _fields.Group.IsError && !IsDeadShelf ? "Group messages by a field" : $"Grouped by {GroupLabel}. Choose another field";
+    public bool HasColumns => _fields.Columns.Count > 0;
+    public bool HasManyColumns => _fields.Columns.Count > 1;
+    public string? Column1 => ColumnLabel(0);
+    public string? Column2 => ColumnLabel(1);
+    public string? Column3 => ColumnLabel(2);
+    public bool HasLoaded => _all.Count > 0;
+    private string? ColumnLabel(int at) => at < _fields.Columns.Count ? _fields.Columns[at].Label : null;
+    private bool IsChipOn => Chips.Any(c => c.IsOn);
+    public string EmptyTitle => Search.Length > 0 || IsChipOn ? "No messages match" : IsDeadShelf ? "No dead letters" : "No active messages";
+    public string EmptyText => Search.Length > 0 || IsChipOn ? "Clear the search or the filter above to see the rest."
         : IsDeadShelf ? "Messages that fail too often end up here." : "Messages show up here while they wait to be processed.";
     public string ActiveError => Chips.FirstOrDefault(c => c.IsOn)?.Error ?? "";
     public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet") + (IsCapped ? $". RabbitMQ hands out only the oldest {_all.Count:N0}" : "");
@@ -202,10 +248,11 @@ public sealed partial class MessagesViewModel : ObservableObject
     public int EditCount => _edits.Count;
     public IReadOnlyDictionary<long, string> Edits =>
         _edits.Where(e => e.Key.Entity == Entity?.Key).ToDictionary(e => e.Key.Sequence, e => e.Value);
-    private MessageFilter CurrentFilter => new(ActiveError, Search, Chips.FirstOrDefault(c => c.IsOn)?.IsExact ?? false);
+    private MessageFilter CurrentFilter => Chips.FirstOrDefault(c => c.IsOn) is { } on ? new(on.Error, Search, on.IsExact) { Field = _fields.Group, IsBlank = on.IsBlank } : new("", Search) { Field = _fields.Group };
 
-    public void Attach(IBus? bus)
+    public void Attach(IBus? bus, QueueViews? views = null)
     {
+        _views = views;
         EndBulk(false);
         _loading.Cancel();
         _bus = bus;
@@ -227,8 +274,93 @@ public sealed partial class MessagesViewModel : ObservableObject
         }
         Entity = entity;
         Shelf = target;
+        var view = _views?.For(entity.Key) ?? (_views is null ? new QueueView(_fields.Group, _fields.Columns) : QueueView.Usual);
+        UseGroup(filter.Error.Length > 0 ? filter.Field : view.Group);
+        UseColumns(view.Columns);
         return await Load(filter);
     }
+
+    private void UseGroup(MessageField field)
+    {
+        _fields.Group = field;
+        OnPropertyChanged(nameof(GroupLabel));
+        OnPropertyChanged(nameof(GroupSpoken));
+    }
+
+    private void UseColumns(IReadOnlyList<MessageField> columns)
+    {
+        if (_fields.Columns.SequenceEqual(columns)) return;
+        _fields.Columns = columns;
+        OnPropertyChanged(nameof(HasColumns));
+        OnPropertyChanged(nameof(HasManyColumns));
+        OnPropertyChanged(nameof(Column1));
+        OnPropertyChanged(nameof(Column2));
+        OnPropertyChanged(nameof(Column3));
+        foreach (var row in _all) row.ColumnsChanged();
+    }
+
+    private void KeepView()
+    {
+        if (Entity is { } entity) _views?.Keep(entity.Key, new QueueView(_fields.Group, _fields.Columns));
+    }
+
+    public async Task GroupBy(MessageField field)
+    {
+        if (field == _fields.Group) return;
+        UseGroup(field);
+        KeepView();
+        _showsAllChips = false;
+        foreach (var chip in Chips) chip.IsOn = false;
+        Chips = [];
+        ApplyFilter();
+        var rows = _all.ToList();
+        await Task.Run(() => rows.ForEach(r => r.ValueOf(field)));
+        if (field == _fields.Group) BuildChips(CurrentFilter);
+    }
+
+    public void ToggleColumn(MessageField field)
+    {
+        if (_fields.Columns.Contains(field)) UseColumns([.. _fields.Columns.Where(c => c != field)]);
+        else if (_fields.Columns.Count < RowFields.Most) UseColumns([.. _fields.Columns, field]);
+        KeepView();
+    }
+
+    private async Task<FieldPicker> Pick(FieldPicker picker, Func<IReadOnlyList<MessageField>, IEnumerable<FieldChoice>> choices, Action mark)
+    {
+        var sample = Rows.Take(SampledRows).Select(r => r.Message).ToList();
+        picker.Offer([.. choices(await Task.Run(() => MessageField.In(sample)))]);
+        mark();
+        return picker;
+    }
+
+    public FieldPicker PickGroup(out Task ready)
+    {
+        var usual = new FieldChoice(MessageField.Error, IsDeadShelf ? "Error" : "Don’t group");
+        var picker = new FieldPicker("Group by", "", true, choice => _ = GroupBy(choice.Field));
+        ready = Pick(picker, found => [usual, .. found.Append(_fields.Group).Where(f => !f.IsError).Distinct().Select(f => new FieldChoice(f, f.Label))], () => picker.Mark(c => c.Field == _fields.Group, _ => true));
+        return picker;
+    }
+
+    public FieldPicker PickColumns(out Task ready)
+    {
+        FieldPicker? picker = null;
+        picker = new FieldPicker("Columns", ColumnsHint, false, choice =>
+        {
+            ToggleColumn(choice.Field);
+            Mark();
+        });
+        ready = Pick(picker, found => found.Where(f => f is not { Source: FieldSource.Detail, Key: "subject" or "tries" }).Union(_fields.Columns).Select(f => new FieldChoice(f, f.Label)), Mark);
+        return picker;
+
+        void Mark()
+        {
+            var isFull = _fields.Columns.Count == RowFields.Most;
+            picker!.Mark(c => _fields.Columns.Contains(c.Field), c => !isFull || _fields.Columns.Contains(c.Field));
+            picker.Hint = isFull ? $"{RowFields.Most} is the most. Take one out to add another." : ColumnsHint;
+        }
+    }
+
+    private static readonly string ColumnsHint = $"Add up to {RowFields.Most} fields to the list. Peekbus remembers them for this queue.";
 
     public Task<bool> Reload(bool forgetEmptyFilter = false) => Load(CurrentFilter, forgetEmptyFilter);
 
@@ -405,24 +537,27 @@ public sealed partial class MessagesViewModel : ObservableObject
     {
         if (_readsBack) return await ReadBack(bus, entity, size, cancel) ?? [];
         var (shelf, from) = (Shelf, _next);
-        var rows = await Task.Run(async () => Rowed(await bus.Peek(entity, shelf, from, size, cancel)), cancel);
+        var rows = await Task.Run(async () => Rowed(await bus.Peek(entity, shelf, from, size, cancel), _fields), cancel);
         return Took(rows, rows.Count >= size, r => r[^1].Message.Sequence + 1, cancel);
     }
 
     private async Task<List<MessageRow>?> ReadBack(IBus bus, BusEntity entity, int size, CancellationToken cancel)
     {
         var (shelf, before) = (Shelf, _next);
-        var rows = await Task.Run(async () => await bus.PeekBack(entity, shelf, before, size, cancel) is { } read ? Rowed(read) : null, cancel);
+        var rows = await Task.Run(async () => await bus.PeekBack(entity, shelf, before, size, cancel) is { } read ? Rowed(read, _fields) : null, cancel);
         return rows is null ? null : Took(rows, rows.Count >= size, r => r[0].Message.Sequence, cancel);
     }
 
-    private static List<MessageRow> Rowed(IReadOnlyList<BusMessage> messages)
+    private static List<MessageRow> Rowed(IReadOnlyList<BusMessage> messages, RowFields fields)
     {
+        var group = fields.Group;
         var rows = new List<MessageRow>(messages.Count);
         foreach (var message in messages)
         {
+            var row = new MessageRow(message, fields);
             _ = message.Error;
-            rows.Add(new MessageRow(message));
+            row.ValueOf(group);
+            rows.Add(row);
         }
         return rows;
     }
@@ -485,22 +620,26 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     private void BuildChips(MessageFilter filter)
     {
+        var field = _fields.Group;
         var known = Chips.Where(c => c.IsExact).ToDictionary(c => c.Error);
-        var all = _all.Where(r => r.Error.Length > 0).CountBy(r => r.Error).Select(Chip).OrderByDescending(c => c.Count).ToList();
-        var chips = _showsAllChips ? [.. all] : all.Take(ChipLimit).ToList();
-        if (filter.Error.Length > 0)
+        var all = _all.Select(r => r.ValueOf(field)).Where(v => v.Length > 0 || !field.IsError).CountBy(v => v).OrderByDescending(c => c.Value).ToList();
+        if (all is [{ Key: "" }]) all.Clear();
+        var chips = all.Take(_showsAllChips ? MostChips : ChipLimit).Select(Chip).ToList();
+        if (filter.Error.Length > 0 || filter.IsBlank)
         {
-            var match = all.FirstOrDefault(c => c.Error.Equals(filter.Error, StringComparison.OrdinalIgnoreCase))
-                ?? new ErrorChip(filter.Error, all.Where(c => filter.MatchesError(c.Error)).Sum(c => c.Count), filter.IsExactError);
+            var match = chips.Find(c => c.Error.Equals(filter.Error, StringComparison.OrdinalIgnoreCase))
+                ?? (all.FindIndex(c => c.Key.Equals(filter.Error, StringComparison.OrdinalIgnoreCase)) is >= 0 and var at ? Chip(all[at]) : new ErrorChip(field, filter.Error, all.Where(c => filter.MatchesError(c.Key)).Sum(c => c.Value), filter.IsExactError));
             if (!chips.Contains(match)) chips.Insert(0, match);
             match.IsOn = true;
         }
-        HiddenChips = all.Except(chips).Count();
+        var left = all.Count - chips.Count(c => c.IsExact && c.Count > 0);
+        HiddenChips = _showsAllChips ? 0 : left;
+        LeftOutChips = _showsAllChips && left > 0 ? $"and {left:N0} more values" : "";
         if (!chips.SequenceEqual(Chips)) Chips = chips;
 
         ErrorChip Chip(KeyValuePair<string, int> error)
         {
-            var chip = known.GetValueOrDefault(error.Key) ?? new ErrorChip(error.Key, error.Value, true);
+            var chip = known.GetValueOrDefault(error.Key) ?? new ErrorChip(field, error.Key, error.Value, true);
             (chip.Count, chip.IsOn) = (error.Value, false);
             return chip;
         }
@@ -544,6 +683,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         ShownText = AsksFirst ? MayAsk ? "Not read yet" : "" : Rows.Count == _all.Count ? IsCapped ? $"First {_all.Count:N0} of {Entity!.Count(Shelf):N0} messages" : ActionCount(_all.Count) : $"{Rows.Count:N0} of {ActionCount(_all.Count)}";
         OnPropertyChanged(nameof(EmptyTitle));
         OnPropertyChanged(nameof(EmptyText));
+        OnPropertyChanged(nameof(HasLoaded));
         CountChecked();
     }
 
@@ -552,8 +692,8 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     private static Func<MessageRow, bool> FilterRows(MessageFilter filter)
     {
-        var matches = filter.Compile();
-        return row => matches(row.Message);
+        var matches = filter.CompileText();
+        return row => filter.MatchesError(row.ValueOf(filter.Field)) && matches(row.Message);
     }
 
     private void OnRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)

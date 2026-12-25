@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" x:Class="Peekbus.Features.Messages.FieldPickerView" x:DataType="vm:FieldPicker" Width="300">
+  <StackPanel>
+    <TextBlock Text="{Binding Title}" Classes="strong" />
+    <TextBlock x:Name="HintText" Text="{Binding Hint}" Classes="muted wrap" Margin="0,4,0,0" IsVisible="{Binding Hint.Length}" />
+    <TextBlock Text="Make the list wider to see every column." Classes="wrap" Margin="0,4,0,0" IsVisible="{Binding IsTight}" />
+    <TextBox x:Name="FieldSearch" Text="{Binding Search}" PlaceholderText="Find a field" Margin="0,10,0,6" AutomationProperties.Name="Find a field"><TextBox.InnerLeftContent><s:Icon Kind="search" Size="14" Classes="muted" Margin="9,0,0,0" /></TextBox.InnerLeftContent></TextBox>
+    <Panel MinHeight="64">
+      <ListBox x:Name="FieldList" Classes="picker" MaxHeight="300" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" AutomationProperties.Name="Fields">
+        <ListBox.Styles>
+          <Style Selector="ListBox.picker ListBoxItem" x:DataType="vm:FieldChoice"><Setter Property="Height" Value="30" /><Setter Property="Padding" Value="8,0" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Focusable" Value="False" /><Setter Property="IsEnabled" Value="{Binding MayPick}" /><Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" /></Style>
+          <Style Selector="ListBox.picker ListBoxItem:disabled"><Setter Property="Opacity" Value="0.5" /></Style>
+          <Style Selector="ListBox.picker ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>
+          <Style Selector="ListBox.picker ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.picker ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Chosen}" /></Style>
+        </ListBox.Styles>
+        <ListBox.ItemTemplate><DataTemplate x:DataType="vm:FieldChoice">
+          <Grid ColumnDefinitions="22,*,Auto" Background="Transparent" ToolTip.Tip="{Binding Label}"><s:Icon Kind="check" Size="13" IsVisible="{Binding IsOn}" HorizontalAlignment="Left" /><TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis" /><TextBlock Grid.Column="2" Text="{Binding Note}" Classes="muted" FontSize="12" FontWeight="Normal" Margin="10,0,0,0" /></Grid>
+        </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock Text="Reading the fields" Classes="muted" HorizontalAlignment="Center" IsVisible="{Binding IsReading}" />
+      <TextBlock Text="No loaded message has this field" Classes="muted" HorizontalAlignment="Center" IsVisible="{Binding IsMissing}" />
+    </Panel>
+  </StackPanel>
+</UserControl>

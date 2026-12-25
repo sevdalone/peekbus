@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Azure.Messaging.ServiceBus;
 using Peekbus.Features.Bus;
 using Peekbus.Features.Compose;
+using Peekbus.Features.Messages;
 using Peekbus.Features.Rabbit;
 using Peekbus.Features.Removed;
 using Peekbus.Platform;
@@ -33,6 +34,7 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
 [JsonSerializable(typeof(List<Connection>))]
 [JsonSerializable(typeof(List<BusEntity>))]
 [JsonSerializable(typeof(List<ScheduledRun>))]
+[JsonSerializable(typeof(Dictionary<string, QueueView>))]
 internal sealed partial class StoreJson : JsonSerializerContext;
 
 public sealed record Candidate(Connection Connection, string Secret);
@@ -91,6 +93,7 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
             folder.Delete(CacheName(connection));
         }
         folder.Delete(ScheduledName(connection));
+        folder.Delete(ViewsName(connection));
         CopiesOf(connection).DeleteAll();
         Save([.. Load().Where(c => c.Id != connection.Id)]);
     }
@@ -128,6 +131,22 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         if (IsKept(connection)) folder.Write(ScheduledName(connection), runs, StoreJson.Default.ListScheduledRun);
     }
 
+    public Dictionary<string, QueueView> Views(Connection connection) =>
+        (folder.Read(ViewsName(connection), StoreJson.Default.DictionaryStringQueueView) ?? [])
+            .Where(v => v.Value is { Group.IsKnown: true, Columns.Count: <= RowFields.Most } view && view.Columns.All(c => c is { IsKnown: true, IsError: false })).ToDictionary();
+
+    public void KeepViews(Connection connection, Dictionary<string, QueueView> views)
+    {
+        if (!IsKept(connection)) return;
+        try
+        {
+            folder.Write(ViewsName(connection), views, StoreJson.Default.DictionaryStringQueueView);
+        }
+        catch (Exception full) when (full is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     public Copies CopiesOf(Connection connection) => new(folder, secrets, clock ?? TimeProvider.System, connection.Id);
 
     public void DeleteOldCopies() =>
@@ -144,5 +163,6 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
 
     private void Save(List<Connection> connections) => folder.Write(FileName, connections, StoreJson.Default.ListConnection);
     private static string ScheduledName(Connection connection) => $"scheduled-{connection.Id}.json";
+    private static string ViewsName(Connection connection) => $"views-{connection.Id}.json";
     private static string CacheName(Connection connection) => $"entities-{connection.Id}.json";
 }
