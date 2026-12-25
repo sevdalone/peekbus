@@ -189,7 +189,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         await using (var client = new ServiceBusClient(emulator.Messaging))
             await client.CreateSender(queue.Name).SendMessageAsync(new ServiceBusMessage("alive"));
         await using var bus = Bus();
-        Assert.Equal(150, (await bus.Purge(queue, Shelf.DeadLetters, Quiet, default)).Done);
+        Assert.Equal(new BatchOutcome(150, 0, 0, ""), await bus.Purge(queue, Shelf.DeadLetters, Quiet, default));
         Assert.Empty(await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default));
         Assert.Single(await bus.Peek(queue, Shelf.Active, 0, 10, default));
     }
