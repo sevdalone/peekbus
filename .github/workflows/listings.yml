@@ -33,7 +33,8 @@ jobs:
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
           $exe = (Get-Command peekbus).Source
           $exe
-          $app = Start-Process $exe -PassThru
+          "Marked as downloaded: $([bool](Get-Item $exe -Stream Zone.Identifier -ErrorAction SilentlyContinue))"
+          $app = Start-Process $exe -PassThru -NoNewWindow
           "Started $($app.Id)"
           Start-Sleep 10
           "Closed by itself: $($app.HasExited)"
