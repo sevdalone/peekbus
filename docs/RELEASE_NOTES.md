@@ -1,6 +1,6 @@
 # Release notes
 
-## Not released yet
+## 0.12.2 (2026-12-26)
 
 - Resend and delete no longer say that Service Bus messages had already gone when they are only locked for a moment. Peekbus waits up to a minute for them, and says so when it can’t reach them.
 
