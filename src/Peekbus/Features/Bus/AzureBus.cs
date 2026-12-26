@@ -25,7 +25,7 @@ public sealed class AzureBus : IBus
     private static readonly TimeSpan ReceiveWait = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SafelyLocked = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan RemovalWait = TimeSpan.FromSeconds(90);
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan BlockedPause = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan PatientWait = TimeSpan.FromSeconds(20);
     private const int MessagePort = 5671;
     private static readonly TimeSpan PortWait = TimeSpan.FromSeconds(5);
@@ -348,6 +348,7 @@ public sealed class AzureBus : IBus
         }
     }
 
+    internal TimeSpan Patience { get; set; } = TimeSpan.FromSeconds(60);
     internal Func<Task> BeforeRemoving { get; set; } = () => Task.CompletedTask;
 
     public async Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
@@ -549,10 +550,11 @@ public sealed class AzureBus : IBus
                 var fresh = batch.Where(m => seen.Add(m.SequenceNumber)).ToList();
                 if (fresh.Count == 0)
                 {
-                    held.AddRange(batch);
+                    Hold(batch);
                     var isBlocked = batch.Count > 0 || await AreStillThere();
                     if (isBlocked && Stopwatch.GetElapsedTime(lastMatch) < Patience)
                     {
+                        await Task.Delay(BlockedPause, cancel);
                         size = BatchSize;
                         continue;
                     }
@@ -560,7 +562,7 @@ public sealed class AzureBus : IBus
                     break;
                 }
                 var matched = fresh.Where(m => wanted.Contains(m.SequenceNumber)).OrderBy(m => m.SequenceNumber).ToList();
-                held.AddRange(batch.Except(matched));
+                Hold(batch.Except(matched));
                 if (matched.Count > 0) lastMatch = Stopwatch.GetTimestamp();
                 if (drip is not null)
                 {
@@ -572,6 +574,13 @@ public sealed class AzureBus : IBus
                     }
                 }
                 await GiveBack(await Act(receiver, matched, received));
+            }
+
+            void Hold(IEnumerable<ServiceBusReceivedMessage> messages)
+            {
+                var latest = messages.ToDictionary(m => m.SequenceNumber);
+                held.RemoveAll(m => latest.ContainsKey(m.SequenceNumber));
+                held.AddRange(latest.Values);
             }
 
             async Task<bool> AreStillThere()

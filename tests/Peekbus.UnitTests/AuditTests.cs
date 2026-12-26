@@ -337,8 +337,12 @@ public sealed class AuditTests : IDisposable
     [Fact]
     public async Task AMessageOutOfReachIsNotCalledGone()
     {
-        var plan = Plan(Azure(turn => Messages(turn < 3 ? 1 + turn * 100 : 1, 100)), ActionPlan.Delete(Billing, 1), [500]);
+        var turns = 0;
+        var bus = Azure(turn => Messages((turns = turn) < 3 ? 1 + turn * 100 : 1, 100));
+        bus.Patience = TimeSpan.FromSeconds(2);
+        var plan = Plan(bus, ActionPlan.Delete(Billing, 1), [500]);
         await plan.RunCommand.ExecuteAsync(null);
+        Assert.InRange(turns, 4, 6);
         Assert.Contains("couldn’t reach 1 message", plan.ResultText);
         Assert.DoesNotContain("already gone", plan.ResultText);
     }
