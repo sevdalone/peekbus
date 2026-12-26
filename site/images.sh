@@ -14,9 +14,9 @@ for theme in light dark; do
   web 2-workbench-$theme scale=2240:-1:flags=lanczos workbench-$theme
   web 2-workbench-$theme crop=1448:660:602:180 find-$theme
   web 2-workbench-$theme crop=828:1260:2052:180 message-$theme
-  web bulk-2-set-$name-1440 crop=1448:660:602:440 fix-$theme
+  web bulk-2-set-$name-1440 crop=1448:660:602:500 fix-$theme
   web bulk-3-review-$name-1440 scale=2240:-1:flags=lanczos resend-$theme
-  web bulk-3-review-$name-1440 crop=828:960:2052:180 review-$theme
+  web bulk-3-review-$name-1440 crop=828:1160:2052:180 review-$theme
   web r12-resend-$theme-1440 scale=2240:-1:flags=lanczos rabbit-$theme
   web r12-resend-$theme-1440 crop=2280:1000:600:96 rabbit-close-$theme
   web r12-resend-$theme-1440 crop=828:960:2052:96 review-rabbit-$theme
