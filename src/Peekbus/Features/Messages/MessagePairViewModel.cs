@@ -41,14 +41,16 @@ public sealed partial class MessagePairViewModel : ObservableObject
     private readonly IReadOnlyList<PairRow> _properties;
     private readonly IReadOnlyList<PairRow> _body;
 
-    public MessagePairViewModel(BusMessage left, string? leftEdit, BusMessage right, string? rightEdit, Action close)
+    public MessagePairViewModel(BusMessage left, string? leftEdit, BusMessage right, string? rightEdit, Action close, Func<BusMessage, IReadOnlyList<MessageProperty>>? properties = null)
     {
         _close = close;
         (LeftTitle, RightTitle) = (Named(left, leftEdit), Named(right, rightEdit));
         _facts = Join(Facts(left), Facts(right));
-        _properties = Join(left.Properties.Select(p => (p.Name, p.Value)), right.Properties.Select(p => (p.Name, p.Value)));
+        _properties = Join(Of(left), Of(right));
         _body = Lines(leftEdit ?? InspectorViewModel.Format(left), rightEdit ?? InspectorViewModel.Format(right));
         Show();
+
+        IEnumerable<(string, string)> Of(BusMessage message) => (properties?.Invoke(message) ?? message.Properties).Select(p => (p.Name, p.Value));
     }
 
     public string LeftTitle { get; }

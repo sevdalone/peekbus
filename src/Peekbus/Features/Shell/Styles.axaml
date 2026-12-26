@@ -3,6 +3,7 @@
   <Style Selector="TextBlock"><Setter Property="VerticalAlignment" Value="Center" /></Style>
   <Style Selector="SelectableTextBlock.mono"><Setter Property="FontFamily" Value="{DynamicResource Mono}" /><Setter Property="FontSize" Value="12" /></Style>
   <Style Selector="SelectableTextBlock.danger"><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
+  <Style Selector="SelectableTextBlock.good"><Setter Property="Foreground" Value="{DynamicResource Good}" /></Style>
   <Style Selector="TextBlock.muted, s|Icon.muted"><Setter Property="TextElement.Foreground" Value="{DynamicResource InkMuted}" /></Style>
   <Style Selector="TextBlock.danger, s|Icon.danger"><Setter Property="TextElement.Foreground" Value="{DynamicResource Danger}" /></Style>
   <Style Selector="TextBlock.caution, s|Icon.caution"><Setter Property="TextElement.Foreground" Value="{DynamicResource Caution}" /></Style>

@@ -87,7 +87,7 @@ public class MessagesTests
         await messages.Open(Refunds, Shelf.DeadLetters, MessageFilter.None);
         Assert.Empty(messages.Edits);
         await messages.Open(Orders, Shelf.DeadLetters, MessageFilter.None);
-        Assert.Equal("fixed", messages.Edits[2]);
+        Assert.Equal("fixed", messages.Edits[2].Body);
         Assert.True(messages.Rows.Single(r => r.Message.Sequence == 2).IsEdited);
     }
 

@@ -477,7 +477,7 @@ public sealed class RabbitBus : IBus
             }
             if (group.Count == 0) continue;
             tally.Unsure = group.Count;
-            var answers = await _line.Publish([.. group.Select(m => new Parcel(options.Target?.Name ?? m.Message.Origin, Fresh(m.Properties), options.EditedBodies.TryGetValue(m.Message.Key, out var edited) ? Packed.Like(m.Body, edited) : m.Body))]);
+            var answers = await _line.Publish([.. group.Select(m => new Parcel(options.Target?.Name ?? m.Message.Origin, Edited(m, options), options.EditedBodies.TryGetValue(m.Message.Key, out var edited) ? Packed.Like(m.Body, edited) : m.Body))]);
             tally.NoQueue += answers.Count(a => a == Delivery.NoQueue);
             tally.Refused += answers.Count(a => a == Delivery.Refused);
             var taken = group.Where((_, i) => answers[i] == Delivery.Taken).ToList();
@@ -485,6 +485,15 @@ public sealed class RabbitBus : IBus
             tally.Unsure = 0;
             progress.Report(tally.Done += taken.Count);
         }
+    }
+
+    private static BasicProperties Edited(HeldMessage message, ResendOptions options)
+    {
+        var fresh = Fresh(message.Properties);
+        if (!options.EditedProperties.TryGetValue(message.Message.Key, out var values)) return fresh;
+        fresh.Headers ??= new Dictionary<string, object?>();
+        foreach (var (name, value) in values) fresh.Headers[name] = PropertyValue.Widen(fresh.Headers.TryGetValue(name, out var original) && original is not byte[] ? original : null, value);
+        return fresh;
     }
 
     private static BasicProperties Fresh(IReadOnlyBasicProperties original, bool keepsHistory = false)

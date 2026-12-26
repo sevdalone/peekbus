@@ -192,7 +192,8 @@ public sealed class SampleBus : IBus
         CorrelationId = message.CorrelationId,
         SessionId = message.SessionId,
         ContentType = message.ContentType,
-        Properties = message.Properties,
+        Properties = !options.EditedProperties.TryGetValue(message.Sequence, out var values) ? message.Properties
+            : [.. message.Properties.Select(p => values.TryGetValue(p.Name, out var value) ? p with { Value = value, Raw = PropertyValue.Widen(p.Raw, value) } : p)],
     };
 
     public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel)

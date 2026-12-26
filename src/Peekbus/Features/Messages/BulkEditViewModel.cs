@@ -7,21 +7,25 @@ using Peekbus.Features.Bus;
 
 namespace Peekbus.Features.Messages;
 
-public enum BulkState { Waiting, Changes, Matches, NoField, NoJson, NotSelected }
+public enum BulkState { Waiting, Changes, Matches, NoField, NoFit, NoJson, NotSelected }
 
 public sealed record BulkRow(BulkState State, string Now = "", string After = "")
 {
     public static readonly BulkRow NotSelected = new(BulkState.NotSelected, "", "Not selected");
     public static readonly BulkRow Waiting = new(BulkState.Waiting);
     public static readonly BulkRow NoField = new(BulkState.NoField, "", "Doesn’t have this field");
+    public static readonly BulkRow NoFit = new(BulkState.NoFit, "", "Can’t hold this value");
     public static readonly BulkRow NoJson = new(BulkState.NoJson, "", "Can’t be edited, not a JSON body");
     public bool IsChange => State == BulkState.Changes;
     public bool IsSame => !IsChange;
 }
 
-public sealed record BulkSource(long Key, BusMessage Message, string? EditedBefore);
+public sealed record BulkSource(long Key, BusMessage Message, MessageEdit? EditedBefore);
 
-public sealed record BulkResult(long Key, BulkRow Row, string? Body);
+public sealed record BulkResult(long Key, BulkRow Row, string? Body)
+{
+    public IReadOnlyDictionary<string, string> Properties { get; init; } = MessageEdit.None;
+}
 
 public sealed partial class FieldChange(BulkEditViewModel owner) : ObservableObject
 {
@@ -65,6 +69,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
     private const long AtOnceBytes = 512 * 1024;
     private const int MostFields = 500;
     private const int LongestValue = 120;
+    private const int MostItems = 5;
     private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(150);
 
     private readonly MessagesViewModel _messages;
@@ -159,7 +164,8 @@ public sealed partial class BulkEditViewModel : ObservableObject
             return;
         }
         var sources = reads || _read.Count != _rows.Count ? _rows.Select(r => _messages.SourceOf(r.Message)).ToList() : null;
-        var wanted = Changes.Where(c => c.Field is not null).GroupBy(c => c.Field!.Key).ToDictionary(g => g.Key, g => (g.Last().Field!.Label, Literal: g.Last().Literal is { } literal ? Encoding.UTF8.GetBytes(literal) : null));
+        var wanted = Changes.Where(c => c.Field is { IsProperty: false }).GroupBy(c => c.Field!.Key).ToDictionary(g => g.Key, g => (g.Last().Field!.Label, Literal: g.Last().Literal is { } literal ? Encoding.UTF8.GetBytes(literal) : null));
+        var properties = Changes.Where(c => c.Field is { IsProperty: true }).GroupBy(c => c.Field!.Property).ToDictionary(g => g.Key, g => g.Last() is { Literal: not null } last ? last.Value : null);
         var known = _read;
         (List<(BulkSource, byte[]?)> Read, IReadOnlyList<JsonField>? Fields, List<BulkResult> Results) work;
         if (bytes <= AtOnceBytes) work = Work();
@@ -178,13 +184,13 @@ public sealed partial class BulkEditViewModel : ObservableObject
         (List<(BulkSource, byte[]?)>, IReadOnlyList<JsonField>?, List<BulkResult>) Work()
         {
             var read = sources?.Select(s => (s, JsonOf(s))).ToList() ?? known;
-            return (read, sources is null ? null : FieldsOf(read.Select(r => r.Item2)), [.. read.Select(r => Change(r.Item1, r.Item2, wanted))]);
+            return (read, sources is null ? null : [.. FieldsOf(read.Select(r => r.Item2)), .. PropertiesOf(read.Select(r => r.Item1.Message))], [.. read.Select(r => Change(r.Item1, r.Item2, wanted, properties))]);
         }
     }
 
     private static byte[]? JsonOf(BulkSource source) =>
-        !source.Message.IsEditable || source.Message.IsCut || source.EditedBefore is null && !System.Text.Unicode.Utf8.IsValid(source.Message.Body.Span) ? null
-            : Encoding.UTF8.GetBytes(source.EditedBefore ?? InspectorViewModel.Format(source.Message));
+        !source.Message.IsEditable || source.Message.IsCut || source.EditedBefore?.Body is null && !System.Text.Unicode.Utf8.IsValid(source.Message.Body.Span) ? null
+            : Encoding.UTF8.GetBytes(source.EditedBefore?.Body ?? InspectorViewModel.Format(source.Message));
 
     internal static IReadOnlyList<JsonField> FieldsOf(IEnumerable<byte[]?> bodies)
     {
@@ -205,23 +211,74 @@ public sealed partial class BulkEditViewModel : ObservableObject
         return [.. kinds.Select(k => new JsonField(k.Key, JsonFields.Label(k.Key), (FieldKind)Array.IndexOf(k.Value, k.Value.Max())))];
     }
 
-    internal static BulkResult Change(BulkSource source, byte[]? json, IReadOnlyDictionary<string, (string Label, byte[]? Literal)> wanted)
+    private static IReadOnlyList<JsonField> PropertiesOf(IEnumerable<BusMessage> messages)
     {
-        if (json is null || JsonFields.Read(json) is not { } spots) return new BulkResult(source.Key, BulkRow.NoJson, null);
-        if (wanted.Count == 0) return new BulkResult(source.Key, BulkRow.Waiting, null);
-        var found = spots.Where(s => wanted.ContainsKey(s.Key)).ToList();
-        if (found.Count == 0) return new BulkResult(source.Key, BulkRow.NoField, null);
+        var kinds = new Dictionary<string, int[]>();
+        foreach (var property in messages.SelectMany(m => m.Properties))
+        {
+            if (!property.IsOwn || PropertyValue.KindOf(property.Raw) is not { } kind) continue;
+            if (!kinds.TryGetValue(property.Name, out var seen))
+            {
+                if (kinds.Count == MostFields) continue;
+                kinds[property.Name] = seen = new int[3];
+            }
+            seen[(int)kind]++;
+        }
+        return [.. kinds.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase).Select(k => JsonField.Of(k.Key, (FieldKind)Array.IndexOf(k.Value, k.Value.Max())))];
+    }
+
+    private static readonly IReadOnlyDictionary<string, string?> NoProperties = new Dictionary<string, string?>();
+
+    internal static BulkResult Change(BulkSource source, byte[]? json, IReadOnlyDictionary<string, (string Label, byte[]? Literal)> wanted, IReadOnlyDictionary<string, string?>? properties = null)
+    {
+        properties ??= NoProperties;
+        var spots = json is null ? null : JsonFields.Read(json);
+        if (spots is null && properties.Count == 0 && (wanted.Count > 0 || !source.Message.Properties.Any(MayChange))) return new BulkResult(source.Key, BulkRow.NoJson, null);
+        if (wanted.Count + properties.Count == 0) return new BulkResult(source.Key, BulkRow.Waiting, null);
+        var found = wanted.Count == 0 || spots is null ? [] : spots.Where(s => wanted.ContainsKey(s.Key)).ToList();
+        var held = properties.Count == 0 ? [] : source.Message.Properties.Where(p => properties.ContainsKey(p.Name) && MayChange(p)).ToList();
+        if (found.Count + held.Count == 0) return new BulkResult(source.Key, BulkRow.NoField, null);
         var shared = wanted.Values.CountBy(w => LastPart(w.Label)).Where(c => c.Value > 1).Select(c => c.Key).ToHashSet();
-        var now = Describe(s => Encoding.UTF8.GetString(json, s.Start, s.Length));
-        if (found.All(s => wanted[s.Key].Literal is null)) return new BulkResult(source.Key, new BulkRow(BulkState.Waiting, now), null);
+        var now = Describe(s => Encoding.UTF8.GetString(json!, s.Start, s.Length), p => ShowProperty(p, Current(p)));
+        if (found.All(s => wanted[s.Key].Literal is null) && held.All(p => properties[p.Name] is null)) return new BulkResult(source.Key, new BulkRow(BulkState.Waiting, now), null);
+        if (held.Any(p => properties[p.Name] is { } text && PropertyValue.Fit(p.Raw, text) is null)) return new BulkResult(source.Key, BulkRow.NoFit with { Now = now }, null);
         var changing = found.Where(s => wanted[s.Key].Literal is { } literal && !json.AsSpan(s.Start, s.Length).SequenceEqual(literal)).ToList();
-        if (changing.Count == 0) return new BulkResult(source.Key, new BulkRow(BulkState.Matches, now, "Already the same"), null);
-        var body = JsonFields.Replace(json, changing.Select(s => (s, wanted[s.Key].Literal!)));
-        return new BulkResult(source.Key, new BulkRow(BulkState.Changes, now, Describe(s => wanted[s.Key].Literal is { } literal ? Encoding.UTF8.GetString(literal) : Encoding.UTF8.GetString(json, s.Start, s.Length))), Encoding.UTF8.GetString(body));
+        var changed = held.Where(p => properties[p.Name] is { } text && !Equals(PropertyValue.Fit(p.Raw, text), PropertyValue.Fit(p.Raw, Current(p)))).ToList();
+        if (changing.Count + changed.Count == 0) return new BulkResult(source.Key, new BulkRow(BulkState.Matches, now, "Already the same"), null);
+        var after = Describe(s => wanted[s.Key].Literal is { } literal ? Encoding.UTF8.GetString(literal) : Encoding.UTF8.GetString(json!, s.Start, s.Length), p => ShowProperty(p, properties[p.Name] ?? Current(p)));
+        var body = changing.Count == 0 ? source.EditedBefore?.Body : Encoding.UTF8.GetString(JsonFields.Replace(json, changing.Select(s => (s, wanted[s.Key].Literal!))));
+        return new BulkResult(source.Key, new BulkRow(BulkState.Changes, now, after), body) { Properties = changed.Count == 0 ? source.EditedBefore?.Properties ?? MessageEdit.None : Merge() };
+
+        string Current(MessageProperty property) => source.EditedBefore?.Properties.GetValueOrDefault(property.Name) ?? property.Value;
+
+        Dictionary<string, string> Merge()
+        {
+            var values = new Dictionary<string, string>(source.EditedBefore?.Properties ?? MessageEdit.None);
+            foreach (var property in changed) values[property.Name] = PropertyValue.KindOf(property.Raw) == FieldKind.Text ? properties[property.Name]! : properties[property.Name]!.Trim();
+            return values;
+        }
 
         string ShortLabel(string key) => wanted[key].Label is var label && shared.Contains(LastPart(label)) ? label : LastPart(label);
-        string Describe(Func<FieldSpot, string> text) => string.Join(", ", found.Select(s => $"{(wanted.Count > 1 ? $"{ShortLabel(s.Key)}: " : "")}{Shorten(text(s))}"));
+
+        string Describe(Func<FieldSpot, string> text, Func<MessageProperty, string> value)
+        {
+            var isAlone = wanted.Count + properties.Count == 1;
+            if (isAlone && found is [var only] && !JsonFields.IsInList(only.Key)) return Shorten(text(only));
+            return string.Join(", ", found.GroupBy(s => s.Key).Select(g => $"{(isAlone ? "" : $"{ShortLabel(g.Key)}: ")}{(JsonFields.IsInList(g.Key) ? List([.. g]) : Shorten(text(g.Last())))}")
+                .Concat(held.Select(p => $"{(isAlone ? "" : $"{Plain.Show(p.Name)}: ")}{Shorten(value(p))}")));
+
+            string List(IReadOnlyList<FieldSpot> items) => $"[{string.Join(", ", items.Take(MostItems).Select(i => Shorten(text(i))))}{(items.Count > MostItems ? $", {items.Count - MostItems:N0} more" : "")}]";
+        }
     }
+
+    private static bool MayChange(MessageProperty property) => property.IsOwn && PropertyValue.KindOf(property.Raw) is not null;
+
+    private static string ShowProperty(MessageProperty property, string value) => PropertyValue.KindOf(property.Raw) switch
+    {
+        FieldKind.Text => $"\"{value}\"",
+        FieldKind.YesNo => value.Trim().ToLowerInvariant(),
+        _ => value.Trim(),
+    };
 
     private static string LastPart(string label) => label[(label.LastIndexOf('.') + 1)..];
 
@@ -245,12 +302,13 @@ public sealed partial class BulkEditViewModel : ObservableObject
         int Of(BulkState state) => counts.GetValueOrDefault(state);
         var isWaiting = Changes.All(c => c.IsEmpty);
         var isBroken = Changes.FirstOrDefault(c => c.HasProblem);
-        var applied = isBroken is null ? results : [.. results.Select(r => r with { Row = r.Row.IsChange ? new BulkRow(BulkState.Waiting, r.Row.Now) : r.Row, Body = null })];
+        var applied = isBroken is null ? results : [.. results.Select(r => r with { Row = r.Row.IsChange ? new BulkRow(BulkState.Waiting, r.Row.Now) : r.Row, Body = null, Properties = MessageEdit.None })];
         Summary = problem.Length > 0 || isWaiting || isBroken is not null ? "" : string.Join(", ", new[]
         {
             $"{Of(BulkState.Changes):N0} will change",
             Of(BulkState.Matches) is > 0 and var same ? $"{same:N0} already match{(same == 1 ? "es" : "")}" : "",
             Of(BulkState.NoField) is > 0 and var none ? $"{none:N0} without {(Changes.Count(c => !c.IsEmpty) > 1 ? "these fields" : "this field")}" : "",
+            Of(BulkState.NoFit) is > 0 and var unfit ? $"{unfit:N0} can’t hold {(Changes.Count(c => !c.IsEmpty) > 1 ? "these values" : "this value")}" : "",
             Of(BulkState.NoJson) is > 0 and var other ? $"{other:N0} not JSON" : "",
         }.Where(t => t.Length > 0));
         Detail = string.Join(", ", Changes.Where(c => c.Literal is not null).GroupBy(c => c.Field!.Key).Select(g => $"{g.Last().Field!.Label} becomes {Shorten(g.Last().Literal!)}"));
@@ -258,7 +316,7 @@ public sealed partial class BulkEditViewModel : ObservableObject
         HoldReason = problem.Length > 0 ? problem
             : _rows.Count == 0 ? "Select the messages to edit"
             : isBroken is not null ? isBroken.Problem
-            : results.Count > 0 && Of(BulkState.NoJson) == results.Count ? "None of these messages has a JSON body, so they can’t be edited together"
+            : results.Count > 0 && Of(BulkState.NoJson) == results.Count ? "None of these messages has a JSON body or properties, so they can’t be edited together"
             : Changes.Any(c => c.IsEmpty) ? "Choose a field and type its new value"
             : Of(BulkState.Changes) == 0 ? "This changes none of the selected messages"
             : "";

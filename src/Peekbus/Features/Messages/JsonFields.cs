@@ -3,47 +3,54 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Unicode;
+using Peekbus.Features.Bus;
 
 namespace Peekbus.Features.Messages;
 
-public enum FieldKind { Text, Number, YesNo }
-
-public sealed record JsonField(string Key, string Label, FieldKind Kind);
+public sealed record JsonField(string Key, string Label, FieldKind Kind)
+{
+    private const char PropertyMark = '\u001d';
+    public static JsonField Of(string property, FieldKind kind) => new(PropertyMark + property, Plain.Show(property), kind);
+    public bool IsProperty => Key.StartsWith(PropertyMark);
+    public string Property => Key[1..];
+    public string Note => IsProperty ? "property" : "";
+}
 
 public readonly record struct FieldSpot(string Key, int Start, int Length, JsonTokenType Type);
 
 public static class JsonFields
 {
     private const char Separator = '\u001f';
+    private const string EachItem = "\u001e";
 
     public static List<FieldSpot>? Read(ReadOnlySpan<byte> json)
     {
         if (!Utf8.IsValid(json)) return null;
         var spots = new List<FieldSpot>();
-        var parents = new Stack<string>();
+        var parents = new Stack<(string Prefix, bool IsList)>();
         var name = "";
         try
         {
             var reader = new Utf8JsonReader(json);
             while (reader.Read())
+            {
+                if (reader.TokenType is not (JsonTokenType.EndArray or JsonTokenType.EndObject or JsonTokenType.PropertyName) && parents.TryPeek(out var parent) && parent.IsList) name = parent.Prefix + EachItem;
                 switch (reader.TokenType)
                 {
                     case JsonTokenType.PropertyName:
-                        name = parents.Peek() + reader.GetString();
+                        name = parents.Peek().Prefix + reader.GetString();
                         break;
-                    case JsonTokenType.StartObject:
-                        parents.Push(parents.Count == 0 ? "" : name + Separator);
+                    case JsonTokenType.StartObject or JsonTokenType.StartArray:
+                        parents.Push((parents.Count == 0 ? "" : name + Separator, reader.TokenType == JsonTokenType.StartArray));
                         break;
-                    case JsonTokenType.EndObject:
+                    case JsonTokenType.EndObject or JsonTokenType.EndArray:
                         parents.Pop();
-                        break;
-                    case JsonTokenType.StartArray:
-                        reader.Skip();
                         break;
                     case var type when parents.Count > 0:
                         spots.Add(new FieldSpot(name, (int)reader.TokenStartIndex, (int)(reader.BytesConsumed - reader.TokenStartIndex), type));
                         break;
                 }
+            }
             return spots;
         }
         catch (Exception broken) when (broken is JsonException or InvalidOperationException)
@@ -82,7 +89,18 @@ public static class JsonFields
         return null;
     }
 
-    public static string Label(string key) => string.Join('.', key.Split(Separator).Select(part => part.Length == 0 || part.Contains('.') ? $"[\"{part}\"]" : part));
+    public static bool IsInList(string key) => Path(key).Contains(EachItem);
+
+    public static string Label(string key)
+    {
+        var label = new StringBuilder();
+        foreach (var part in Path(key))
+        {
+            if (part == EachItem) label.Append("[]");
+            else label.Append(label.Length == 0 ? "" : ".").Append(part.Length == 0 || part.Contains('.') ? $"[\"{part}\"]" : part);
+        }
+        return label.ToString();
+    }
 
     public static FieldKind KindOf(JsonTokenType type) => type switch
     {

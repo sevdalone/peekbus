@@ -96,9 +96,9 @@ public sealed partial class MessagesViewModel : ObservableObject
     private const int MostLiveFailures = 3;
     private static readonly TimeSpan SlowAfter = TimeSpan.FromMilliseconds(200);
 
-    private readonly Dictionary<(string Place, long Sequence), string> _edits = [];
+    private readonly Dictionary<(string Place, long Sequence), MessageEdit> _edits = [];
     private static string Place(BusEntity entity, Shelf shelf) => $"{shelf}:{entity.Key}";
-    private readonly Dictionary<long, string?> _beforeBulk = [];
+    private readonly Dictionary<long, MessageEdit?> _beforeBulk = [];
     private List<MessageRow> _all = [];
     private readonly RowFields _fields = new();
     private readonly LiveTail _tail = new();
@@ -277,7 +277,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     public bool CanPurge => Entity is { HoldsMessages: true } entity && entity.MayPurge && (Rows.Count > 0 || AsksFirst) && !(IsActiveShelf && entity.RequiresSession);
     public int HiddenCount => _all.Count - Rows.Count;
     public int EditCount => _edits.Count;
-    public IReadOnlyDictionary<long, string> Edits =>
+    public IReadOnlyDictionary<long, MessageEdit> Edits =>
         _edits.Where(e => Entity is { } entity && e.Key.Place == Place(entity, Shelf)).ToDictionary(e => e.Key.Sequence, e => e.Value);
     private MessageFilter CurrentFilter => Chips.FirstOrDefault(c => c.IsOn) is { } on ? new(on.Error, Search, on.IsExact) { Field = _fields.Group, IsBlank = on.IsBlank } : new("", Search) { Field = _fields.Group };
 
@@ -917,7 +917,9 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     public IReadOnlyList<BusMessage> Chosen() => [.. Rows.Where(r => r.IsChecked).Select(r => r.Message)];
 
-    public string? EditOf(long key) => Entity is { } entity ? _edits.GetValueOrDefault((Place(entity, Shelf), key)) : null;
+    public string? EditOf(long key) => WholeEditOf(key)?.Body;
+
+    public MessageEdit? WholeEditOf(long key) => Entity is { } entity ? _edits.GetValueOrDefault((Place(entity, Shelf), key)) : null;
 
     public BulkEditViewModel? StartBulk()
     {
@@ -937,25 +939,26 @@ public sealed partial class MessagesViewModel : ObservableObject
             foreach (var key in _beforeBulk.Keys.ToList()) Restore(key);
         _beforeBulk.Clear();
         Bulk = null;
-        foreach (var row in _all) (row.Bulk, row.IsEdited) = (null, EditOf(row.Message.Key) is not null);
+        foreach (var row in _all) (row.Bulk, row.IsEdited) = (null, WholeEditOf(row.Message.Key) is not null);
         BulkApplied?.Invoke();
     }
 
     internal BulkSource SourceOf(BusMessage message) =>
-        new(message.Key, message, _beforeBulk.TryGetValue(message.Key, out var before) ? before : EditOf(message.Key));
+        new(message.Key, message, _beforeBulk.TryGetValue(message.Key, out var before) ? before : WholeEditOf(message.Key));
 
     internal void ApplyBulk(IReadOnlyList<BulkResult> results)
     {
         if (Entity is not { } entity) return;
         var byKey = results.ToDictionary(r => r.Key);
-        foreach (var key in _beforeBulk.Keys.Where(k => byKey.GetValueOrDefault(k)?.Body is null).ToList()) Restore(key);
-        foreach (var (key, _, body) in results)
+        foreach (var key in _beforeBulk.Keys.Where(k => byKey.GetValueOrDefault(k) is not { Row.IsChange: true }).ToList()) Restore(key);
+        foreach (var result in results)
         {
-            if (body is null) continue;
-            if (!_beforeBulk.ContainsKey(key)) _beforeBulk[key] = EditOf(key);
-            _edits[(Place(entity, Shelf), key)] = body;
+            if (!result.Row.IsChange) continue;
+            var key = result.Key;
+            if (!_beforeBulk.ContainsKey(key)) _beforeBulk[key] = WholeEditOf(key);
+            _edits[(Place(entity, Shelf), key)] = new MessageEdit(result.Body, result.Properties);
         }
-        foreach (var row in _all) (row.Bulk, row.IsEdited) = (byKey.GetValueOrDefault(row.Message.Key)?.Row ?? BulkRow.NotSelected, EditOf(row.Message.Key) is not null);
+        foreach (var row in _all) (row.Bulk, row.IsEdited) = (byKey.GetValueOrDefault(row.Message.Key)?.Row ?? BulkRow.NotSelected, WholeEditOf(row.Message.Key) is not null);
         BulkApplied?.Invoke();
     }
 
@@ -966,11 +969,18 @@ public sealed partial class MessagesViewModel : ObservableObject
         else _edits[(Place(entity, Shelf), key)] = before;
     }
 
-    public void Edit(long sequence, string? body)
+    public void Edit(long sequence, string? body) => Keep(sequence, new MessageEdit(body, WholeEditOf(sequence)?.Properties ?? MessageEdit.None));
+
+    public void ForgetProperties(long sequence) => Keep(sequence, new MessageEdit(EditOf(sequence), MessageEdit.None));
+
+    public IReadOnlyList<MessageProperty> PropertiesOf(BusMessage message) => WholeEditOf(message.Key) is { Properties.Count: > 0 } edit
+        ? [.. message.Properties.Select(p => edit.Properties.TryGetValue(p.Name, out var value) ? p with { Value = value, Before = p.Value } : p)] : message.Properties;
+
+    private void Keep(long sequence, MessageEdit edit)
     {
         if (Entity is null) return;
-        if (body is null) _edits.Remove((Place(Entity, Shelf), sequence));
-        else _edits[(Place(Entity, Shelf), sequence)] = body;
-        if (_all.Find(r => r.Message.Key == sequence) is { } row) row.IsEdited = body is not null;
+        if (edit.IsEmpty) _edits.Remove((Place(Entity, Shelf), sequence));
+        else _edits[(Place(Entity, Shelf), sequence)] = edit;
+        if (_all.Find(r => r.Message.Key == sequence) is { } row) row.IsEdited = !edit.IsEmpty;
     }
 }

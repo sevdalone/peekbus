@@ -33,6 +33,41 @@ public sealed class BulkEditTests
 
     private static ComboBox FieldBox(Stage stage) => stage.Window.GetVisualDescendants().OfType<ComboBox>().First(c => c.Classes.Contains("field"));
 
+    [AvaloniaTheory, InlineData("Light", 1440), InlineData("Dark", 980)]
+    public async Task Properties_and_list_fields_change_too(string theme, int width)
+    {
+        var (stage, bulk) = await Editing(theme, width);
+        using var _ = stage;
+        await Set(stage, bulk, "lines[].qty", "5");
+        bulk.AddFieldCommand.Execute(null);
+        await Set(stage, bulk, "Source", "importer");
+        Assert.Equal($"{stage.Shell.Messages.CheckedCount} will change", bulk.Summary);
+        Assert.Equal("qty: [5, 5], Source: \"importer\"", stage.Shell.Messages.Rows[0].Bulk!.After);
+        stage.Shoot($"bulk-list-{theme}-{width}");
+        FieldBox(stage).IsDropDownOpen = true;
+        await stage.Settle();
+        stage.Shoot($"bulk-list-fields-{theme}-{width}");
+        FieldBox(stage).IsDropDownOpen = false;
+        stage.Shell.Inspector.ShowPropertiesCommand.Execute(null);
+        await stage.Settle();
+        stage.Shoot($"bulk-list-properties-{theme}-{width}");
+        foreach (var row in stage.Shell.Messages.Rows.Skip(1)) row.IsChecked = false;
+        bulk.Remove(bulk.Changes[0]);
+        await bulk.Working;
+        stage.Shell.PlanResend();
+        await stage.Settle();
+        Assert.Equal([("Source: storefront", false), ("Source: importer", true)], stage.Shell.Plan!.EditedLines.Select(l => (l.Text, l.IsAdded)));
+        stage.Shoot($"bulk-list-review-{theme}-{width}");
+        stage.Shell.Plan.Close();
+        var (messages, inspector) = (stage.Shell.Messages, stage.Shell.Inspector);
+        messages.EndBulk(true);
+        await stage.Settle();
+        Assert.Equal((1, "1 property changed", true), (messages.EditCount, inspector.EditText, inspector.MayDiscard));
+        Assert.Equal(("storefront", "importer"), inspector.Properties.Single(p => p.Name == "Source") is var shown ? (shown.Before, shown.Value) : default);
+        inspector.DiscardEditsCommand.Execute(null);
+        Assert.Equal((0, "", false), (messages.EditCount, inspector.EditText, messages.Selected!.IsEdited));
+    }
+
     [AvaloniaTheory, InlineData("Light", 1440), InlineData("Dark", 1440), InlineData("Light", 980), InlineData("Dark", 980)]
     public async Task One_field_changes_in_every_ticked_message(string theme, int width)
     {

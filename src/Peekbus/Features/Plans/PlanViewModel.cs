@@ -9,9 +9,11 @@ using Peekbus.Features.Shell;
 
 namespace Peekbus.Features.Plans;
 
-public sealed record Edit(long Sequence, string Before, string After)
+public sealed record Edit(long Sequence, string Before, string? After)
 {
-    public bool IsBroken => Before.Length > 0 && InspectorViewModel.BrokeJson(Before, After);
+    public IReadOnlyDictionary<string, string> Properties { get; init; } = MessageEdit.None;
+    public IReadOnlyList<EditedLine> PropertyLines { get; init; } = [];
+    public bool IsBroken => After is not null && Before.Length > 0 && InspectorViewModel.BrokeJson(Before, After);
 }
 
 public sealed record EditedLine(string Text, bool IsAdded)
@@ -120,9 +122,10 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
 
     private static IReadOnlyList<EditedLine> Compare(Edit edit)
     {
+        if (edit.After is null) return edit.PropertyLines;
         var (before, after) = (edit.Before.Split('\n'), edit.After.ReplaceLineEndings("\n").Split('\n'));
         return [.. LineChanges.Between(edit.After, edit.Before).Select(n => new EditedLine(before[n - 1].Trim(), false))
-            .Concat(LineChanges.Between(edit.Before, edit.After).Select(n => new EditedLine(after[n - 1].Trim(), true)))];
+            .Concat(LineChanges.Between(edit.Before, edit.After).Select(n => new EditedLine(after[n - 1].Trim(), true))), .. edit.PropertyLines];
     }
 
     private static IReadOnlyList<EditedLine> Preview(IReadOnlyList<EditedLine> lines)
@@ -177,7 +180,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         {
             Finish(await (plan.Action switch
             {
-                PlanAction.Resend => bus.Resend(plan.Entity, plan.Shelf, sequences, new ResendOptions(KeepIds, edits.ToDictionary(e => e.Sequence, e => e.After)) { Target = plan.Target }, progress, _running.Token),
+                PlanAction.Resend => bus.Resend(plan.Entity, plan.Shelf, sequences, new ResendOptions(KeepIds, edits.Where(e => e.After is not null).ToDictionary(e => e.Sequence, e => e.After!)) { Target = plan.Target, EditedProperties = edits.Where(e => e.Properties.Count > 0).ToDictionary(e => e.Sequence, e => e.Properties) }, progress, _running.Token),
                 PlanAction.SendAgain => Copies!.SendAgain(bus, Batch!, plan.Entity, progress, _running.Token),
                 PlanAction.Import => ImportFile(progress),
                 _ when KeepsCopy && OffersCopy => RemoveKeepingCopy(progress),

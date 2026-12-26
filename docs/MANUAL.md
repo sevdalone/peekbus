@@ -331,7 +331,9 @@ You can also write a file by hand: a list of objects that each have a `body`, su
 3. The list shows each value now and after the edit. Untick a message to leave it out.
 4. Choose **Resend** and check the review.
 
-The fields come from the JSON bodies of the selected messages. Fields inside lists aren't offered. A value keeps its type: a number stays a number, and text stays text. To make a text empty, type something and delete it again.
+The fields come from the JSON bodies and the properties of the selected messages. A field inside a list, such as `lines[].qty`, changes in every item of the list. A value keeps its type: a number stays a number, and text stays text. To make a text empty, type something and delete it again.
+
+Properties can be edited when they hold text, a number, or true or false. If a value doesn't fit the type of a message's property, that message stays as it is and the list says so.
 
 Messages without the field, or without a JSON body, are resent unchanged. The line above the fields counts them. The rest of each body keeps its values, but it is sent with the same indentation as in the editor.
 

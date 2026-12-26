@@ -42,6 +42,9 @@ public sealed partial class InspectorViewModel : ObservableObject
     [ObservableProperty]
     private IReadOnlyList<Fact> _facts = [];
 
+    [ObservableProperty]
+    private IReadOnlyList<MessageProperty> _properties = [];
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsShowingProperties))]
     private bool _isShowingBody = true;
 
@@ -56,7 +59,7 @@ public sealed partial class InspectorViewModel : ObservableObject
 
     public bool HasMessage => Message is not null;
     public bool HasEdits => EditText.Length > 0;
-    public bool MayDiscard => HasEdits && IsEditable;
+    public bool MayDiscard => HasEdits && (IsEditable || Properties.Any(p => p.IsEdited) && _messages.Bulk is null);
     public bool IsShowingProperties => !IsShowingBody;
     public string Title => Message is null ? "" : Message.Subject.Length > 0 ? Message.Subject : "(no subject)";
     public string SequenceText => Message?.Sequence.ToString() ?? "";
@@ -73,7 +76,9 @@ public sealed partial class InspectorViewModel : ObservableObject
     private void DiscardEdits()
     {
         if (Message is null) return;
+        _messages.ForgetProperties(Message.Key);
         Document.Text = _original;
+        CompareLines();
     }
 
     private void UpdateEditable() => IsEditable = !_isPreview && Message is { IsEditable: true } message && _messages.Bulk is null && _messages.MayChange(message);
@@ -96,7 +101,9 @@ public sealed partial class InspectorViewModel : ObservableObject
 
     private void ShowAgain()
     {
-        if (_isPreview || Message is not { } message || Document.Text == (_messages.EditOf(message.Key) ?? _original)) return;
+        if (_isPreview || Message is not { } message) return;
+        CompareLines();
+        if (Document.Text == (_messages.EditOf(message.Key) ?? _original)) return;
         Message = null;
         Show(message);
     }
@@ -126,11 +133,18 @@ public sealed partial class InspectorViewModel : ObservableObject
     private void CompareLines()
     {
         ChangedLines.Clear();
+        Properties = Message is null ? [] : _isPreview ? Message.Properties : _messages.PropertiesOf(Message);
+        var changed = Properties.Count(p => p.IsEdited);
         if (Message is not null && !_isPreview && _messages.EditOf(Message.Key) is not null)
             foreach (var line in LineChanges.Between(_original, Document.Text)) ChangedLines.Add(line);
-        EditText = Message is null || _isPreview || _messages.EditOf(Message.Key) is null ? ""
+        EditText = Message is null || _isPreview || _messages.WholeEditOf(Message.Key) is null ? ""
+            : _messages.EditOf(Message.Key) is null ? changed == 1 ? "1 property changed" : $"{changed} properties changed"
             : BrokeJson(_original, Document.Text) ? "Not valid JSON"
-            : ChangedLines.Count switch { 0 => "Lines removed", 1 => "1 line changed", var n => $"{n} lines changed" };
+            : (ChangedLines.Count, changed) switch
+            {
+                (0, 0) => "Lines removed", (1, 0) => "1 line changed", (var lines, 0) => $"{lines} lines changed",
+                var (lines, properties) => $"{Math.Max(1, lines)} {(lines > 1 ? "lines" : "line")}, {properties} {(properties == 1 ? "property" : "properties")} changed",
+            };
         IsBroken = EditText == "Not valid JSON";
         ChangesShown?.Invoke();
     }

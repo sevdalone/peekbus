@@ -229,6 +229,24 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task Edited_properties_keep_their_type()
+    {
+        var name = Name("properties");
+        await _admin.CreateQueueAsync(name);
+        await using var client = new ServiceBusClient(emulator.Messaging);
+        await client.CreateSender(name).SendMessageAsync(new ServiceBusMessage("body") { ApplicationProperties = { ["tenant"] = "a", ["part"] = 5, ["rate"] = 1.5m, ["vip"] = false, ["kept"] = 7L } });
+        await using (var receiver = client.CreateReceiver(name)) await receiver.DeadLetterMessageAsync(await receiver.ReceiveMessageAsync(TimeSpan.FromSeconds(10)));
+        var queue = new BusEntity(EntityKind.Queue, name);
+        await using var bus = Bus();
+        var dead = Assert.Single(await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default));
+        var values = new Dictionary<string, string> { ["tenant"] = "b", ["part"] = "6", ["rate"] = "2.25", ["vip"] = "true" };
+        var outcome = await bus.Resend(queue, Shelf.DeadLetters, [dead.Sequence], ResendOptions.Default with { EditedProperties = new Dictionary<long, IReadOnlyDictionary<string, string>> { [dead.Sequence] = values } }, Quiet, default);
+        Assert.True(outcome.IsClean, outcome.ToString());
+        var back = Assert.Single(await bus.Peek(queue, Shelf.Active, 0, 10, default));
+        Assert.Equal([("kept", 7L), ("part", 6), ("rate", 2.25m), ("tenant", "b"), ("vip", (object)true)], back.Properties.OrderBy(p => p.Name).Select(p => (p.Name, p.Raw!)));
+    }
+
+    [Fact]
     public async Task Compressed_messages_show_their_text_and_stay_compressed()
     {
         var name = Name("packed");

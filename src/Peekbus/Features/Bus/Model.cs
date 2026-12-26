@@ -63,6 +63,8 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
 public sealed record MessageProperty(string Name, string Value, object? Raw = null)
 {
     public bool IsOwn { get; init; } = true;
+    public string? Before { get; init; }
+    public bool IsEdited => Before is not null;
 }
 
 public sealed class BusMessage
@@ -106,9 +108,16 @@ public sealed class BusMessage
     public string Error => field ??= ErrorLabel.For(this);
 }
 
+public sealed record MessageEdit(string? Body, IReadOnlyDictionary<string, string> Properties)
+{
+    public static IReadOnlyDictionary<string, string> None { get; } = new Dictionary<string, string>();
+    public bool IsEmpty => Body is null && Properties.Count == 0;
+}
+
 public sealed record ResendOptions(bool KeepMessageIds, IReadOnlyDictionary<long, string> EditedBodies)
 {
     public BusEntity? Target { get; init; }
+    public IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>> EditedProperties { get; init; } = new Dictionary<long, IReadOnlyDictionary<string, string>>();
     public static ResendOptions Default { get; } = new(false, new Dictionary<long, string>());
 }
 

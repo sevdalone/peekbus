@@ -973,7 +973,11 @@ public sealed partial class ShellViewModel : ObservableObject
         if (edits.Count == 0) return [];
         var wanted = targets.ToHashSet();
         var edited = Messages.Rows.Where(r => wanted.Contains(r.Message.Key) && edits.ContainsKey(r.Message.Key)).ToList();
-        return [.. edited.Select(r => new Edit(r.Message.Key, edited.Count > 1 && r.Bulk is { IsChange: true } ? "" : InspectorViewModel.Format(r.Message), edits[r.Message.Key]))];
+        return [.. edited.Select(r => new Edit(r.Message.Key, edits[r.Message.Key].Body is null || edited.Count > 1 && r.Bulk is { IsChange: true } ? "" : InspectorViewModel.Format(r.Message), edits[r.Message.Key].Body)
+        {
+            Properties = edits[r.Message.Key].Properties,
+            PropertyLines = edited.Count > 1 ? [] : [.. Messages.PropertiesOf(r.Message).Where(p => p.IsEdited).SelectMany(p => new[] { new EditedLine($"{Plain.Show(p.Name)}: {Plain.Show(p.Before!)}", false), new EditedLine($"{Plain.Show(p.Name)}: {Plain.Show(p.Value)}", true) })],
+        })];
     }
 
     private static ResendTarget Choice(BusEntity target) => new(target.Key, Plain.Show(target.Name), target.Kind == EntityKind.Queue ? "" : "topic", target.Kind == EntityKind.Queue ? "inbox" : "waypoints");
@@ -1202,7 +1206,7 @@ public sealed partial class ShellViewModel : ObservableObject
         var two = Messages.Chosen().OrderBy(m => m.Sequence).ToList();
         ClearPage();
         if (!Messages.CanCompareTwo) return;
-        Pair = new MessagePairViewModel(two[0], Messages.EditOf(two[0].Key), two[1], Messages.EditOf(two[1].Key), () => Pair = null);
+        Pair = new MessagePairViewModel(two[0], Messages.EditOf(two[0].Key), two[1], Messages.EditOf(two[1].Key), () => Pair = null, Messages.PropertiesOf);
     }
 
     [RelayCommand]

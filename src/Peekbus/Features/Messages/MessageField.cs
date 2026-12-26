@@ -51,7 +51,7 @@ public sealed record MessageField(FieldSource Source, string Key)
         [
             .. Known.Where(k => messages.Any(m => k.Read(m).Length > 0)).Select(k => new MessageField(FieldSource.Detail, k.Key)),
             .. messages.SelectMany(m => m.Properties).Where(p => p.IsOwn).Select(p => p.Name).Distinct().Take(mostNames).Order(StringComparer.OrdinalIgnoreCase).Select(n => new MessageField(FieldSource.Property, n)),
-            .. BulkEditViewModel.FieldsOf(bodies).Take(mostNames).Select(f => new MessageField(FieldSource.Body, f.Key)),
+            .. BulkEditViewModel.FieldsOf(bodies).Where(f => !JsonFields.IsInList(f.Key)).Take(mostNames).Select(f => new MessageField(FieldSource.Body, f.Key)),
         ];
     }
 }

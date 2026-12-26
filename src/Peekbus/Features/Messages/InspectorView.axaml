@@ -20,9 +20,9 @@
       </Border>
       <ae:TextEditor Grid.Row="2" x:Name="Editor" Document="{Binding Inspector.Document}" IsReadOnly="{Binding !Inspector.IsEditable}" IsVisible="{Binding Inspector.IsShowingBody}" ShowLineNumbers="True" FontFamily="{DynamicResource Mono}" FontSize="12.5" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" LineNumbersForeground="{DynamicResource InkMuted}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="0,8" AutomationProperties.Name="Message body" />
       <ScrollViewer Grid.Row="2" IsVisible="{Binding Inspector.IsShowingProperties}" Background="{DynamicResource Surface}">
-        <ItemsControl ItemsSource="{Binding Inspector.Message.Properties}" Margin="16,10">
+        <ItemsControl ItemsSource="{Binding Inspector.Properties}" Margin="16,10">
           <ItemsControl.ItemTemplate><DataTemplate x:DataType="bus:MessageProperty">
-            <StackPanel Margin="0,0,0,12" Spacing="2"><TextBlock Text="{Binding Name}" Classes="muted" /><SelectableTextBlock Text="{Binding Value}" Classes="mono" TextWrapping="Wrap" SelectionBrush="{DynamicResource Chosen}" /></StackPanel>
+            <StackPanel Margin="0,0,0,12" Spacing="2"><TextBlock Text="{Binding Name}" Classes="muted" /><TextBlock Text="{Binding Before, StringFormat='− {0}'}" Classes="mono danger" TextWrapping="Wrap" IsVisible="{Binding IsEdited}" /><SelectableTextBlock Text="{Binding Value}" Classes="mono" Classes.good="{Binding IsEdited}" TextWrapping="Wrap" SelectionBrush="{DynamicResource Chosen}" /></StackPanel>
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
