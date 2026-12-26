@@ -620,6 +620,8 @@ public sealed partial class ShellViewModel : ObservableObject
         if ((Messages.Entity?.Key == done.Plan.Entity.Key || done.Plan.Action == PlanAction.Import && Messages.Entity?.SendTarget == done.Plan.Entity.SendTarget) && await Messages.Reload(true) && await Messages.Whole) Messages.ForgetMissingEdits();
     }
 
+    public bool PausesCounts => Plan is { IsRunning: true, PerSecond: 0 };
+
     public Task RefreshCounts() => _refresh is { IsCompleted: false } running ? running : _refresh = ReadCounts();
 
     private void WarmFirst(IBus bus)

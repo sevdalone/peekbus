@@ -125,7 +125,7 @@ public sealed partial class MainWindow : Window
         shell.Tick();
         _sinceCounts += _clock.Interval;
         var pace = shell.CountsEvery * AwayPace;
-        if (!IsActive && !shell.IsWatching || _sinceCounts < (IsActive ? shell.CountsEvery : pace > LeastAway ? pace : LeastAway) || shell.IsRefreshing || shell.Plan is { IsRunning: true }) return;
+        if (!IsActive && !shell.IsWatching || _sinceCounts < (IsActive ? shell.CountsEvery : pace > LeastAway ? pace : LeastAway) || shell.IsRefreshing || shell.PausesCounts) return;
         _sinceCounts = TimeSpan.Zero;
         _ = shell.RefreshCounts();
     }

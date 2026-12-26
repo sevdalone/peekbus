@@ -510,6 +510,11 @@ public class ScreenTests
         var run = plan.RunCommand.ExecuteAsync(null);
         await stage.Until(() => plan.ProgressText.EndsWith("left"));
         stage.Shoot($"speed-running-{theme}");
+        Assert.True(plan.IsRunning && !stage.Shell.PausesCounts);
+        await stage.Shell.RefreshCounts();
+        Assert.InRange(stage.Shell.Messages.Entity!.DeadLetters, 1, 213);
+        Assert.Same(plan, stage.Shell.Plan);
+        Assert.True(plan.IsRunning);
         plan.StopCommand.Execute(null);
         await run;
         Assert.InRange(plan.DoneCount, 1, 213);
