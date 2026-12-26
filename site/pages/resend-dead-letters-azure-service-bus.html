@@ -5,6 +5,7 @@ description: Why Service Bus messages end up in the dead letter queue, and how t
 <p class="lead">Service Bus has no “move back” command. To resend a dead letter, a tool sends a new copy and then removes the old one. Here is how to do that safely.</p>
 <h2>Why messages end up there</h2>
 <p>Every queue and subscription has its own dead letter queue. A message goes there when it was tried too many times (10 by default), when your app rejects it, or when it expires and the queue is set to keep expired messages. Service Bus never deletes dead letters by itself.</p>
+<p>A message that couldn’t be forwarded to another queue also ends up there. Peekbus shows where it was going.</p>
 <h2>Before you resend</h2>
 <ul>
   <li><strong>Fix the cause first.</strong> If the app still fails on the message, it comes straight back.</li>
@@ -15,7 +16,7 @@ description: Why Service Bus messages end up in the dead letter queue, and how t
 <h2>With Peekbus</h2>
 <ol>
   <li>Open the queue or subscription. Its dead letters are grouped by error, so you can pick the ones with the same cause.</li>
-  <li>Select them. To change one, press E and edit the body. To change many, choose <strong>Edit all</strong>, pick a field and type the new value.</li>
+  <li>Select them. To change one, press E and edit the body. To change many, choose <strong>Edit all</strong>, pick a body field or a property and type the new value.</li>
   <li>Choose <strong>Resend</strong>. The review shows what leaves, what arrives and who else gets a copy.</li>
   <li>Unlock the connection and confirm. Peekbus sends each message, then removes it from the dead letters.</li>
 </ol>
