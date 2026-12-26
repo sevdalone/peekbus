@@ -24,8 +24,8 @@ public sealed class AzureBus : IBus
     private const int EmptyReadLimit = 3;
     private static readonly TimeSpan ReceiveWait = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SafelyLocked = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan RemovalWait = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan SlowPatience = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan RemovalWait = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan PatientWait = TimeSpan.FromSeconds(20);
     private const int MessagePort = 5671;
     private static readonly TimeSpan PortWait = TimeSpan.FromSeconds(5);
@@ -367,7 +367,7 @@ public sealed class AzureBus : IBus
             }
             await BeforeRemoving();
             return await CompleteAll(receiver, matched, sent);
-        }, cancel, Drip.For(options.PerSecond), options.PerSecond > 0 ? SlowPatience : default);
+        }, cancel, Drip.For(options.PerSecond));
         if (sent.IsEmpty) return outcome;
         var removed = await RemoveSent(entity, shelf, [.. sent]);
         return outcome with { Done = outcome.Done + removed, SentButNotRemoved = outcome.SentButNotRemoved - removed };
@@ -376,7 +376,7 @@ public sealed class AzureBus : IBus
     private async Task<int> RemoveSent(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sent)
     {
         using var limit = new CancellationTokenSource(RemovalWait);
-        return (await Sweep(entity, shelf, sent, false, new Progress<int>(), CompleteAll, limit.Token, patience: RemovalWait)).Done;
+        return (await Sweep(entity, shelf, sent, false, new Progress<int>(), CompleteAll, limit.Token)).Done;
 
         async Task<int> CompleteAll(ServiceBusReceiver receiver, IReadOnlyList<ServiceBusReceivedMessage> messages)
         {
@@ -499,7 +499,7 @@ public sealed class AzureBus : IBus
 
     private async Task<BatchOutcome> Sweep(
         BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, bool byPartition, IProgress<int> progress,
-        Func<ServiceBusReceiver, IReadOnlyList<ServiceBusReceivedMessage>, Task<int>> act, CancellationToken cancel, Drip? drip = null, TimeSpan patience = default)
+        Func<ServiceBusReceiver, IReadOnlyList<ServiceBusReceivedMessage>, Task<int>> act, CancellationToken cancel, Drip? drip = null)
     {
         var mostHeld = Math.Min(BatchSize, drip?.MostHeld ?? BatchSize);
         var wanted = sequences.ToHashSet();
@@ -550,12 +550,13 @@ public sealed class AzureBus : IBus
                 if (fresh.Count == 0)
                 {
                     held.AddRange(batch);
-                    if (patience > TimeSpan.Zero && Stopwatch.GetElapsedTime(lastMatch) < patience && (batch.Count > 0 || await AreStillThere()))
+                    var isBlocked = batch.Count > 0 || await AreStillThere();
+                    if (isBlocked && Stopwatch.GetElapsedTime(lastMatch) < Patience)
                     {
                         size = BatchSize;
                         continue;
                     }
-                    if (batch.Count > 0) problem = $"Peekbus couldn’t reach {Plans.ActionPlan.Messages(wanted.Count)}. There may be too many others in front.";
+                    if (isBlocked) problem = $"Peekbus couldn’t reach {Plans.ActionPlan.Messages(wanted.Count)}. {(batch.Count > 0 ? "There may be too many others in front." : "Another app may be using them.")}";
                     break;
                 }
                 var matched = fresh.Where(m => wanted.Contains(m.SequenceNumber)).OrderBy(m => m.SequenceNumber).ToList();

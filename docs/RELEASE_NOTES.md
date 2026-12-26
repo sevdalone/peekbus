@@ -1,5 +1,9 @@
 # Release notes
 
+## Not released yet
+
+- Resend and delete no longer say that Service Bus messages had already gone when they are only locked for a moment. Peekbus waits up to a minute for them, and says so when it can’t reach them.
+
 ## 0.12.1 (2026-12-26)
 
 - Resending slowly from Service Bus no longer leaves some messages in the dead letters after sending them. This could happen on a queue with a short lock, and the result said how many. Peekbus now puts a message back when its lock is about to end, and removes sent messages that are still there at the end.
