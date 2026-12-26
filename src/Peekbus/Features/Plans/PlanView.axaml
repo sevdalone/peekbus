@@ -31,6 +31,13 @@
             <ItemsControl ItemsSource="{Binding EditedLines}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:EditedLine"><Panel>
               <Border Background="{DynamicResource DangerSoft}" Padding="8,3" IsVisible="{Binding IsRemoved}"><TextBlock Text="{Binding Text, StringFormat='− {0}'}" Classes="mono" TextTrimming="CharacterEllipsis" /></Border>
               <Border Background="{DynamicResource GoodSoft}" Padding="8,3" IsVisible="{Binding IsAdded}"><TextBlock Text="{Binding Text, StringFormat='+ {0}'}" Classes="mono" TextTrimming="CharacterEllipsis" /></Border></Panel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></StackPanel>
+          <StackPanel Spacing="6" IsVisible="{Binding OffersSpeeds}">
+            <TextBlock Text="Speed" Classes="muted strong" />
+            <ComboBox x:Name="SpeedBox" Height="34" HorizontalAlignment="Stretch" ItemsSource="{Binding Speeds}" SelectedItem="{Binding Speed}" TextSearch.TextBinding="{Binding Name, DataType={x:Type vm:ResendSpeed}}" AutomationProperties.Name="Speed">
+              <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResendSpeed"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="{Binding Name}" /><TextBlock Text="{Binding Note}" Classes="muted" /></StackPanel></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Text="Watch the dead letters while it runs. If they come back, choose Stop." Classes="muted wrap" IsVisible="{Binding HasSpeedNote}" />
+          </StackPanel>
           <CheckBox IsChecked="{Binding KeepIds}" IsVisible="{Binding Plan.CanKeepIds}" Content="Keep the original message IDs" ToolTip.Tip="Off by default: each copy gets a new ID" />
           <StackPanel Spacing="4" IsVisible="{Binding OffersCopy}"><CheckBox x:Name="KeepCopy" IsChecked="{Binding KeepsCopy}" Content="Keep a copy for 7 days" /><TextBlock Text="Encrypted, on this computer only. You can send the messages again from Removed messages." Classes="muted wrap" Margin="28,0,0,0" /></StackPanel>
           <TextBlock x:Name="NoCopy" Text="Peekbus can’t keep a copy here, because reading this queue uses up its messages’ deliveries." Classes="muted wrap" IsVisible="{Binding RefusesCopy}" />

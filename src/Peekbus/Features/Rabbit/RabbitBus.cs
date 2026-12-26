@@ -461,10 +461,12 @@ public sealed class RabbitBus : IBus
 
     private async Task Resend(IRabbitHold hold, List<HeldMessage> chosen, ResendOptions options, Tally tally, IProgress<int> progress, CancellationToken cancel)
     {
+        var drip = Drip.For(options.PerSecond);
+        var most = Math.Min(Window, drip?.Step ?? Window);
         for (var at = 0; at < chosen.Count && !cancel.IsCancellationRequested;)
         {
             var group = new List<HeldMessage>();
-            for (var bytes = 0L; at < chosen.Count && group.Count < Window && bytes < WindowBytes; at++)
+            for (var bytes = 0L; at < chosen.Count && group.Count < most && bytes < WindowBytes; at++)
             {
                 var message = chosen[at];
                 if (options.Target is null && message.Message.Origin.Length == 0) tally.NoQueue++;
@@ -476,6 +478,14 @@ public sealed class RabbitBus : IBus
                 }
             }
             if (group.Count == 0) continue;
+            try
+            {
+                if (drip is not null) await drip.Take(group.Count, cancel);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
             tally.Unsure = group.Count;
             var answers = await _line.Publish([.. group.Select(m => new Parcel(options.Target?.Name ?? m.Message.Origin, Edited(m, options), options.EditedBodies.TryGetValue(m.Message.Key, out var edited) ? Packed.Like(m.Body, edited) : m.Body))]);
             tally.NoQueue += answers.Count(a => a == Delivery.NoQueue);

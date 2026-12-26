@@ -1035,6 +1035,7 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             TakesFocus = Plan is null && !_isLateReview,
             KeepIds = Plan?.KeepIds ?? false,
+            PerSecond = Plan is { IsReviewing: true } last ? last.PerSecond : 0,
             IsProduction = IsProduction,
             KeepsCopy = Plan is { IsReviewing: true, KeepsCopy: true },
             Copies = _store.CopiesOf(connection),

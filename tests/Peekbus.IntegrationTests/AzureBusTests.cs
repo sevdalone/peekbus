@@ -232,6 +232,24 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task A_slow_resend_outlives_the_message_locks()
+    {
+        var name = Name("slow");
+        await _admin.CreateQueueAsync(new CreateQueueOptions(name) { LockDuration = TimeSpan.FromSeconds(5) });
+        var queue = new BusEntity(EntityKind.Queue, name);
+        await Kill(queue, name, 60);
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        var chosen = dead.Skip(20).Where((_, i) => i % 2 == 0).Select(m => m.Sequence).ToList();
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var outcome = await bus.Resend(queue, Shelf.DeadLetters, chosen, ResendOptions.Default with { PerSecond = 1 }, Quiet, default);
+        Assert.Equal(new BatchOutcome(20, 0, 0, ""), outcome);
+        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds, 18, 90);
+        Assert.Equal(20, (await bus.Peek(queue, Shelf.Active, 0, 100, default)).Count);
+        Assert.Equal(dead.Select(m => m.Sequence).Except(chosen), (await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default)).Select(m => m.Sequence).Order());
+    }
+
+    [Fact]
     public async Task Edited_properties_keep_their_type()
     {
         var name = Name("properties");

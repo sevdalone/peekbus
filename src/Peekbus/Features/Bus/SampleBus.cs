@@ -165,6 +165,25 @@ public sealed class SampleBus : IBus
 
     public async Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
     {
+        if (Drip.For(options.PerSecond) is { } drip)
+        {
+            var (done, missing) = (0, 0);
+            foreach (var part in sequences.Order().Chunk(drip.Step))
+            {
+                try
+                {
+                    await drip.Take(part.Length, cancel);
+                }
+                catch (OperationCanceledException)
+                {
+                    return new BatchOutcome(done, missing, 0, "Stopped before finishing.");
+                }
+                var outcome = await Resend(entity, shelf, part, options with { PerSecond = 0 }, new Progress<int>(), cancel);
+                missing += outcome.NotFound;
+                progress.Report(done += outcome.Done);
+            }
+            return new BatchOutcome(done, missing, 0, "");
+        }
         var taken = Take(entity, shelf, sequences);
         lock (_gate)
             foreach (var receiver in options.Target is { } target ? ReceiversOf(target) : Receivers(entity))

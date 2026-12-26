@@ -262,6 +262,14 @@ A dead letter from a subscription goes back to its topic, because Service Bus ca
 
 If Peekbus loses the connection between sending a message and removing the dead letter, the message can be in both places. The result says how many are affected.
 
+### Resend slowly
+
+An app that has just recovered can fail again when thousands of messages arrive at once. When you resend more than 10 messages, the review offers a **Speed**: 50, 10, 5 or 1 a second. It says how long that takes.
+
+Peekbus has to stay open while it runs. You can look at other queues and the dead letters in the meantime. **Stop** leaves the rest where they are. The run goes on if the unlock ends before it does.
+
+In RabbitMQ, your apps can't get the other messages in the queue you resend from until it finishes.
+
 ### Messages that weren’t delivered
 
 An app can take a message from one queue and send its result to another in one transaction. When Service Bus can't deliver the result, for example because the destination is gone or turned off, it keeps it with the first queue. Azure calls this the transfer dead-letter queue. Peekbus shows it as the **Not delivered** tab when there is something in it. The number in the list on the left counts these messages too.

@@ -1,5 +1,9 @@
 # Release notes
 
+## Not released yet
+
+- Resend slowly: choose a **Speed** in the review, from 1 to 50 messages a second, so an app that has just recovered isn’t flooded.
+
 ## 0.11.0 (2026-12-26)
 
 - Works where the network blocks Service Bus's usual port, as many company networks do. Peekbus notices the block when you add a connection and uses port 443 instead. You can also tick **Port 443** for a connection in Settings.

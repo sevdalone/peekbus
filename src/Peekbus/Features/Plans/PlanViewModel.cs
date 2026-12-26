@@ -37,6 +37,9 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [ObservableProperty]
     private bool _keepIds;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSpeedNote))]
+    private ResendSpeed? _speed = plan.Action == PlanAction.Resend ? ResendSpeed.For(plan.Count).FirstOrDefault() : null;
+
     [ObservableProperty]
     private bool _isProduction;
 
@@ -82,6 +85,10 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         }
     }
     public event Action<string>? TargetChosen;
+    public IReadOnlyList<ResendSpeed> Speeds { get; } = plan.Action == PlanAction.Resend ? ResendSpeed.For(plan.Count) : [];
+    public bool OffersSpeeds => Speeds.Count > 0;
+    public bool HasSpeedNote => PerSecond > 0;
+    public int PerSecond { get => Speed?.PerSecond ?? 0; init => Speed = Speeds.FirstOrDefault(s => s.PerSecond == value) ?? Speeds.FirstOrDefault(); }
     public bool IsHeld => ShownHold.Length > 0;
     public string ShownHold => plan.HoldReason.Length > 0 ? plan.HoldReason : HoldReason;
     public int DoneCount { get; private set; }
@@ -175,13 +182,13 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         var progress = new Progress<int>(done =>
         {
             Progress = plan.Count == 0 ? 0 : Math.Min(100, 100.0 * done / plan.Count);
-            ProgressText = $"{done:N0} of {plan.Count:N0}";
+            ProgressText = $"{done:N0} of {plan.Count:N0}{(PerSecond > 0 && done < plan.Count ? $", {ResendSpeed.About((double)(plan.Count - done) / PerSecond)} left" : "")}";
         });
         try
         {
             Finish(await (plan.Action switch
             {
-                PlanAction.Resend => bus.Resend(plan.Entity, plan.Shelf, sequences, new ResendOptions(KeepIds, edits.Where(e => e.After is not null).ToDictionary(e => e.Sequence, e => e.After!)) { Target = plan.Target, EditedProperties = edits.Where(e => e.Properties.Count > 0).ToDictionary(e => e.Sequence, e => e.Properties) }, progress, _running.Token),
+                PlanAction.Resend => bus.Resend(plan.Entity, plan.Shelf, sequences, new ResendOptions(KeepIds, edits.Where(e => e.After is not null).ToDictionary(e => e.Sequence, e => e.After!)) { Target = plan.Target, PerSecond = PerSecond, EditedProperties = edits.Where(e => e.Properties.Count > 0).ToDictionary(e => e.Sequence, e => e.Properties) }, progress, _running.Token),
                 PlanAction.SendAgain => Copies!.SendAgain(bus, Batch!, plan.Entity, progress, _running.Token),
                 PlanAction.Import => ImportFile(progress),
                 _ when KeepsCopy && OffersCopy => RemoveKeepingCopy(progress),

@@ -488,6 +488,35 @@ public class ScreenTests
     }
 
     [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task A_resend_can_go_slowly_and_be_stopped(string theme)
+    {
+        using var stage = await Stage.Sample(theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);
+        stage.Shell.Messages.CheckAll(true);
+        stage.Shell.PlanResend();
+        await stage.Settle();
+        var box = stage.Find<ComboBox>("SpeedBox");
+        box.SelectedItem = stage.Shell.Plan!.Speeds.Single(s => s.PerSecond == 10);
+        await stage.Settle();
+        stage.Shoot($"speed-{theme}");
+        box.IsDropDownOpen = true;
+        await stage.Settle();
+        stage.Shoot($"speed-open-{theme}");
+        box.IsDropDownOpen = false;
+        stage.Shell.Plan.Target = stage.Shell.Plan.Targets.Single(t => t.Name == "refunds");
+        await stage.Settle();
+        var plan = stage.Shell.Plan!;
+        Assert.Equal(("refunds", 10), (plan.Target!.Name, plan.PerSecond));
+        stage.Shell.ToggleLockCommand.Execute(null);
+        var run = plan.RunCommand.ExecuteAsync(null);
+        await stage.Until(() => plan.ProgressText.EndsWith("left"));
+        stage.Shoot($"speed-running-{theme}");
+        plan.StopCommand.Execute(null);
+        await run;
+        Assert.InRange(plan.DoneCount, 1, 213);
+        Assert.Contains("still in dead letters", plan.ResultText);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
     public async Task Deferred_messages_can_be_fixed_among_active_ones(string theme)
     {
         using var stage = await Stage.Sample(theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);

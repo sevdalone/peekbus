@@ -118,6 +118,7 @@ public sealed record ResendOptions(bool KeepMessageIds, IReadOnlyDictionary<long
 {
     public BusEntity? Target { get; init; }
     public IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>> EditedProperties { get; init; } = new Dictionary<long, IReadOnlyDictionary<string, string>>();
+    public int PerSecond { get; init; }
     public static ResendOptions Default { get; } = new(false, new Dictionary<long, string>());
 }
 
