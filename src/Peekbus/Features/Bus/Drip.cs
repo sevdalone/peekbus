@@ -3,7 +3,7 @@ namespace Peekbus.Features.Bus;
 public sealed class Drip(int perSecond, TimeProvider clock)
 {
     private const int StepsPerSecond = 5;
-    private const int SecondsHeld = 3;
+    private const int SecondsHeld = 2;
 
     private readonly Lock _gate = new();
     private readonly long _start = clock.GetTimestamp();

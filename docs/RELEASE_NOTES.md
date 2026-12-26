@@ -1,5 +1,10 @@
 # Release notes
 
+## Not released yet
+
+- Resending slowly from Service Bus no longer leaves some messages in the dead letters after sending them. This could happen on a queue with a short lock, and the result said how many. Peekbus now puts a message back when its lock is about to end, and takes it again.
+- A slow resend keeps the speed you chose on slower networks.
+
 ## 0.12.0 (2026-12-26)
 
 - Try a few first: tick **Resend 5 first, then wait for me** in the review. Peekbus shows whether they come back as dead letters before you send the rest.

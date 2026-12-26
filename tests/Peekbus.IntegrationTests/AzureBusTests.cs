@@ -256,6 +256,37 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task Messages_deep_in_a_subscription_go_slowly_and_the_first_few_are_followed()
+    {
+        var (topic, name) = (Name("topic"), Name("sub"));
+        await _admin.CreateTopicAsync(topic);
+        await _admin.CreateSubscriptionAsync(new CreateSubscriptionOptions(topic, name) { LockDuration = TimeSpan.FromSeconds(5) });
+        await using var client = emulator.Client();
+        await using var sender = client.CreateSender(topic);
+        await sender.SendMessagesAsync(Enumerable.Range(0, 300).Select(i => new ServiceBusMessage($"{i}")));
+        await using var receiver = client.CreateReceiver(topic, name);
+        for (var left = 300; left > 0;)
+            foreach (var message in await receiver.ReceiveMessagesAsync(Math.Min(left, 30), TimeSpan.FromSeconds(10)))
+            {
+                await receiver.DeadLetterMessageAsync(message);
+                left--;
+            }
+        await using var bus = Bus();
+        var place = (await bus.ListEntities(null, default)).Single(e => e.Kind == EntityKind.Subscription && e.Name == name);
+        var dead = new List<BusMessage>();
+        while (await bus.Peek(place, Shelf.DeadLetters, dead.Count == 0 ? 0 : dead[^1].Sequence + 1, 250, default) is { Count: > 0 } page) dead.AddRange(page);
+        var chosen = dead.Skip(220).Select(m => m.Sequence).ToList();
+        var ids = chosen.Take(5).ToDictionary(s => s, _ => Guid.NewGuid().ToString("N"));
+        var few = new Peekbus.Features.Plans.FirstFew(bus, place, ids.Values);
+        await few.Prepare(default);
+        Assert.Equal(new BatchOutcome(5, 0, 0, ""), await bus.Resend(place, Shelf.DeadLetters, ids.Keys, ResendOptions.Default with { NewIds = ids }, Quiet, default));
+        await few.Look(default);
+        Assert.StartsWith("5 of 5 are still waiting", few.Text);
+        Assert.Equal(new BatchOutcome(75, 0, 0, ""), await bus.Resend(place, Shelf.DeadLetters, chosen[5..], ResendOptions.Default with { PerSecond = 5 }, Quiet, default));
+        Assert.Equal((220, 80), ((await bus.Peek(place, Shelf.DeadLetters, 0, 250, default)).Count, (await bus.Peek(place, Shelf.Active, 0, 250, default)).Count));
+    }
+
+    [Fact]
     public async Task A_slow_resend_outlives_the_message_locks()
     {
         var name = Name("slow");
