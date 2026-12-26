@@ -256,6 +256,20 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task Originals_that_lost_their_lock_are_removed_afterwards()
+    {
+        var name = Name("lost");
+        await _admin.CreateQueueAsync(new CreateQueueOptions(name) { LockDuration = TimeSpan.FromSeconds(5) });
+        var queue = new BusEntity(EntityKind.Queue, name);
+        await Kill(queue, name, 20);
+        await using var bus = Bus();
+        bus.BeforeRemoving = () => Task.Delay(TimeSpan.FromSeconds(7));
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        Assert.Equal(new BatchOutcome(12, 0, 0, ""), await bus.Resend(queue, Shelf.DeadLetters, [.. dead.Take(12).Select(m => m.Sequence)], ResendOptions.Default, Quiet, default));
+        Assert.Equal((8, 12), ((await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default)).Count, (await bus.Peek(queue, Shelf.Active, 0, 100, default)).Count));
+    }
+
+    [Fact]
     public async Task Messages_deep_in_a_subscription_go_slowly_and_the_first_few_are_followed()
     {
         var (topic, name) = (Name("topic"), Name("sub"));

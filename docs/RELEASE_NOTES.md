@@ -2,7 +2,8 @@
 
 ## Not released yet
 
-- Resending slowly from Service Bus no longer leaves some messages in the dead letters after sending them. This could happen on a queue with a short lock, and the result said how many. Peekbus now puts a message back when its lock is about to end, and takes it again.
+- Resending slowly from Service Bus no longer leaves some messages in the dead letters after sending them. This could happen on a queue with a short lock, and the result said how many. Peekbus now puts a message back when its lock is about to end, and removes sent messages that are still there at the end.
+- When a sent message can’t be removed, the result counts it once instead of twice.
 - A slow resend keeps the speed you chose on slower networks.
 
 ## 0.12.0 (2026-12-26)

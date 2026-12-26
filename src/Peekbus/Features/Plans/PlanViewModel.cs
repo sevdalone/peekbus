@@ -343,7 +343,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         if (notes.Count == 0) notes.Add(!plan.Removes ? $"{(outcome.Done == 1 ? "It" : "They")} went {(plan is { Action: PlanAction.Resend, Entity.IsRabbit: true, Target: null } ? "back " : "")}to {plan.Destination}." : $"{(outcome.Done == 1 ? "It is" : "They are")} gone from {plan.Entity.Name}.");
         if (KeptId.Length > 0) notes.Add("The copy is kept for 7 days.");
         ResultText = string.Join(" ", notes);
-        ResultTitle = outcome is { Done: 0, SentButNotRemoved: 0, Unsure: > 0 } ? $"Some may have been {past}" : outcome is { Done: 0, SentButNotRemoved: 0 } ? $"Nothing was {past}" : $"{ActionPlan.Messages(outcome.Done)} {past}";
+        ResultTitle = outcome is { Done: 0, SentButNotRemoved: 0, Unsure: > 0 } ? $"Some may have been {past}" : outcome is { Done: 0, SentButNotRemoved: 0 } ? $"Nothing was {past}" : $"{ActionPlan.Messages(outcome.Done + outcome.SentButNotRemoved)} {past}";
     }
 
     [RelayCommand]

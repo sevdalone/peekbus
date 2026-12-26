@@ -24,6 +24,8 @@ public sealed class AzureBus : IBus
     private const int EmptyReadLimit = 3;
     private static readonly TimeSpan ReceiveWait = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SafelyLocked = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan RemovalWait = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan SlowPatience = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan PatientWait = TimeSpan.FromSeconds(20);
     private const int MessagePort = 5671;
     private static readonly TimeSpan PortWait = TimeSpan.FromSeconds(5);
@@ -346,10 +348,13 @@ public sealed class AzureBus : IBus
         }
     }
 
+    internal Func<Task> BeforeRemoving { get; set; } = () => Task.CompletedTask;
+
     public async Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
     {
         await using var sender = _client.CreateSender((options.Target ?? entity).SendTarget);
-        return await Sweep(entity, shelf, sequences, entity.IsPartitioned || options.Target is { IsPartitioned: true }, progress, async (receiver, matched) =>
+        var sent = new ConcurrentBag<long>();
+        var outcome = await Sweep(entity, shelf, sequences, entity.IsPartitioned || options.Target is { IsPartitioned: true }, progress, async (receiver, matched) =>
         {
             await _pace.Take(matched.Sum(Credits) + matched.Count, cancel);
             try
@@ -360,8 +365,24 @@ public sealed class AzureBus : IBus
             {
                 throw new UnsureSendException(FirstLine(lost), matched.Count);
             }
-            return await CompleteAll(receiver, matched);
-        }, cancel, Drip.For(options.PerSecond));
+            await BeforeRemoving();
+            return await CompleteAll(receiver, matched, sent);
+        }, cancel, Drip.For(options.PerSecond), options.PerSecond > 0 ? SlowPatience : default);
+        if (sent.IsEmpty) return outcome;
+        var removed = await RemoveSent(entity, shelf, [.. sent]);
+        return outcome with { Done = outcome.Done + removed, SentButNotRemoved = outcome.SentButNotRemoved - removed };
+    }
+
+    private async Task<int> RemoveSent(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sent)
+    {
+        using var limit = new CancellationTokenSource(RemovalWait);
+        return (await Sweep(entity, shelf, sent, false, new Progress<int>(), CompleteAll, limit.Token, patience: RemovalWait)).Done;
+
+        async Task<int> CompleteAll(ServiceBusReceiver receiver, IReadOnlyList<ServiceBusReceivedMessage> messages)
+        {
+            await _pace.Take(messages.Count, limit.Token);
+            return await AzureBus.CompleteAll(receiver, messages);
+        }
     }
 
     public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) =>
@@ -478,7 +499,7 @@ public sealed class AzureBus : IBus
 
     private async Task<BatchOutcome> Sweep(
         BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, bool byPartition, IProgress<int> progress,
-        Func<ServiceBusReceiver, IReadOnlyList<ServiceBusReceivedMessage>, Task<int>> act, CancellationToken cancel, Drip? drip = null)
+        Func<ServiceBusReceiver, IReadOnlyList<ServiceBusReceivedMessage>, Task<int>> act, CancellationToken cancel, Drip? drip = null, TimeSpan patience = default)
     {
         var mostHeld = Math.Min(BatchSize, drip?.MostHeld ?? BatchSize);
         var wanted = sequences.ToHashSet();
@@ -518,7 +539,7 @@ public sealed class AzureBus : IBus
 
         async Task TakeInOrder(ServiceBusReceiver receiver)
         {
-            var (size, stale) = (BatchSize, 0);
+            var (size, lastMatch) = (BatchSize, Stopwatch.GetTimestamp());
             while (wanted.Count > 0 && failures < FailuresBeforeStopping)
             {
                 await _pace.Take(size, cancel);
@@ -529,7 +550,7 @@ public sealed class AzureBus : IBus
                 if (fresh.Count == 0)
                 {
                     held.AddRange(batch);
-                    if (drip is not null && batch.Count > 0 && (stale += batch.Count) <= seen.Count)
+                    if (patience > TimeSpan.Zero && Stopwatch.GetElapsedTime(lastMatch) < patience && (batch.Count > 0 || await AreStillThere()))
                     {
                         size = BatchSize;
                         continue;
@@ -539,9 +560,9 @@ public sealed class AzureBus : IBus
                 }
                 var matched = fresh.Where(m => wanted.Contains(m.SequenceNumber)).OrderBy(m => m.SequenceNumber).ToList();
                 held.AddRange(batch.Except(matched));
+                if (matched.Count > 0) lastMatch = Stopwatch.GetTimestamp();
                 if (drip is not null)
                 {
-                    stale = 0;
                     size = matched.Count > 0 ? mostHeld : BatchSize;
                     if (matched.Count > mostHeld)
                     {
@@ -550,6 +571,14 @@ public sealed class AzureBus : IBus
                     }
                 }
                 await GiveBack(await Act(receiver, matched, received));
+            }
+
+            async Task<bool> AreStillThere()
+            {
+                await _pace.Take(PeekSize, cancel);
+                var page = await receiver.PeekMessagesAsync(PeekSize, wanted.Min(), cancel);
+                _pace.Settle(PeekSize, page.Sum(Credits));
+                return page.Any(m => m.State != ServiceBusMessageState.Deferred && wanted.Contains(m.SequenceNumber));
             }
 
             async Task GiveBack(List<ServiceBusReceivedMessage> messages)
@@ -627,9 +656,9 @@ public sealed class AzureBus : IBus
                     lock (gate)
                     {
                         notRemoved += kept;
-                        done += chunk.Count;
+                        done += chunk.Count - kept;
                         foreach (var message in chunk) wanted.Remove(message.SequenceNumber);
-                        progress.Report(done);
+                        progress.Report(done + notRemoved);
                     }
                 }
                 catch (OperationCanceledException)
@@ -818,7 +847,7 @@ public sealed class AzureBus : IBus
         return message.GetRawAmqpMessage().Body.TryGetData(out var data) ? size + data!.Sum(d => d.Length) : size + 64 * 1024;
     }
 
-    private static async Task<int> CompleteAll(ServiceBusReceiver receiver, IReadOnlyList<ServiceBusReceivedMessage> messages)
+    private static async Task<int> CompleteAll(ServiceBusReceiver receiver, IReadOnlyList<ServiceBusReceivedMessage> messages, ConcurrentBag<long>? notRemoved = null)
     {
         var left = 0;
         await Parallel.ForEachAsync(messages, new ParallelOptions { MaxDegreeOfParallelism = 16 }, async (message, _) =>
@@ -830,6 +859,7 @@ public sealed class AzureBus : IBus
             catch (ServiceBusException)
             {
                 Interlocked.Increment(ref left);
+                notRemoved?.Add(message.SequenceNumber);
             }
         });
         return left;
