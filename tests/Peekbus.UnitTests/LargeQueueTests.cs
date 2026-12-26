@@ -28,8 +28,8 @@ public class LargeQueueTests
             var start = Array.BinarySearch(sequences, from);
             return [.. sequences.Skip(start < 0 ? ~start : start).Take(count).Select(s => new BusMessage { Sequence = s, Enqueued = default, Body = "{}"u8.ToArray(), DeadLetterReason = s % 5 == 0 ? "Late" : "Broken" })];
         }
-        public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();
-        public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();
+        public Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();
+        public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();
         public Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();
         public Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel) => throw new NotSupportedException();
         public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();

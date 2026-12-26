@@ -180,7 +180,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
         var chosen = new[] { dead[1], dead[4], dead[6] };
         var edits = new Dictionary<long, string> { [dead[4].Sequence] = """{"order":"fixed"}""" };
-        var outcome = await bus.ResendDeadLetters(queue, [.. chosen.Select(m => m.Sequence)], new ResendOptions(false, edits), Quiet, default);
+        var outcome = await bus.Resend(queue, Shelf.DeadLetters, [.. chosen.Select(m => m.Sequence)], new ResendOptions(false, edits), Quiet, default);
         Assert.True(outcome.IsClean, outcome.ToString());
         Assert.Equal(3, outcome.Done);
         var active = await bus.Peek(queue, Shelf.Active, 0, 100, default);
@@ -203,8 +203,8 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
         var edits = new Dictionary<long, string> { [dead[1].Sequence] = """{"order":"fixed"}""" };
         var target = new BusEntity(EntityKind.Queue, other);
-        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.ResendDeadLetters(queue, [dead[0].Sequence, dead[1].Sequence], new ResendOptions(false, edits) { Target = target }, Quiet, default));
-        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.ResendDeadLetters(queue, [dead[2].Sequence], ResendOptions.Default with { Target = new BusEntity(EntityKind.Topic, topic) }, Quiet, default));
+        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.Resend(queue, Shelf.DeadLetters, [dead[0].Sequence, dead[1].Sequence], new ResendOptions(false, edits) { Target = target }, Quiet, default));
+        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Resend(queue, Shelf.DeadLetters, [dead[2].Sequence], ResendOptions.Default with { Target = new BusEntity(EntityKind.Topic, topic) }, Quiet, default));
         Assert.Equal(["""{"order":0}""", """{"order":"fixed"}"""], (await bus.Peek(target, Shelf.Active, 0, 100, default)).Select(m => m.Text));
         Assert.Single(await bus.Peek(new BusEntity(EntityKind.Subscription, "audit", topic), Shelf.Active, 0, 100, default));
         Assert.Empty(await bus.Peek(queue, Shelf.Active, 0, 100, default));
@@ -222,7 +222,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         await _admin.CreateSubscriptionAsync(topic, "audit");
         await using var bus = Bus();
         var dead = await bus.Peek(billing, Shelf.DeadLetters, 0, 10, default);
-        var outcome = await bus.ResendDeadLetters(billing, [dead[0].Sequence], new ResendOptions(true, new Dictionary<long, string>()), Quiet, default);
+        var outcome = await bus.Resend(billing, Shelf.DeadLetters, [dead[0].Sequence], new ResendOptions(true, new Dictionary<long, string>()), Quiet, default);
         Assert.True(outcome.IsClean, outcome.ToString());
         Assert.Equal("m0", Assert.Single(await bus.Peek(billing, Shelf.Active, 0, 10, default)).MessageId);
         Assert.Single(await bus.Peek(new BusEntity(EntityKind.Subscription, "audit", topic), Shelf.Active, 0, 10, default));
@@ -234,7 +234,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         var queue = await DeadQueue(4);
         await using var bus = Bus();
         var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default);
-        var outcome = await bus.DeleteDeadLetters(queue, [dead[0].Sequence, 999_999], Quiet, default);
+        var outcome = await bus.Delete(queue, Shelf.DeadLetters, [dead[0].Sequence, 999_999], Quiet, default);
         Assert.Equal((1, 1), (outcome.Done, outcome.NotFound));
         Assert.Equal(3, (await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default)).Count);
     }
@@ -287,7 +287,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 200, default);
         var copies = new List<ReadOnlyMemory<byte>>();
         KeepCopies keep = messages => { lock (copies) copies.AddRange(messages); return Task.CompletedTask; };
-        Assert.Equal(new BatchOutcome(20, 0, 0, ""), await bus.DeleteDeadLetters(queue, [.. dead.Take(20).Select(m => m.Sequence)], keep, Quiet, default));
+        Assert.Equal(new BatchOutcome(20, 0, 0, ""), await bus.Delete(queue, Shelf.DeadLetters, [.. dead.Take(20).Select(m => m.Sequence)], keep, Quiet, default));
         Assert.Equal((20, 100), (copies.Count, (await bus.Peek(queue, Shelf.DeadLetters, 0, 200, default)).Count));
         Assert.Equal(new BatchOutcome(100, 0, 0, ""), await bus.Purge(queue, Shelf.DeadLetters, keep, Quiet, default));
         Assert.Equal(120, copies.Count);
@@ -306,7 +306,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         await using var bus = Bus();
         var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default);
         KeepCopies broken = _ => throw new CopyFailedException("The disk is full.");
-        var deleted = await bus.DeleteDeadLetters(queue, [.. dead.Select(m => m.Sequence)], broken, Quiet, default);
+        var deleted = await bus.Delete(queue, Shelf.DeadLetters, [.. dead.Select(m => m.Sequence)], broken, Quiet, default);
         Assert.Equal((0, "The disk is full."), (deleted.Done, deleted.Problem));
         var purged = await bus.Purge(queue, Shelf.DeadLetters, broken, Quiet, default);
         Assert.Equal((0, "The disk is full."), (purged.Done, purged.Problem));
@@ -428,7 +428,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.True(queue.IsPartitioned);
         var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
         Assert.Equal(30, dead.Count);
-        Assert.Equal(new BatchOutcome(30, 0, 0, ""), await bus.ResendDeadLetters(queue, [.. dead.Select(m => m.Sequence)], ResendOptions.Default, Quiet, default));
+        Assert.Equal(new BatchOutcome(30, 0, 0, ""), await bus.Resend(queue, Shelf.DeadLetters, [.. dead.Select(m => m.Sequence)], ResendOptions.Default, Quiet, default));
         Assert.Equal(30, (await bus.Peek(queue, Shelf.Active, 0, 100, default)).Select(m => m.Text).Distinct().Count());
         Assert.Equal(new BatchOutcome(30, 0, 0, ""), await bus.Purge(queue, Shelf.Active, Quiet, default));
     }
@@ -462,7 +462,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         var (queue, target) = (all.Single(e => e.Name == from), all.Single(e => e.Name == to));
         var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
         Assert.Equal(30, dead.Count);
-        Assert.Equal(new BatchOutcome(30, 0, 0, ""), await bus.ResendDeadLetters(queue, [.. dead.Select(m => m.Sequence)], ResendOptions.Default with { Target = target }, Quiet, default));
+        Assert.Equal(new BatchOutcome(30, 0, 0, ""), await bus.Resend(queue, Shelf.DeadLetters, [.. dead.Select(m => m.Sequence)], ResendOptions.Default with { Target = target }, Quiet, default));
         Assert.Empty(await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default));
         Assert.Empty(await bus.Peek(queue, Shelf.Active, 0, 100, default));
         var arrived = new Dictionary<string, string?>();

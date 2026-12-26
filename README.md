@@ -58,6 +58,8 @@ Running a broker in Docker? **Look in Docker** lists the RabbitMQ and Service Bu
 
 Paste a connection string, or sign in with a Microsoft account through your browser or the Azure CLI and pick a namespace from the list. You need Manage rights, or the **Azure Service Bus Data Owner** role.
 
+If your network blocks the usual Service Bus port, Peekbus uses port 443 instead.
+
 ### RabbitMQ
 
 Enter the address of the management page, such as `http://localhost:15672`, with a user, a password and a virtual host. The management plugin must be on, and the user needs the management tag. Peekbus finds the address for messages (AMQP) by itself.

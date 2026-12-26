@@ -1,5 +1,9 @@
 # Release notes
 
+## Not released yet
+
+- Works where the network blocks Service Bus's usual port, as many company networks do. Peekbus notices the block when you add a connection and uses port 443 instead. You can also tick **Port 443** for a connection in Settings.
+
 ## 0.10.1 (2026-12-25)
 
 - Linux: you can remove a connection again when its password is already gone from the system keyring. Before, Peekbus said the keyring refused the request, and the connection stayed.

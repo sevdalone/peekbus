@@ -20,6 +20,12 @@ Peekbus opens the connection after one quick check. Connections with many queues
 
 The menu with the connection name, at the top left, switches to another connection, adds one or forgets the current one. The Peekbus icon next to it shows the version and links to this manual, the release notes and the page for reporting a problem.
 
+### Networks that block Service Bus
+
+Service Bus messages usually travel over port 5671, which many company networks block. When you add a connection, Peekbus checks that port. If it is blocked, Peekbus uses port 443 for that connection, the port of ordinary web pages. The traffic is encrypted either way.
+
+If your network starts to block the port later, tick **Port 443** next to the connection in Settings. Peekbus connects again when you choose **Done**. Listing queues and topics always uses port 443, so counts can work while messages don't.
+
 ### Find connections in a project
 
 Choose **Search a project** at the bottom of the connect screen and pick the folder with your code. Peekbus lists the Service Bus and RabbitMQ addresses it finds, with the file each one is in. Hover a row to see every file.

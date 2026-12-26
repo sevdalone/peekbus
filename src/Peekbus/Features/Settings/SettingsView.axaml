@@ -1,8 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:ai="using:Peekbus.Features.Ai" xmlns:sys="using:System" xmlns:vm="using:Peekbus.Features.Settings" x:Class="Peekbus.Features.Settings.SettingsView" x:DataType="vm:SettingsViewModel">
   <UserControl.Styles>
     <Style Selector="Border.row"><Setter Property="BorderBrush" Value="{DynamicResource Line}" /><Setter Property="BorderThickness" Value="0,0,0,1" /></Style>
-    <Style Selector="TextBlock.column"><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Width" Value="88" /><Setter Property="Margin" Value="0,0,8,0" /><Setter Property="VerticalAlignment" Value="Bottom" /></Style>
-    <Style Selector="CheckBox.cell"><Setter Property="Width" Value="96" /><Setter Property="Height" Value="32" /><Setter Property="Margin" Value="0,4,0,-4" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+    <Style Selector="TextBlock.column"><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Width" Value="72" /><Setter Property="Margin" Value="0,0,8,0" /><Setter Property="VerticalAlignment" Value="Bottom" /></Style>
+    <Style Selector="CheckBox.cell"><Setter Property="Width" Value="80" /><Setter Property="Height" Value="32" /><Setter Property="Margin" Value="0,4,0,-4" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,*">
     <Grid ColumnDefinitions="*,Auto" Height="32" MaxWidth="{Binding PageWidth}" Margin="24,20,24,14">
@@ -39,21 +39,24 @@
           <TextBlock Text="Your connections" Classes="h2" />
           <TextBlock Text="Tick Production to mark a connection next to its name, and again in the review before you send, resend, delete or purge." Classes="wrap" IsVisible="{Binding HasConnections}" />
           <TextBlock Text="Untick Changes to keep a connection read-only. Peekbus then can’t be unlocked there, so it never sends, resends, deletes or purges. Your other apps aren’t affected." Classes="wrap" IsVisible="{Binding HasConnections}" />
+          <TextBlock x:Name="PortNote" Text="Tick Port 443 if your network blocks Service Bus, as many company networks do. Messages then travel on the same port as web pages, still encrypted. Peekbus ticks it by itself when it finds the usual port blocked." Classes="wrap" IsVisible="{Binding HasPorts}" />
           <StackPanel Margin="0,8,0,0" IsVisible="{Binding HasConnections}">
-            <Border Classes="row" Padding="0,0,0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+            <Border Classes="row" Padding="0,0,0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
               <TextBlock Text="Connection" FontSize="12" FontWeight="Medium" VerticalAlignment="Bottom" />
               <TextBlock Grid.Column="1" Text="Production" Classes="column" />
               <TextBlock Grid.Column="2" Text="Changes" Classes="column" />
-              <ItemsControl Grid.Column="3" ItemsSource="{Binding CloudColumns}" VerticalAlignment="Bottom"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="sys:String"><TextBlock Classes="column" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-              <TextBlock Grid.Column="4" Text="AI apps" Classes="column" />
+              <TextBlock Grid.Column="3" Text="Port 443" Classes="column" IsVisible="{Binding HasPorts}" />
+              <ItemsControl Grid.Column="4" ItemsSource="{Binding CloudColumns}" VerticalAlignment="Bottom"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="sys:String"><TextBlock Classes="column" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <TextBlock Grid.Column="5" Text="AI apps" Classes="column" />
             </Grid></Border>
             <ItemsControl x:Name="Connections" ItemsSource="{Binding Connections}">
-              <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ConnectionRules"><Border Classes="row" Padding="0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+              <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:ConnectionRules"><Border Classes="row" Padding="0,8"><Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
                 <StackPanel Spacing="1" Margin="0,0,16,0"><TextBlock Text="{Binding Name}" Classes="strong" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" /><TextBlock Text="{Binding Place}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Place}" /></StackPanel>
                 <CheckBox Grid.Column="1" Classes="cell" IsChecked="{Binding Production.IsAllowed}" AutomationProperties.Name="{Binding Production.Label}" ToolTip.Tip="{Binding Production.Label}" />
                 <CheckBox Grid.Column="2" Classes="cell" IsChecked="{Binding Changes.IsAllowed}" AutomationProperties.Name="{Binding Changes.Label}" ToolTip.Tip="{Binding Changes.Label}" />
-                <ItemsControl Grid.Column="3" ItemsSource="{Binding Cloud}" VerticalAlignment="Center"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:Permission"><CheckBox Classes="cell" IsChecked="{Binding IsAllowed}" AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                <CheckBox Grid.Column="4" Classes="cell" IsChecked="{Binding AiApps.IsAllowed}" AutomationProperties.Name="{Binding AiApps.Label}" ToolTip.Tip="{Binding AiApps.Label}" />
+                <Panel Grid.Column="3" Width="80" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).HasPorts}"><CheckBox Classes="cell" IsVisible="{Binding WebPort, Converter={x:Static ObjectConverters.IsNotNull}}" IsChecked="{Binding WebPort.IsAllowed, FallbackValue=False}" AutomationProperties.Name="{Binding WebPort.Label, FallbackValue=''}" ToolTip.Tip="{Binding WebPort.Label, FallbackValue=''}" /></Panel>
+                <ItemsControl Grid.Column="4" ItemsSource="{Binding Cloud}" VerticalAlignment="Center"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:Permission"><CheckBox Classes="cell" IsChecked="{Binding IsAllowed}" AutomationProperties.Name="{Binding Label}" ToolTip.Tip="{Binding Label}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                <CheckBox Grid.Column="5" Classes="cell" IsChecked="{Binding AiApps.IsAllowed}" AutomationProperties.Name="{Binding AiApps.Label}" ToolTip.Tip="{Binding AiApps.Label}" />
               </Grid></Border></DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
             <TextBlock Text="AI only reads. What it reads, message contents included, is sent to the service in the column title, or to the one behind your AI app. From RabbitMQ it gets only names and counts." Classes="muted wrap" Margin="0,10,0,0" />

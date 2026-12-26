@@ -483,13 +483,20 @@ public sealed partial class ConnectViewModel(ConnectionStore store, INamespaceFi
             : UsesRabbit ? store.FromRabbit(RabbitAddress, RabbitUser, RabbitPassword, VirtualHost, MessagesAddress)
             : IsNaming ? store.FromMicrosoftSignIn(Host.Trim(), People.FirstOrDefault()?.Account) : store.FromMicrosoftSignIn(Chosen!.Host, Chosen.Account);
         Activity = $"Connecting to {candidate.Connection.Host}";
-        await using (var bus = store.Open(candidate)) await Task.Run(() => bus.Check(cancel), cancel);
+        var isReached = true;
+        await using (var bus = store.Open(candidate))
+            isReached = await Task.Run(async () =>
+            {
+                await bus.Check(cancel);
+                return await bus.ReachesMessages(cancel);
+            }, cancel);
         cancel.ThrowIfCancellationRequested();
+        if (!isReached) candidate = candidate with { Connection = candidate.Connection with { UsesWebSockets = true } };
         store.Keep(candidate);
         ConnectionString = "";
         RabbitPassword = "";
         Findings = [];
-        connected(candidate.Connection);
+        connected(store.Load().Find(c => c.Id == candidate.Connection.Id) ?? candidate.Connection);
     }
 
     [RelayCommand]

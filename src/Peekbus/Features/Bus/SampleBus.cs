@@ -156,7 +156,7 @@ public sealed class SampleBus : IBus
         }
     }
 
-    public async Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
+    public async Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
     {
         var taken = Take(entity, sequences);
         lock (_gate)
@@ -188,17 +188,17 @@ public sealed class SampleBus : IBus
         Properties = message.Properties,
     };
 
-    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel)
+    public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel)
     {
         var taken = Take(entity, sequences);
         progress.Report(taken.Count);
         return Task.FromResult(new BatchOutcome(taken.Count, sequences.Count - taken.Count, 0, ""));
     }
 
-    public async Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)
+    public async Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)
     {
         await Keep(entity, Shelf.DeadLetters, m => sequences.Contains(m.Sequence), keep);
-        return await DeleteDeadLetters(entity, sequences, progress, cancel);
+        return await Delete(entity, shelf, sequences, progress, cancel);
     }
 
     public async Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)

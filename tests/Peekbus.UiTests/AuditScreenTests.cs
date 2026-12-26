@@ -149,13 +149,13 @@ public sealed class AuditScreenTests
         public Task<BusEntity> Recount(BusEntity entity, CancellationToken cancel) => _inner.Recount(entity, cancel);
         public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long from, int count, CancellationToken cancel) => _inner.Peek(entity, shelf, from, count, cancel);
         public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long before, int count, CancellationToken cancel) => _inner.PeekBack(entity, shelf, before, count, cancel);
-        public async Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
+        public async Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
         {
             await using var stopping = cancel.Register(() => IsStopped = true);
             await Finished.Task;
             return new BatchOutcome(1, 0, 0, "Stopped before finishing.");
         }
-        public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();
+        public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();
         public Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();
         public Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel) => throw new NotSupportedException();
         public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel) => throw new NotSupportedException();

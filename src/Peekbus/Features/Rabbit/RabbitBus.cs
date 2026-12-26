@@ -287,10 +287,10 @@ public sealed class RabbitBus : IBus
         }, response.StatusCode);
     }
 
-    public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
+    public Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
         Change(entity, sequences, (hold, chosen, tally) => Resend(hold, chosen, options, tally, progress, cancel), cancel);
 
-    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) =>
+    public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) =>
         Change(entity, sequences, async (hold, chosen, tally) =>
         {
             foreach (var group in chosen.Chunk(Window))
@@ -303,7 +303,7 @@ public sealed class RabbitBus : IBus
             }
         }, cancel);
 
-    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) =>
+    public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) =>
         Change(entity, sequences, (hold, chosen, tally) =>
         {
             tally.TooLarge = chosen.RemoveAll(m => !m.IsWhole);

@@ -50,6 +50,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private Task _warming = Task.CompletedTask;
     private IBus? _warmed;
     private bool _opensNothing;
+    private bool _mustReopen;
     private bool _isOpeningItself;
     private bool _isLateReview;
     private readonly WriteLock _writeLock;
@@ -364,7 +365,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         AiApps = null;
         if (Settings is not null) return;
-        var page = new SettingsViewModel(_preferences, _store, _aiSettings, _aiModels, Prefer, FollowRules, ShowAiApps, CloseSettings);
+        var page = new SettingsViewModel(_preferences, _store, _aiSettings, _aiModels, Prefer, FollowRules, ShowAiApps, LeaveSettings);
         Settings = page;
         _ = page.FindModels();
     }
@@ -381,10 +382,12 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void FollowRules(string id)
     {
+        var usedWebSockets = Connection?.UsesWebSockets;
         Reload(id);
         if (Connection?.Id != id) return;
         ShowLock();
         _conversation?.PermissionChanged();
+        if (Connection.UsesWebSockets != usedWebSockets) _mustReopen = !_mustReopen;
     }
 
     private void CloseSettings()
@@ -392,6 +395,20 @@ public sealed partial class ShellViewModel : ObservableObject
         var hasNewModels = Settings is { HasNewModels: true };
         Settings = null;
         if (hasNewModels) _ = _conversation?.FollowSettings();
+    }
+
+    private void LeaveSettings()
+    {
+        CloseSettings();
+        if (_mustReopen && MayLeave("Reconnect", () => _ = Reconnect())) _ = Reconnect();
+    }
+
+    private async Task Reconnect()
+    {
+        if (Connection is not { } connection) return;
+        var (place, shelf) = (Messages.Entity, Messages.Shelf);
+        await Enter(connection);
+        if (place is not null && Connection?.Id == connection.Id && Messages.Entity?.Key != place.Key && Plan is null && IsReadingEntity) await Open(place, shelf, MessageFilter.None);
     }
 
     [RelayCommand]
@@ -458,6 +475,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private async Task Enter(Connection connection)
     {
         var entry = ++_entries;
+        _mustReopen = false;
         Leave();
         _runs = new ScheduledRuns(_store, connection, _clock);
         Connection = connection;

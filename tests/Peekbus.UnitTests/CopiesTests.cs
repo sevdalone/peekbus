@@ -140,7 +140,7 @@ public sealed class CopiesTests : IDisposable
         string id;
         using (var batch = copies.Begin(new CopyHeader(failed, Shelf.DeadLetters, PlanAction.Delete)))
         {
-            var outcome = await bus.DeleteDeadLetters(failed, keys, batch.Keep, new Quiet(), TestContext.Current.CancellationToken);
+            var outcome = await bus.Delete(failed, Shelf.DeadLetters, keys, batch.Keep, new Quiet(), TestContext.Current.CancellationToken);
             batch.Finish(outcome.Done);
             Assert.Equal((6, ""), (outcome.Done, outcome.Problem));
             id = batch.Id;

@@ -38,14 +38,14 @@ public sealed partial class Permission(string label, bool isAllowed, Action<bool
     partial void OnIsAllowedChanged(bool value) => allow(value);
 }
 
-public sealed record ConnectionRules(string Name, string Place, Permission Production, Permission Changes, IReadOnlyList<Permission> Cloud, Permission AiApps);
+public sealed record ConnectionRules(string Name, string Place, Permission Production, Permission Changes, IReadOnlyList<Permission> Cloud, Permission AiApps, Permission? WebPort);
 
 public sealed partial class SettingsViewModel : ObservableObject
 {
     private const double Width = 720;
     private const double NameWidth = 240;
-    private const double ColumnWidth = 96;
-    private const int FixedColumns = 3;
+    private const double ColumnWidth = 80;
+    private const int FixedColumns = 4;
     private const string MayBreak = "\u200B";
 
     private readonly PreferenceStore _preferences;
@@ -86,7 +86,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _tellsAboutVersions;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasConnections), nameof(HasNoConnections))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasConnections), nameof(HasNoConnections), nameof(HasPorts))]
     private IReadOnlyList<ConnectionRules> _connections = [];
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PageWidth), nameof(CloudColumns))]
@@ -106,6 +106,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public IReadOnlyList<string> CloudColumns => [.. Recipients.Select(r => $"Ask AI with {r.Replace(".", $".{MayBreak}")}")];
     public bool HasConnections => Connections.Count > 0;
+    public bool HasPorts => Connections.Any(c => c.WebPort is not null);
     public bool HasNoConnections => !HasConnections;
     public double PageWidth => Math.Max(Width, NameWidth + ColumnWidth * (Recipients.Count + FixedColumns));
     public bool HasModels => Found.Count > 0;
@@ -170,7 +171,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             new Permission($"Mark {connection.Name} as production", connection.IsProduction, isMarked => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { IsProduction = isMarked }))),
             new Permission($"Allow changes in {connection.Name}", !connection.IsKeptReadOnly, isAllowed => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { IsKeptReadOnly = !isAllowed }))),
             [.. Recipients.Select(r => new Permission($"Let Ask AI send what it reads in {connection.Name} to {r}", _ai.MaySend(connection.Id, r), isAllowed => Rule(connection.Id, () => _ai.LetSend(connection.Id, r, isAllowed))))],
-            new Permission($"Let AI apps read {connection.Name}", connection.AiMayRead, isAllowed => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { AiMayRead = isAllowed }))));
+            new Permission($"Let AI apps read {connection.Name}", connection.AiMayRead, isAllowed => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { AiMayRead = isAllowed }))),
+            !connection.MayUseWebSockets ? null : new Permission($"Connect to {connection.Name} over port 443", connection.UsesWebSockets, isOn => Rule(connection.Id, () => _store.Change(connection.Id, c => c with { UsesWebSockets = isOn }))));
     }
 
     private void Rule(string id, Action save)

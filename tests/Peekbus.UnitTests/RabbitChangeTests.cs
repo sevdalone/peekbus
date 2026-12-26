@@ -23,7 +23,7 @@ public sealed class RabbitChangeTests
         var server = new FakeRabbit().WithFailures();
         server.Line.Queues["billing.failed"][0].Properties.Headers!["CC"] = new List<object?> { "stock"u8.ToArray() };
         var (bus, failed, shown) = await Open(server);
-        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.ResendDeadLetters(failed, [shown[0].Key, shown[3].Key], new ResendOptions(false, new Dictionary<long, string> { [shown[0].Key] = "fixed" }), Quiet, default));
+        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.Resend(failed, Shelf.DeadLetters, [shown[0].Key, shown[3].Key], new ResendOptions(false, new Dictionary<long, string> { [shown[0].Key] = "fixed" }), Quiet, default));
         var back = Assert.Single(server.Line.Queues["billing"]);
         Assert.Equal(("fixed", "order-1", true), (Encoding.UTF8.GetString(back.Body), back.Properties.MessageId, back.Properties.Persistent));
         Assert.Equal(["tenant"], back.Properties.Headers!.Keys);
@@ -39,7 +39,7 @@ public sealed class RabbitChangeTests
         var (bus, failed, shown) = await Open(server);
         server.Line.Queues["billing.failed"].RemoveRange(0, 3);
         server.Line.Queues["billing.failed"].Reverse();
-        Assert.Equal(new BatchOutcome(1, 1, 0, ""), await bus.DeleteDeadLetters(failed, [shown[1].Key, shown[5].Key], Quiet, default));
+        Assert.Equal(new BatchOutcome(1, 1, 0, ""), await bus.Delete(failed, Shelf.DeadLetters, [shown[1].Key, shown[5].Key], Quiet, default));
         Assert.DoesNotContain(server.Line.Queues["billing.failed"], m => m.Properties.MessageId == "order-6");
         Assert.Equal(5, server.Line.Queues["billing.failed"].Count);
     }
@@ -51,7 +51,7 @@ public sealed class RabbitChangeTests
         for (var i = 0; i < 3; i++) server.Line.Queues["billing.failed"].Add(FakeLine.Dead(1, "billing"));
         var (bus, failed, shown) = await Open(server);
         Assert.Equal(3, shown.Select(m => m.Key).Distinct().Count());
-        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.DeleteDeadLetters(failed, [shown[1].Key], Quiet, default));
+        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Delete(failed, Shelf.DeadLetters, [shown[1].Key], Quiet, default));
         Assert.Equal(2, server.Line.Queues["billing.failed"].Count);
     }
 
@@ -62,7 +62,7 @@ public sealed class RabbitChangeTests
         byte[] Large(char end) => Encoding.UTF8.GetBytes(new string('x', 40_000) + end);
         server.Line.Queues["billing.failed"].AddRange([FakeLine.Dead(1, "billing", Large('a')), FakeLine.Dead(1, "billing", Large('b')), FakeLine.Dead(2, "billing", Large('c'))]);
         var (bus, failed, shown) = await Open(server);
-        var outcome = await bus.DeleteDeadLetters(failed, [.. shown.Select(m => m.Key)], Quiet, default);
+        var outcome = await bus.Delete(failed, Shelf.DeadLetters, [.. shown.Select(m => m.Key)], Quiet, default);
         Assert.Equal((1, 0), (outcome.Done, outcome.NotFound));
         Assert.Contains("2 messages over 32 KB can’t be told apart", outcome.Problem);
         Assert.Equal(2, server.Line.Queues["billing.failed"].Count);
@@ -75,14 +75,14 @@ public sealed class RabbitChangeTests
         server.Line.Queues["retired"] = [];
         var (bus, failed, shown) = await Open(server);
         server.Line.BreaksAfter = 60;
-        var outcome = await bus.ResendDeadLetters(failed, [.. shown.Select(m => m.Key)], ResendOptions.Default, Quiet, default);
+        var outcome = await bus.Resend(failed, Shelf.DeadLetters, [.. shown.Select(m => m.Key)], ResendOptions.Default, Quiet, default);
         Assert.Equal(50, outcome.Done);
         Assert.Contains("may not have finished the last 50 messages", outcome.Problem);
         Assert.Equal(70, server.Line.Queues["billing.failed"].Count);
         server.Line.BreaksAfter = int.MaxValue;
         server.Line.Full.Add("billing");
         server.Line.Queues.Remove("stock");
-        var stuck = await bus.ResendDeadLetters(failed, [.. (await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default)).Select(m => m.Key)], ResendOptions.Default, Quiet, default);
+        var stuck = await bus.Resend(failed, Shelf.DeadLetters, [.. (await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default)).Select(m => m.Key)], ResendOptions.Default, Quiet, default);
         Assert.Equal((0, 70), (stuck.Done, server.Line.Queues["billing.failed"].Count));
         Assert.Contains("found no queue", stuck.Problem);
         Assert.Contains("refused", stuck.Problem);
@@ -94,12 +94,12 @@ public sealed class RabbitChangeTests
         var server = new FakeRabbit().WithFailures();
         var (bus, failed, shown) = await Open(server);
         var guarded = new GuardedBus(bus, new WriteLock(TimeProvider.System));
-        await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => guarded.DeleteDeadLetters(failed, [shown[0].Key], Quiet, default));
+        await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => guarded.Delete(failed, Shelf.DeadLetters, [shown[0].Key], Quiet, default));
         await Assert.ThrowsAsync<NamespaceIsReadOnlyException>(() => guarded.Purge(failed, Shelf.DeadLetters, Quiet, default));
         server.Line.IsReachable = false;
-        Assert.Contains("Can’t reach", (await Assert.ThrowsAsync<RabbitUnreachable>(() => bus.DeleteDeadLetters(failed, [shown[0].Key], Quiet, default))).Message);
+        Assert.Contains("Can’t reach", (await Assert.ThrowsAsync<RabbitUnreachable>(() => bus.Delete(failed, Shelf.DeadLetters, [shown[0].Key], Quiet, default))).Message);
         Assert.Equal(9, (await bus.Purge(failed, Shelf.DeadLetters, Quiet, default)).Done);
-        await Assert.ThrowsAsync<NotSupportedException>(() => bus.ResendDeadLetters(failed with { ReadCost = ReadCost.UsesDelivery }, [1], ResendOptions.Default, Quiet, default));
+        await Assert.ThrowsAsync<NotSupportedException>(() => bus.Resend(failed with { ReadCost = ReadCost.UsesDelivery }, Shelf.DeadLetters, [1], ResendOptions.Default, Quiet, default));
     }
 
     [Fact]

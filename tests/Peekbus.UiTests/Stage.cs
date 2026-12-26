@@ -148,6 +148,8 @@ internal sealed class SlowBus : IBus
     public Func<bool, bool> Slowed { get; set; } = _ => false;
     public bool IsSlowed(bool countsToo) => Slowed(countsToo);
 
+    public bool IsBlocked { get; init; }
+    public Task<bool> ReachesMessages(CancellationToken cancel) => Task.FromResult(!IsBlocked);
     public Task Check(CancellationToken cancel) => Checked.Task.WaitAsync(cancel);
     public async Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel)
     {
@@ -167,8 +169,8 @@ internal sealed class SlowBus : IBus
         DeadLetterReason = sequence % 7 == 0 ? "InvalidCurrency" : "GatewayTimeout",
     };
     public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) => Entities is null ? _inner.Peek(entity, shelf, fromSequence, count, cancel) : Task.FromResult<IReadOnlyList<BusMessage>>([]);
-    public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) => _inner.ResendDeadLetters(entity, sequences, options, progress, cancel);
-    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) => _inner.DeleteDeadLetters(entity, sequences, progress, cancel);
+    public Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) => _inner.Resend(entity, shelf, sequences, options, progress, cancel);
+    public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) => _inner.Delete(entity, shelf, sequences, progress, cancel);
     public Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel) => _inner.Send(target, message, times, progress, cancel);
     public Task<BatchOutcome> CancelScheduled(BusEntity target, IReadOnlyCollection<long> sequences, CancellationToken cancel) => _inner.CancelScheduled(target, sequences, cancel);
     public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel) => _inner.Purge(entity, shelf, progress, cancel);

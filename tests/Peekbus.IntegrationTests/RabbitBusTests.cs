@@ -176,7 +176,7 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         Assert.All(shown, m => Assert.Equal(work, m.Origin));
         var chosen = new[] { shown[3], shown[50], shown[119] };
         var edits = new Dictionary<long, string> { [shown[50].Key] = """{"n":"fixed"}""" };
-        Assert.Equal(new BatchOutcome(3, 1, 0, ""), await bus.ResendDeadLetters(failed, [.. chosen.Select(m => m.Key), 42], new ResendOptions(true, edits), Quiet, default));
+        Assert.Equal(new BatchOutcome(3, 1, 0, ""), await bus.Resend(failed, Shelf.DeadLetters, [.. chosen.Select(m => m.Key), 42], new ResendOptions(true, edits), Quiet, default));
         var back = await bus.Peek(await Listed(bus, work, 3), Shelf.Active, 0, 10, default);
         Assert.Equal(chosen.Select(m => m.MessageId).Order(), back.Select(m => m.MessageId).Order());
         Assert.Equal("""{"n":"fixed"}""", back.Single(m => m.MessageId == shown[50].MessageId).Text);
@@ -184,7 +184,7 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         Assert.All(back, m => Assert.Equal(("OrderPlaced", 0, "norð"), (m.Subject, m.Properties.Count(p => p.Name.StartsWith("x-", StringComparison.Ordinal)), m.Properties.Single(p => p.Name == "tenant").Value)));
         var left = await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default);
         Assert.Equal(shown.Except(chosen).Select(m => m.MessageId), left.Select(m => m.MessageId));
-        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.DeleteDeadLetters(failed, [left[0].Key, left[90].Key], Quiet, default));
+        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.Delete(failed, Shelf.DeadLetters, [left[0].Key, left[90].Key], Quiet, default));
         Assert.Equal(115, (await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default)).Count);
         Assert.Equal(115, (await bus.Purge(failed, Shelf.DeadLetters, Quiet, default)).Done);
         Assert.Empty(await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default));
@@ -198,7 +198,7 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         var before = await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default);
         var copies = new List<ReadOnlyMemory<byte>>();
         KeepCopies keep = messages => { copies.AddRange(messages); return Task.CompletedTask; };
-        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.DeleteDeadLetters(failed, [before[3].Key, before[50].Key], keep, Quiet, default));
+        Assert.Equal(new BatchOutcome(2, 0, 0, ""), await bus.Delete(failed, Shelf.DeadLetters, [before[3].Key, before[50].Key], keep, Quiet, default));
         Assert.Equal(new BatchOutcome(88, 0, 0, ""), await bus.Purge(failed, Shelf.DeadLetters, keep, Quiet, default));
         Assert.Equal(90, copies.Count);
         Assert.Equal(0, (await bus.Recount(failed, default)).DeadLetters);
@@ -267,7 +267,7 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         Assert.Equal(10, line.Count);
         Assert.All(line, m => Assert.True(m.IsCut));
         Assert.Equal(line.Select(m => (m.Key, m.MessageId, m.Text, m.FullSize, m.Subject, m.Enqueued)), plugin.Select(m => (m.Key, m.MessageId, m.Text, m.FullSize, m.Subject, m.Enqueued)));
-        Assert.Equal(new BatchOutcome(10, 0, 0, ""), await bus.ResendDeadLetters(failed, [.. line.Select(m => m.Key)], ResendOptions.Default, Quiet, default));
+        Assert.Equal(new BatchOutcome(10, 0, 0, ""), await bus.Resend(failed, Shelf.DeadLetters, [.. line.Select(m => m.Key)], ResendOptions.Default, Quiet, default));
         Assert.Equal(0, (await bus.Recount(failed, default)).DeadLetters);
     }
 
@@ -292,7 +292,7 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
     {
         await using var bus = current.Bus();
         var (_, failed) = await Failures(bus, "quorum", 60);
-        for (var i = 0; i < 25; i++) Assert.Equal(1, (await bus.DeleteDeadLetters(failed, [42], Quiet, default)).NotFound);
+        for (var i = 0; i < 25; i++) Assert.Equal(1, (await bus.Delete(failed, Shelf.DeadLetters, [42], Quiet, default)).NotFound);
         Assert.Equal(60, (await bus.Recount(failed, default)).DeadLetters);
         Assert.All(await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default), m => Assert.InRange(m.DeliveryCount, 0, 1));
     }
@@ -304,7 +304,7 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         var (work, failed) = await Failures(bus, "classic", 5);
         await current.Call(HttpMethod.Delete, $"api/queues/%2F/{work}", "");
         var shown = await bus.Peek(failed, Shelf.DeadLetters, 0, 10, default);
-        var outcome = await bus.ResendDeadLetters(failed, [.. shown.Select(m => m.Key)], ResendOptions.Default, Quiet, default);
+        var outcome = await bus.Resend(failed, Shelf.DeadLetters, [.. shown.Select(m => m.Key)], ResendOptions.Default, Quiet, default);
         Assert.Equal((0, 0), (outcome.Done, outcome.NotFound));
         Assert.Contains("found no queue for 5 messages", outcome.Problem);
         Assert.Equal(5, (await bus.Peek(failed, Shelf.DeadLetters, 0, 10, default)).Count);
@@ -346,6 +346,6 @@ public sealed class RabbitBusTests(CurrentRabbit current, OlderRabbit older) : I
         await RabbitMQ.Client.IChannelExtensions.BasicConsumeAsync(channel, name, false, new RabbitMQ.Client.Events.AsyncEventingBasicConsumer(channel));
         await Task.Delay(500);
         Assert.Contains("only one app at a time", (await Assert.ThrowsAnyAsync<RabbitException>(() => bus.Peek(queue, Shelf.Active, 0, 10, default))).Message);
-        Assert.Contains("only one app at a time", (await Assert.ThrowsAnyAsync<RabbitException>(() => bus.DeleteDeadLetters(queue, [1], Quiet, default))).Message);
+        Assert.Contains("only one app at a time", (await Assert.ThrowsAnyAsync<RabbitException>(() => bus.Delete(queue, Shelf.DeadLetters, [1], Quiet, default))).Message);
     }
 }

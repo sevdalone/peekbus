@@ -46,6 +46,46 @@ public sealed class SettingsScreenTests
     }
 
     [AvaloniaFact]
+    public async Task The_port_choice_reconnects_and_keeps_the_place()
+    {
+        using var stage = await Shop();
+        List<Candidate> opened = [];
+        stage.Connector = candidate =>
+        {
+            opened.Add(candidate);
+            return new SampleBus(TimeProvider.System);
+        };
+        await stage.Shell.Messages.Open(new BusEntity(EntityKind.Queue, "payment-capture") { DeadLetters = 41 }, Shelf.DeadLetters, Features.Messages.MessageFilter.None);
+        var name = stage.Shell.Connection!.Name;
+        stage.Shell.ShowSettings();
+        await stage.Settle();
+        Assert.DoesNotContain(stage.Window.GetVisualDescendants().OfType<CheckBox>(), c => c.IsVisible && (Avalonia.Automation.AutomationProperties.GetName(c) ?? "").StartsWith("Connect to rabbit"));
+        await stage.Click(Box(stage, $"Connect to {name} over port 443"));
+        Assert.Empty(opened);
+        await stage.Click(stage.Find<Button>("DoneButton"));
+        await stage.Until(() => stage.Shell.Messages is { Entity.Name: "payment-capture", Rows.Count: 41 });
+        Assert.True(Assert.Single(opened).Connection.UsesWebSockets);
+        Assert.Equal((name, true), (stage.Shell.Connection!.Name, stage.Shell.Connection.UsesWebSockets));
+    }
+
+    [AvaloniaTheory, InlineData(true), InlineData(false)]
+    public async Task A_blocked_port_is_found_while_connecting(bool isBlocked)
+    {
+        using var stage = await Stage.Welcome();
+        stage.Secrets.Remembers = true;
+        var bus = new SlowBus { IsBlocked = isBlocked };
+        bus.Checked.SetResult();
+        var first = true;
+        stage.Connector = _ => first && !(first = false) ? bus : new SampleBus(TimeProvider.System);
+        stage.Shell.Connect!.ConnectionString = "Endpoint=sb://shop.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=c2VjcmV0";
+        await stage.Click(stage.Find<Button>("ConnectButton"));
+        await stage.Until(() => stage.Shell.IsConnected);
+        Assert.Equal(isBlocked, stage.Shell.Connection!.UsesWebSockets);
+        stage.Store.Keep(stage.Store.FromConnectionString("Endpoint=sb://shop.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=c2VjcmV0"));
+        Assert.Equal(isBlocked, stage.Store.Load().Single().UsesWebSockets);
+    }
+
+    [AvaloniaFact]
     public async Task ManyServicesStillFitTheSmallestWindow()
     {
         using var stage = await Shop(null, 980, 560);

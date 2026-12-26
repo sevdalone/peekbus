@@ -177,11 +177,11 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         {
             Finish(await (plan.Action switch
             {
-                PlanAction.Resend => bus.ResendDeadLetters(plan.Entity, sequences, new ResendOptions(KeepIds, edits.ToDictionary(e => e.Sequence, e => e.After)) { Target = plan.Target }, progress, _running.Token),
+                PlanAction.Resend => bus.Resend(plan.Entity, plan.Shelf, sequences, new ResendOptions(KeepIds, edits.ToDictionary(e => e.Sequence, e => e.After)) { Target = plan.Target }, progress, _running.Token),
                 PlanAction.SendAgain => Copies!.SendAgain(bus, Batch!, plan.Entity, progress, _running.Token),
                 PlanAction.Import => ImportFile(progress),
                 _ when KeepsCopy && OffersCopy => RemoveKeepingCopy(progress),
-                PlanAction.Delete => bus.DeleteDeadLetters(plan.Entity, sequences, progress, _running.Token),
+                PlanAction.Delete => bus.Delete(plan.Entity, plan.Shelf, sequences, progress, _running.Token),
                 _ => bus.Purge(plan.Entity, plan.Shelf, progress, _running.Token),
             }));
         }
@@ -210,7 +210,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         try
         {
             var outcome = await (plan.Action == PlanAction.Delete
-                ? bus.DeleteDeadLetters(plan.Entity, sequences, batch.Keep, progress, _running.Token)
+                ? bus.Delete(plan.Entity, plan.Shelf, sequences, batch.Keep, progress, _running.Token)
                 : bus.Purge(plan.Entity, plan.Shelf, batch.Keep, progress, _running.Token));
             done = outcome.Done;
             return outcome;

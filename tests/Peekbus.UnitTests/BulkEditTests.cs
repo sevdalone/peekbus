@@ -165,7 +165,7 @@ public sealed class BulkEditTests
         var shown = await bus.Peek(failed, Shelf.DeadLetters, 0, 1000, default);
         var stock = ActionPlan.OtherTargets(failed, all).Single(t => t.Name == "stock");
         Assert.DoesNotContain(ActionPlan.OtherTargets(failed, all), t => t.Name == "billing.failed" || t.Kind == EntityKind.Topic);
-        var outcome = await bus.ResendDeadLetters(failed, [shown[0].Key], ResendOptions.Default with { Target = stock }, new Progress<int>(), default);
+        var outcome = await bus.Resend(failed, Shelf.DeadLetters, [shown[0].Key], ResendOptions.Default with { Target = stock }, new Progress<int>(), default);
         Assert.Equal(new BatchOutcome(1, 0, 0, ""), outcome);
         Assert.Equal("order-1", Assert.Single(server.Line.Queues["stock"]).Properties.MessageId);
     }

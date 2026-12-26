@@ -210,7 +210,7 @@ public sealed class AuditTests : IDisposable
         var failed = await Failed(bus);
         var shown = await bus.Peek(failed, Shelf.DeadLetters, 0, 10, default);
         server.Line.Queues["billing.failed"].RemoveAt(0);
-        Assert.Equal(new BatchOutcome(0, 1, 0, ""), await bus.DeleteDeadLetters(failed, [shown[0].Key], new Quiet(), default));
+        Assert.Equal(new BatchOutcome(0, 1, 0, ""), await bus.Delete(failed, Shelf.DeadLetters, [shown[0].Key], new Quiet(), default));
         Assert.Single(server.Line.Queues["billing.failed"]);
     }
 

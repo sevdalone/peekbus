@@ -21,16 +21,16 @@ public sealed class GuardedBus(IBus inner, WriteLock writeLock) : IBus
     public Task<IReadOnlyList<BusMessage>?> PeekBack(BusEntity entity, Shelf shelf, long beforeSequence, int count, CancellationToken cancel) =>
         inner.PeekBack(entity, shelf, beforeSequence, count, cancel);
 
-    public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
+    public Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
     {
         writeLock.Demand();
-        return inner.ResendDeadLetters(entity, sequences, options, progress, cancel);
+        return inner.Resend(entity, shelf, sequences, options, progress, cancel);
     }
 
-    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel)
+    public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel)
     {
         writeLock.Demand();
-        return inner.DeleteDeadLetters(entity, sequences, progress, cancel);
+        return inner.Delete(entity, shelf, sequences, progress, cancel);
     }
 
     public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, IProgress<int> progress, CancellationToken cancel)
@@ -51,10 +51,10 @@ public sealed class GuardedBus(IBus inner, WriteLock writeLock) : IBus
         return inner.CancelScheduled(target, sequences, cancel);
     }
 
-    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)
+    public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)
     {
         writeLock.Demand();
-        return inner.DeleteDeadLetters(entity, sequences, keep, progress, cancel);
+        return inner.Delete(entity, shelf, sequences, keep, progress, cancel);
     }
 
     public Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)

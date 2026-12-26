@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net.Security;
+using System.Net.Sockets;
 using Azure;
 using Azure.Core;
 using Azure.Core.Amqp;
@@ -21,6 +23,8 @@ public sealed class AzureBus : IBus
     private const int EmptyReadLimit = 3;
     private static readonly TimeSpan ReceiveWait = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PatientWait = TimeSpan.FromSeconds(20);
+    private const int MessagePort = 5671;
+    private static readonly TimeSpan PortWait = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SessionWait = TimeSpan.FromSeconds(10);
 
     private const int MostReaders = 64;
@@ -42,8 +46,8 @@ public sealed class AzureBus : IBus
         if (isEmulator) _pace.Lift();
     }
 
-    public static AzureBus FromConnectionString(string connectionString) =>
-        FromConnectionString(RefuseInClear(connectionString), EmulatorAdministration(connectionString));
+    public static AzureBus FromConnectionString(string connectionString, bool usesWebSockets = false) =>
+        FromConnectionString(RefuseInClear(connectionString), EmulatorAdministration(connectionString), usesWebSockets);
 
     public static string RefuseInClear(string connectionString)
     {
@@ -53,19 +57,23 @@ public sealed class AzureBus : IBus
         throw new FormatException("This connection string turns encryption off, which is only for the emulator on this computer. Remove UseDevelopmentEmulator=true to connect safely.");
     }
 
-    public static AzureBus FromConnectionString(string connectionString, string administrationConnectionString) =>
-        new(new ServiceBusClient(connectionString), new ServiceBusAdministrationClient(administrationConnectionString, Administration()), IsEmulator(connectionString));
+    public static AzureBus FromConnectionString(string connectionString, string administrationConnectionString, bool usesWebSockets = false) =>
+        new(new ServiceBusClient(connectionString, Messaging(usesWebSockets && !IsEmulator(connectionString))), new ServiceBusAdministrationClient(administrationConnectionString, Administration()), IsEmulator(connectionString));
+
+    private static ServiceBusClientOptions Messaging(bool usesWebSockets) => new() { TransportType = usesWebSockets ? ServiceBusTransportType.AmqpWebSockets : ServiceBusTransportType.AmqpTcp };
+
+    public static bool IsInAzure(string host) => Places.Any(p => host.EndsWith(p, StringComparison.OrdinalIgnoreCase));
 
     public static void RefuseOtherHost(string host)
     {
-        if (!Places.Any(p => host.EndsWith(p, StringComparison.OrdinalIgnoreCase)) || !host.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.'))
+        if (!IsInAzure(host) || !host.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.'))
             throw new FormatException("This isn’t a Service Bus address. Type the namespace name, or its full address ending in .servicebus.windows.net.");
     }
 
-    public static AzureBus FromCredential(string host, TokenCredential credential)
+    public static AzureBus FromCredential(string host, TokenCredential credential, bool usesWebSockets = false)
     {
         RefuseOtherHost(host);
-        return new(new ServiceBusClient(host, credential), new ServiceBusAdministrationClient(host, credential, Administration()), false);
+        return new(new ServiceBusClient(host, credential, Messaging(usesWebSockets)), new ServiceBusAdministrationClient(host, credential, Administration()), false);
     }
 
     private static bool IsEmulator(string connectionString) => connectionString.Split(';').Select(part => part.Split('=', 2))
@@ -89,11 +97,34 @@ public sealed class AzureBus : IBus
         return string.Join(';', parts);
     }
 
+    internal bool UsesWebSockets => _client.TransportType == ServiceBusTransportType.AmqpWebSockets;
+
     public bool IsSlowed(bool countsToo) => _pace.IsSlowed(countsToo);
 
     public async Task Check(CancellationToken cancel)
     {
         await foreach (var _ in _admin.GetQueuesAsync(cancel)) break;
+    }
+
+    public Task<bool> ReachesMessages(CancellationToken cancel) =>
+        _isEmulator || UsesWebSockets ? Task.FromResult(true) : IsOpen(_client.FullyQualifiedNamespace, MessagePort, PortWait, cancel);
+
+    internal static async Task<bool> IsOpen(string host, int port, TimeSpan patience, CancellationToken cancel)
+    {
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        waiting.CancelAfter(patience);
+        try
+        {
+            using var line = new TcpClient();
+            await line.ConnectAsync(host, port, waiting.Token);
+            await using var secure = new SslStream(line.GetStream());
+            await secure.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, waiting.Token);
+            return true;
+        }
+        catch (Exception blocked) when (blocked is SocketException or IOException or System.Security.Authentication.AuthenticationException or OperationCanceledException && !cancel.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     public async Task<IReadOnlyList<BusEntity>> ListEntities(IProgress<Listing>? progress, CancellationToken cancel)
@@ -310,7 +341,7 @@ public sealed class AzureBus : IBus
         }
     }
 
-    public Task<BatchOutcome> ResendDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
+    public Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
         Sweep(entity, sequences, entity.IsPartitioned || options.Target is { IsPartitioned: true }, progress, async (receiver, matched) =>
         {
             await _pace.Take(matched.Sum(Credits) + matched.Count, cancel);
@@ -326,7 +357,7 @@ public sealed class AzureBus : IBus
             return await CompleteAll(receiver, matched);
         }, cancel);
 
-    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) =>
+    public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) =>
         Sweep(entity, sequences, false, progress, async (receiver, matched) =>
         {
             await _pace.Take(matched.Count, cancel);
@@ -334,7 +365,7 @@ public sealed class AzureBus : IBus
             return left == 0 ? 0 : throw new InvalidOperationException($"Service Bus kept {left} of these messages. Refresh and try again.");
         }, cancel);
 
-    public Task<BatchOutcome> DeleteDeadLetters(BusEntity entity, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) =>
+    public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) =>
         Sweep(entity, sequences, false, progress, async (receiver, matched) =>
         {
             await _pace.Take(matched.Count, cancel);
