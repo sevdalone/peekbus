@@ -262,6 +262,12 @@ A dead letter from a subscription goes back to its topic, because Service Bus ca
 
 If Peekbus loses the connection between sending a message and removing the dead letter, the message can be in both places. The result says how many are affected.
 
+### Try a few first
+
+When you resend more than 10 messages, tick **Resend 5 first, then wait for me** in the review. Peekbus sends the five oldest and shows whether they still wait or came back as dead letters. Then choose **Resend the other …**, or **Stop** to leave the rest where they are.
+
+Peekbus follows them in a Service Bus queue or subscription. For a topic you picked yourself, a partitioned queue and RabbitMQ it can't, so check your app before you go on. If your app moves failed messages to a queue of its own, look there too.
+
 ### Resend slowly
 
 An app that has just recovered can fail again when thousands of messages arrive at once. When you resend more than 10 messages, the review offers a **Speed**: 50, 10, 5 or 1 a second. It says how long that takes.

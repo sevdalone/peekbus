@@ -939,6 +939,8 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     public IReadOnlyList<BusMessage> Chosen() => [.. Rows.Where(r => r.IsChecked).Select(r => r.Message)];
 
+    public string IdOf(long key) => _all.Find(r => r.Message.Key == key)?.Message.MessageId is { } id && _all.Count(r => r.Message.MessageId == id) == 1 ? id : "";
+
     public string? EditOf(long key) => WholeEditOf(key)?.Body;
 
     public MessageEdit? WholeEditOf(long key) => Entity is { } entity ? _edits.GetValueOrDefault((Place(entity, Shelf), key)) : null;

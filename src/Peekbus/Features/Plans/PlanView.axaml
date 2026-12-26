@@ -36,6 +36,7 @@
             <ComboBox x:Name="SpeedBox" Height="34" HorizontalAlignment="Stretch" ItemsSource="{Binding Speeds}" SelectedItem="{Binding Speed}" TextSearch.TextBinding="{Binding Name, DataType={x:Type vm:ResendSpeed}}" AutomationProperties.Name="Speed">
               <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ResendSpeed"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="{Binding Name}" /><TextBlock Text="{Binding Note}" Classes="muted" /></StackPanel></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
+            <CheckBox x:Name="FewFirst" IsChecked="{Binding StartsWithFew}" Content="{Binding FewLabel}" ToolTip.Tip="Peekbus shows whether they come back. Then you send the rest, or stop." />
             <TextBlock Text="Watch the dead letters while it runs. If they come back, choose Stop." Classes="muted wrap" IsVisible="{Binding HasSpeedNote}" />
           </StackPanel>
           <CheckBox IsChecked="{Binding KeepIds}" IsVisible="{Binding Plan.CanKeepIds}" Content="Keep the original message IDs" ToolTip.Tip="Off by default: each copy gets a new ID" />
@@ -43,7 +44,8 @@
           <TextBlock x:Name="NoCopy" Text="Peekbus can’t keep a copy here, because reading this queue uses up its messages’ deliveries." Classes="muted wrap" IsVisible="{Binding RefusesCopy}" />
           <StackPanel Spacing="6" IsVisible="{Binding Plan.NeedsTypedCount}"><TextBlock Text="{Binding CountPrompt}" Classes="strong" /><TextBox x:Name="CountBox" Width="140" HorizontalAlignment="Left" Text="{Binding TypedCount}" AutomationProperties.Name="{Binding CountPrompt}" /></StackPanel>
         </StackPanel>
-        <StackPanel Spacing="8" IsVisible="{Binding IsRunning}"><ProgressBar Value="{Binding Progress}" /><TextBlock Text="{Binding ProgressText}" Classes="mono muted" /></StackPanel>
+        <Border x:Name="FewNote" Classes="note" Classes.good="{Binding FewAreFine}" Classes.plain="{Binding !FewCameBack}" IsVisible="{Binding IsPaused}"><StackPanel Spacing="3"><TextBlock Text="The first messages are out" Classes="strong" /><TextBlock Text="{Binding FewText}" Classes="wrap" AutomationProperties.LiveSetting="Polite" /></StackPanel></Border>
+        <StackPanel Spacing="8" IsVisible="{Binding IsMoving}"><ProgressBar Value="{Binding Progress}" /><TextBlock Text="{Binding ProgressText}" Classes="mono muted" /></StackPanel>
         <Border Classes="note" Classes.good="{Binding IsClean}" IsVisible="{Binding IsDone}"><TextBlock Text="{Binding ResultText}" Classes="wrap" /></Border>
       </StackPanel>
     </ScrollViewer>
@@ -53,7 +55,8 @@
           <Button x:Name="CancelButton" Command="{Binding CloseCommand}" Content="Cancel" />
           <Button Grid.Column="2" x:Name="RunButton" Classes.primary="{Binding IsSafe}" Classes.destroy="{Binding IsDangerous}" Command="{Binding RunCommand}"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="{Binding RunIcon}" Size="14" /><TextBlock Text="{Binding RunLabel}" /></StackPanel></Button>
         </Grid>
-        <Button Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsRunning}" />
+        <Button Command="{Binding StopCommand}" Content="Stop" HorizontalAlignment="Left" IsVisible="{Binding IsRunning}" />
+        <Button x:Name="ContinueButton" Classes="primary" HorizontalAlignment="Right" Command="{Binding ContinueCommand}" IsVisible="{Binding IsPaused}"><StackPanel Orientation="Horizontal" Spacing="7"><s:Icon Kind="{Binding ContinueIcon}" Size="14" /><TextBlock Text="{Binding ContinueLabel}" /></StackPanel></Button>
         <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding IsDone}"><Button x:Name="SendAgainButton" Command="{Binding SendAgainCommand}" Content="Send again" IsVisible="{Binding MaySendAgain}" /><Button x:Name="RestButton" Command="{Binding SendRestCommand}" Content="Import the rest" IsVisible="{Binding HasRest}" /><Button Grid.Column="2" x:Name="DoneButton" Command="{Binding CloseCommand}" Content="Done" /></Grid>
       </Panel>
     </Border>

@@ -51,6 +51,13 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
         ? [new PlanStep(queue.Name, "queue, forwards everything it gets", Messages(count)), new PlanStep(queue.ForwardsTo, "receives the messages", $"{count:N0} more")]
         : [new PlanStep(queue.Name, "active messages", !isExact || queue.MayHoldMore(Shelf.Active) ? $"{count:N0} more" : $"{queue.Active:N0} to {queue.Active + count:N0}")];
 
+    public BusEntity? Arrival(IReadOnlyList<BusEntity> all)
+    {
+        var place = Target ?? Entity;
+        if (place.Forwards) place = all.FirstOrDefault(e => e.Kind != EntityKind.Subscription && e.Name.Equals(place.ForwardsTo, StringComparison.OrdinalIgnoreCase));
+        return place is null or { IsRabbit: true } or { Kind: EntityKind.Topic } or { Forwards: true } or { IsPartitioned: true } ? null : place;
+    }
+
     public static IReadOnlyList<BusEntity> OtherTargets(BusEntity entity, IReadOnlyList<BusEntity> all) => [.. Targets(all).Where(t => t.Name != entity.SendTarget)];
 
     public static IReadOnlyList<BusEntity> Targets(IReadOnlyList<BusEntity> all)

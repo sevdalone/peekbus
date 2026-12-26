@@ -119,6 +119,8 @@ public sealed record ResendOptions(bool KeepMessageIds, IReadOnlyDictionary<long
     public BusEntity? Target { get; init; }
     public IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>> EditedProperties { get; init; } = new Dictionary<long, IReadOnlyDictionary<string, string>>();
     public int PerSecond { get; init; }
+    public IReadOnlyDictionary<long, string> NewIds { get; init; } = new Dictionary<long, string>();
+    public string IdFor(long sequence, string original) => KeepMessageIds ? original : NewIds.TryGetValue(sequence, out var id) ? id : Guid.NewGuid().ToString("N");
     public static ResendOptions Default { get; } = new(false, new Dictionary<long, string>());
 }
 

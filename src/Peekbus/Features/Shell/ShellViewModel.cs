@@ -620,7 +620,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if ((Messages.Entity?.Key == done.Plan.Entity.Key || done.Plan.Action == PlanAction.Import && Messages.Entity?.SendTarget == done.Plan.Entity.SendTarget) && await Messages.Reload(true) && await Messages.Whole) Messages.ForgetMissingEdits();
     }
 
-    public bool PausesCounts => Plan is { IsRunning: true, PerSecond: 0 };
+    public bool PausesCounts => Plan is { IsRunning: true, PerSecond: 0, IsPaused: false };
 
     public Task RefreshCounts() => _refresh is { IsCompleted: false } running ? running : _refresh = ReadCounts();
 
@@ -1037,6 +1037,9 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             TakesFocus = Plan is null && !_isLateReview,
             KeepIds = Plan?.KeepIds ?? false,
+            StartsWithFew = Plan is { IsReviewing: true, StartsWithFew: true },
+            Arrival = plan.Arrival(_entities),
+            IdOf = key => Messages.IdOf(key),
             PerSecond = Plan is { IsReviewing: true } last ? last.PerSecond : 0,
             IsProduction = IsProduction,
             KeepsCopy = Plan is { IsReviewing: true, KeepsCopy: true },

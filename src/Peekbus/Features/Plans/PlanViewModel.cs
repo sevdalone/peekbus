@@ -33,12 +33,28 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
 
     private CancellationTokenSource _running = new();
     private long _ignoreUntil;
+    private TaskCompletionSource<bool> _answer = new();
 
     [ObservableProperty]
     private bool _keepIds;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSpeedNote))]
     private ResendSpeed? _speed = plan.Action == PlanAction.Resend ? ResendSpeed.For(plan.Count).FirstOrDefault() : null;
+
+    [ObservableProperty]
+    private bool _startsWithFew;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsMoving)), NotifyCanExecuteChangedFor(nameof(ContinueCommand))]
+    private bool _isPaused;
+
+    [ObservableProperty]
+    private string _fewText = "";
+
+    [ObservableProperty]
+    private bool _fewCameBack;
+
+    [ObservableProperty]
+    private bool _fewAreFine;
 
     [ObservableProperty]
     private bool _isProduction;
@@ -49,7 +65,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCommand))]
     private string _typedCount = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsReviewing)), NotifyCanExecuteChangedFor(nameof(RunCommand))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsReviewing), nameof(IsMoving)), NotifyCanExecuteChangedFor(nameof(RunCommand))]
     private bool _isRunning;
 
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCommand)), NotifyPropertyChangedFor(nameof(IsHeld), nameof(ShownHold))]
@@ -89,6 +105,13 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public bool OffersSpeeds => Speeds.Count > 0;
     public bool HasSpeedNote => PerSecond > 0;
     public int PerSecond { get => Speed?.PerSecond ?? 0; init => Speed = Speeds.FirstOrDefault(s => s.PerSecond == value) ?? Speeds.FirstOrDefault(); }
+    public BusEntity? Arrival { get; init; }
+    public Func<long, string> IdOf { get; init; } = _ => "";
+    public TimeSpan LooksEvery { get; init; } = TimeSpan.FromSeconds(5);
+    public bool IsMoving => IsRunning && !IsPaused;
+    public string FewLabel => $"Resend {FirstFew.Count} first, then wait for me";
+    public string ContinueLabel => IsLocked ? writeLock.UnlockLabel : $"Resend the other {plan.Count - FirstFew.Count:N0}";
+    public string ContinueIcon => IsLocked ? writeLock.UnlockIcon : "send";
     public bool IsHeld => ShownHold.Length > 0;
     public string ShownHold => plan.HoldReason.Length > 0 ? plan.HoldReason : HoldReason;
     public int DoneCount { get; private set; }
@@ -152,6 +175,8 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         OnPropertyChanged(nameof(IsSafe));
         OnPropertyChanged(nameof(RunLabel));
         OnPropertyChanged(nameof(RunIcon));
+        OnPropertyChanged(nameof(ContinueLabel));
+        OnPropertyChanged(nameof(ContinueIcon));
         RunCommand.NotifyCanExecuteChanged();
     }
 
@@ -170,11 +195,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         }
         if (IsLocked)
         {
-            _ignoreUntil = Environment.TickCount64 + RepeatGuard;
-            writeLock.Open();
-            LockChanged();
-            if (writeLock.IsBarred) SettingsAsked?.Invoke();
-            else Unlocked?.Invoke();
+            Unlock();
             return;
         }
         IsRunning = true;
@@ -188,7 +209,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         {
             Finish(await (plan.Action switch
             {
-                PlanAction.Resend => bus.Resend(plan.Entity, plan.Shelf, sequences, new ResendOptions(KeepIds, edits.Where(e => e.After is not null).ToDictionary(e => e.Sequence, e => e.After!)) { Target = plan.Target, PerSecond = PerSecond, EditedProperties = edits.Where(e => e.Properties.Count > 0).ToDictionary(e => e.Sequence, e => e.Properties) }, progress, _running.Token),
+                PlanAction.Resend => Resend(progress),
                 PlanAction.SendAgain => Copies!.SendAgain(bus, Batch!, plan.Entity, progress, _running.Token),
                 PlanAction.Import => ImportFile(progress),
                 _ when KeepsCopy && OffersCopy => RemoveKeepingCopy(progress),
@@ -204,6 +225,72 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         {
             IsRunning = false;
         }
+    }
+
+    private void Unlock()
+    {
+        _ignoreUntil = Environment.TickCount64 + RepeatGuard;
+        writeLock.Open();
+        LockChanged();
+        if (writeLock.IsBarred) SettingsAsked?.Invoke();
+        else Unlocked?.Invoke();
+    }
+
+    private Task<BatchOutcome> Send(IReadOnlyList<long> chosen, ResendOptions options, IProgress<int> progress) => bus.Resend(plan.Entity, plan.Shelf, chosen, options, progress, _running.Token);
+
+    private async Task<BatchOutcome> Resend(IProgress<int> progress)
+    {
+        var options = new ResendOptions(KeepIds, edits.Where(e => e.After is not null).ToDictionary(e => e.Sequence, e => e.After!)) { Target = plan.Target, PerSecond = PerSecond, EditedProperties = edits.Where(e => e.Properties.Count > 0).ToDictionary(e => e.Sequence, e => e.Properties) };
+        if (!StartsWithFew || !OffersSpeeds) return await Send(sequences, options, progress);
+        List<long> few = [.. sequences.Order().Take(FirstFew.Count)];
+        var ids = few.ToDictionary(s => s, s => KeepIds ? IdOf(s) : Guid.NewGuid().ToString("N"));
+        var watch = new FirstFew(bus, Arrival, ids.Values);
+        await watch.Prepare(_running.Token);
+        var first = await Send(few, options with { PerSecond = 0, NewIds = ids }, progress);
+        if (!first.IsClean) return first.Problem.Length > 0 ? first : first with { Problem = $"Peekbus stopped after the first {few.Count}, because not all of them went out as planned." };
+        if (!await MayGoOn(watch)) return first with { Problem = $"Stopped after the first {few.Count}." };
+        BatchOutcome rest;
+        try
+        {
+            rest = await Send([.. sequences.Except(few)], options, new Progress<int>(done => progress.Report(first.Done + done)));
+        }
+        catch (Exception failure) when (Friendly.Expected(failure) || failure is OperationCanceledException)
+        {
+            rest = new BatchOutcome(0, 0, 0, Friendly.Explain(failure));
+        }
+        return rest with { Done = first.Done + rest.Done };
+    }
+
+    private async Task<bool> MayGoOn(FirstFew few)
+    {
+        var answer = _answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stop = _running.Token.Register(() => answer.TrySetResult(false));
+        (FewText, FewCameBack, FewAreFine) = (few.Text, false, false);
+        IsPaused = true;
+        try
+        {
+            while (!answer.Task.IsCompleted)
+            {
+                await few.Look(_running.Token);
+                (FewText, FewCameBack, FewAreFine) = (few.Text, few.HasProblem, few.IsFine);
+                if (few.IsOver) break;
+                await Task.WhenAny(answer.Task, Task.Delay(LooksEvery));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        var goesOn = await answer.Task;
+        IsPaused = false;
+        return goesOn;
+    }
+
+    [RelayCommand(CanExecute = nameof(IsPaused))]
+    private void Continue()
+    {
+        if (Environment.TickCount64 < _ignoreUntil) return;
+        if (IsLocked) Unlock();
+        else _answer.TrySetResult(true);
     }
 
     private async Task<BatchOutcome> ImportFile(IProgress<int> progress)

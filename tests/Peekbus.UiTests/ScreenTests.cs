@@ -488,6 +488,35 @@ public class ScreenTests
     }
 
     [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task A_resend_can_start_with_a_few(string theme)
+    {
+        using var stage = await Stage.Sample(theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);
+        stage.Shell.Messages.CheckAll(true);
+        stage.Shell.PlanResend();
+        await stage.Settle();
+        stage.Shell.Plan!.StartsWithFew = true;
+        await stage.Settle();
+        stage.Shoot($"few-1-review-{theme}");
+        stage.Shell.PlanResend();
+        await stage.Settle();
+        var plan = stage.Shell.Plan!;
+        Assert.True(plan.StartsWithFew);
+        stage.Shell.ToggleLockCommand.Execute(null);
+        var run = plan.RunCommand.ExecuteAsync(null);
+        await stage.Until(() => plan.IsPaused && plan.FewText.Contains("waiting"));
+        await stage.Settle();
+        Assert.False(stage.Shell.PausesCounts);
+        stage.Shoot($"few-2-waiting-{theme}");
+        plan.FewText = "2 of 5 came back as dead letters.";
+        plan.FewCameBack = true;
+        await stage.Settle();
+        stage.Shoot($"few-3-back-{theme}");
+        await stage.Click(stage.Find<Button>("ContinueButton"));
+        await run;
+        Assert.Equal("214 messages resent", plan.Title);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
     public async Task A_resend_can_go_slowly_and_be_stopped(string theme)
     {
         using var stage = await Stage.Sample(theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);

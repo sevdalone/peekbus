@@ -957,7 +957,7 @@ public sealed class AzureBus : IBus
     private static ServiceBusMessage Copy(ServiceBusReceivedMessage original, ResendOptions options)
     {
         var copy = new ServiceBusMessage(original);
-        if (!options.KeepMessageIds) copy.MessageId = Guid.NewGuid().ToString("N");
+        if (!options.KeepMessageIds) copy.MessageId = options.IdFor(original.SequenceNumber, "");
         if (options.EditedBodies.TryGetValue(original.SequenceNumber, out var body)) copy.Body = BinaryData.FromBytes(Packed.Like(original.Body.ToMemory(), body));
         if (options.EditedProperties.TryGetValue(original.SequenceNumber, out var properties))
             foreach (var (name, value) in properties) copy.ApplicationProperties[name] = PropertyValue.Widen(original.ApplicationProperties.GetValueOrDefault(name), value);

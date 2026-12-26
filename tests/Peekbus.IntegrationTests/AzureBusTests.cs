@@ -232,6 +232,30 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task The_first_few_are_seen_coming_back()
+    {
+        var queue = await DeadQueue(12);
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 100, default);
+        var ids = dead.Take(5).ToDictionary(m => m.Sequence, _ => Guid.NewGuid().ToString("N"));
+        var few = new Peekbus.Features.Plans.FirstFew(bus, queue, ids.Values);
+        await few.Prepare(default);
+        Assert.Equal(new BatchOutcome(5, 0, 0, ""), await bus.Resend(queue, Shelf.DeadLetters, ids.Keys, ResendOptions.Default with { NewIds = ids }, Quiet, default));
+        await few.Look(default);
+        Assert.StartsWith("5 of 5 are still waiting", few.Text);
+        await using var client = emulator.Client();
+        await using var receiver = client.CreateReceiver(queue.Name);
+        for (var i = 0; i < 5; i++)
+        {
+            var message = await receiver.ReceiveMessageAsync(TimeSpan.FromSeconds(10));
+            if (i < 2) await receiver.DeadLetterMessageAsync(message);
+            else await receiver.CompleteMessageAsync(message);
+        }
+        await few.Look(default);
+        Assert.Equal(("2 of 5 came back as dead letters.", true, true, false), (few.Text, few.HasProblem, few.IsOver, few.IsFine));
+    }
+
+    [Fact]
     public async Task A_slow_resend_outlives_the_message_locks()
     {
         var name = Name("slow");

@@ -13,7 +13,7 @@ Peekbus is a free, open source desktop explorer for **Azure Service Bus** and **
 - **Watch messages arrive.** Turn on **Live** and new Service Bus messages show up in the open queue by themselves.
 - **See where it's heading.** A small line shows whether the open queue is growing or draining. Click it for a chart of dead letters and active messages since you connected.
 - **Fix them.** Edit a dead letter and resend it, delete it, or purge the queue. You review every change before it runs.
-- **Fix many at once.** Change a body field or a property in all selected messages, see every value before and after, and resend them to where they came from or to another queue. Slow it down, so an app that has just recovered isn’t flooded.
+- **Fix many at once.** Change a body field or a property in all selected messages, see every value before and after, and resend them to where they came from or to another queue. Try five first and see whether they come back, or slow it down, so an app that has just recovered isn’t flooded.
 - **Reach the hidden ones.** Read gzip bodies like any other. On Service Bus, also fix messages an app deferred, and those it sent in a transaction that never arrived.
 - **Compare two messages.** See which body lines, properties and details differ, side by side.
 - **Look up settings and rules.** See lock time, tries, expiry, forwarding, and the rules or bindings that decide which messages arrive.

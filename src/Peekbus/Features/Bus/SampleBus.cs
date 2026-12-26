@@ -208,7 +208,7 @@ public sealed class SampleBus : IBus
         Body = options.EditedBodies.TryGetValue(message.Sequence, out var edited) ? Encoding.UTF8.GetBytes(edited) : message.Body,
         PackedSize = !message.IsPacked ? 0 : edited is null ? message.PackedSize : Packed.Pack(Encoding.UTF8.GetBytes(edited)).Length,
         Subject = message.Subject,
-        MessageId = options.KeepMessageIds ? message.MessageId : Guid.NewGuid().ToString("N"),
+        MessageId = options.IdFor(message.Sequence, message.MessageId),
         CorrelationId = message.CorrelationId,
         SessionId = message.SessionId,
         ContentType = message.ContentType,
