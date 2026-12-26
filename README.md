@@ -8,12 +8,12 @@ Peekbus is a free, open source desktop explorer for **Azure Service Bus** and **
 
 ## What it does
 
-- **Find problems.** Dead letters are counted for every queue and subscription and grouped by error, or by any property or body field you choose. Search one queue, or look for an order ID in all of them.
+- **Find problems.** Dead letters are counted for every queue and subscription and grouped by error, or by any property or body field you choose. Search one queue, or look for an order ID in all of them. Save the searches you use often.
 - **Hear about new ones.** Peekbus tells you when dead letters pile up, also while you work in another app.
 - **Watch messages arrive.** Turn on **Live** and new Service Bus messages show up in the open queue by themselves.
 - **See where it's heading.** A small line shows whether the open queue is growing or draining. Click it for a chart of dead letters and active messages since you connected.
 - **Fix them.** Edit a dead letter and resend it, delete it, or purge the queue. You review every change before it runs.
-- **Fix many at once.** Change a field in all selected messages, see every value before and after, and resend them to where they came from or to another queue.
+- **Fix many at once.** Change a body field or a property in all selected messages, see every value before and after, and resend them to where they came from or to another queue.
 - **Compare two messages.** See which body lines, properties and details differ, side by side.
 - **Look up settings and rules.** See lock time, tries, expiry, forwarding, and the rules or bindings that decide which messages arrive.
 - **Undo a delete or purge.** Tick **Keep a copy for 7 days** in the review, and you can send those messages again later. The copies are encrypted and stay on your computer.
@@ -56,7 +56,7 @@ Running a broker in Docker? **Look in Docker** lists the RabbitMQ and Service Bu
 
 ### Azure Service Bus
 
-Paste a connection string, or sign in with a Microsoft account through your browser or the Azure CLI and pick a namespace from the list. You need Manage rights, or the **Azure Service Bus Data Owner** role.
+Paste a connection string, or sign in with a Microsoft account through your browser or the Azure CLI and pick a namespace from the list. You need Manage rights, or the **Azure Service Bus Data Owner** role. If your network blocks the usual port, Peekbus uses port 443.
 
 If your network blocks the usual Service Bus port, Peekbus uses port 443 instead.
 
