@@ -55,7 +55,7 @@ public sealed partial class ExportViewModel : ObservableObject
     public string SuggestName()
     {
         var name = string.Concat((_messages.Entity?.Key ?? "messages").Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '-')).Trim('.', '-');
-        return $"{(name.Length == 0 ? "messages" : name[..Math.Min(name.Length, 80)])}-{(_messages.IsDeadShelf ? "dead-letters" : "active")}-{_clock.GetLocalNow():yyyy-MM-dd-HHmm}";
+        return $"{(name.Length == 0 ? "messages" : name[..Math.Min(name.Length, 80)])}-{(_messages.Shelf switch { Shelf.Active => "active", Shelf.NotForwarded => "not-forwarded", _ => "dead-letters" })}-{_clock.GetLocalNow():yyyy-MM-dd-HHmm}";
     }
 
     public async Task Save(string path, ExportFormat format, IReadOnlyList<BusMessage> messages)

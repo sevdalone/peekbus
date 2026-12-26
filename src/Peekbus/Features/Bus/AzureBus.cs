@@ -173,10 +173,10 @@ public sealed class AzureBus : IBus
         if (entity.Kind == EntityKind.Queue)
         {
             var queue = (await _admin.GetQueueRuntimePropertiesAsync(entity.Name, cancel)).Value;
-            return entity with { Active = queue.ActiveMessageCount, DeadLetters = queue.DeadLetterMessageCount, Scheduled = queue.ScheduledMessageCount };
+            return entity with { Active = queue.ActiveMessageCount, DeadLetters = queue.DeadLetterMessageCount, NotForwarded = queue.TransferDeadLetterMessageCount, Scheduled = queue.ScheduledMessageCount };
         }
         var subscription = (await _admin.GetSubscriptionRuntimePropertiesAsync(entity.Topic, entity.Name, cancel)).Value;
-        return entity with { Active = subscription.ActiveMessageCount, DeadLetters = subscription.DeadLetterMessageCount };
+        return entity with { Active = subscription.ActiveMessageCount, DeadLetters = subscription.DeadLetterMessageCount, NotForwarded = subscription.TransferDeadLetterMessageCount };
     }
 
     private async Task FindTier(CancellationToken cancel)
@@ -202,7 +202,8 @@ public sealed class AzureBus : IBus
     {
         var active = await Peek(entity, Shelf.Active, 0, BusEntity.PeekedCountLimit, cancel);
         var dead = await Peek(entity, Shelf.DeadLetters, 0, BusEntity.PeekedCountLimit, cancel);
-        return entity with { Active = active.Count, DeadLetters = dead.Count, CountsByPeeking = true };
+        var stuck = entity.Forwards ? await Peek(entity, Shelf.NotForwarded, 0, BusEntity.PeekedCountLimit, cancel) : [];
+        return entity with { Active = active.Count, DeadLetters = dead.Count, NotForwarded = stuck.Count, CountsByPeeking = true };
     }
 
     private async Task<List<BusEntity>> ListQueues(CancellationToken cancel)
@@ -219,6 +220,7 @@ public sealed class AzureBus : IBus
             {
                 Active = count?.ActiveMessageCount ?? 0,
                 DeadLetters = count?.DeadLetterMessageCount ?? 0,
+                NotForwarded = count?.TransferDeadLetterMessageCount ?? 0,
                 Scheduled = count?.ScheduledMessageCount ?? 0,
                 RequiresSession = q.RequiresSession,
                 DetectsDuplicates = q.RequiresDuplicateDetection,
@@ -255,6 +257,7 @@ public sealed class AzureBus : IBus
             {
                 Active = count.ActiveMessageCount,
                 DeadLetters = count.DeadLetterMessageCount,
+                NotForwarded = count.TransferDeadLetterMessageCount,
                 RequiresSession = setting?.RequiresSession ?? false,
                 DetectsDuplicates = topic.RequiresDuplicateDetection,
                 IsPartitioned = topic.EnablePartitioning,
@@ -303,8 +306,8 @@ public sealed class AzureBus : IBus
         return items;
     }
 
-    public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) =>
-        _peekers.Use($"{shelf}:{entity.Key}", () => Receiver(entity, shelf, ServiceBusReceiveMode.PeekLock), receiver => Peek(receiver, fromSequence, count, cancel));
+    public Task<IReadOnlyList<BusMessage>> Peek(BusEntity entity, Shelf shelf, long fromSequence, int count, CancellationToken cancel) => entity.HidesMessages(shelf) ? Task.FromResult<IReadOnlyList<BusMessage>>([])
+        : _peekers.Use($"{shelf}:{entity.Key}", () => Receiver(entity, shelf, ServiceBusReceiveMode.PeekLock), receiver => Peek(receiver, fromSequence, count, cancel));
 
     private async Task<IReadOnlyList<BusMessage>> Peek(ServiceBusReceiver receiver, long fromSequence, int count, CancellationToken cancel)
     {
@@ -343,7 +346,7 @@ public sealed class AzureBus : IBus
     }
 
     public Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel) =>
-        Sweep(entity, sequences, entity.IsPartitioned || options.Target is { IsPartitioned: true }, progress, async (receiver, matched) =>
+        Sweep(entity, shelf, sequences, entity.IsPartitioned || options.Target is { IsPartitioned: true }, progress, async (receiver, matched) =>
         {
             await _pace.Take(matched.Sum(Credits) + matched.Count, cancel);
             await using var sender = _client.CreateSender((options.Target ?? entity).SendTarget);
@@ -359,7 +362,7 @@ public sealed class AzureBus : IBus
         }, cancel);
 
     public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel) =>
-        Sweep(entity, sequences, false, progress, async (receiver, matched) =>
+        Sweep(entity, shelf, sequences, false, progress, async (receiver, matched) =>
         {
             await _pace.Take(matched.Count, cancel);
             var left = await CompleteAll(receiver, matched);
@@ -367,7 +370,7 @@ public sealed class AzureBus : IBus
         }, cancel);
 
     public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel) =>
-        Sweep(entity, sequences, false, progress, async (receiver, matched) =>
+        Sweep(entity, shelf, sequences, false, progress, async (receiver, matched) =>
         {
             await _pace.Take(matched.Count, cancel);
             await keep([.. matched.Select(Pack)]);
@@ -471,7 +474,7 @@ public sealed class AzureBus : IBus
     }
 
     private async Task<BatchOutcome> Sweep(
-        BusEntity entity, IReadOnlyCollection<long> sequences, bool byPartition, IProgress<int> progress,
+        BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, bool byPartition, IProgress<int> progress,
         Func<ServiceBusReceiver, IReadOnlyList<ServiceBusReceivedMessage>, Task<int>> act, CancellationToken cancel)
     {
         var wanted = sequences.ToHashSet();
@@ -479,8 +482,37 @@ public sealed class AzureBus : IBus
         var held = new List<ServiceBusReceivedMessage>();
         var (done, notRemoved, failures, unsure, problem) = (0, 0, 0, 0, "");
         var gate = new Lock();
-        await using var receiver = Receiver(entity, Shelf.DeadLetters, ServiceBusReceiveMode.PeekLock);
         try
+        {
+            if (shelf == Shelf.Active && entity.RequiresSession) await TakeFromSessions();
+            else
+            {
+                await using var receiver = Receiver(entity, shelf, ServiceBusReceiveMode.PeekLock);
+                try
+                {
+                    if (shelf != Shelf.Active) await TakeInOrder(receiver);
+                    if (MayGoOn()) await TakeDeferred(receiver, [.. (await FindDeferred(entity, shelf, wanted, cancel)).Select(d => d.Sequence)]);
+                }
+                finally
+                {
+                    await ReleaseAll(receiver, held);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (problem.Length == 0) problem = "Stopped before finishing.";
+        }
+        catch (Exception failure) when (failure is ServiceBusException or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+        {
+            if (problem.Length == 0) problem = FirstLine(failure);
+        }
+        if (unsure > 0) problem = $"{problem} Up to {Plans.ActionPlan.Messages(unsure)} may have gone out, so check for duplicates before you try again.";
+        return new BatchOutcome(done, problem.Length == 0 ? wanted.Count : 0, notRemoved, problem) { Unsure = unsure };
+
+        bool MayGoOn() => wanted.Count > 0 && problem.Length == 0;
+
+        async Task TakeInOrder(ServiceBusReceiver receiver)
         {
             while (wanted.Count > 0 && failures < FailuresBeforeStopping)
             {
@@ -496,61 +528,133 @@ public sealed class AzureBus : IBus
                 }
                 var matched = fresh.Where(m => wanted.Contains(m.SequenceNumber)).OrderBy(m => m.SequenceNumber).ToList();
                 held.AddRange(batch.Except(matched));
-                var chunks = byPartition ? matched.GroupBy(PartitionOf).SelectMany(ChunkBySize) : ChunkBySize(matched);
-                await Parallel.ForEachAsync(chunks, new ParallelOptions { MaxDegreeOfParallelism = byPartition ? 16 : 1 }, async (chunk, _) =>
+                await Act(receiver, matched);
+            }
+        }
+
+        async Task TakeDeferred(ServiceBusReceiver receiver, IReadOnlyList<long> deferred)
+        {
+            foreach (var part in deferred.Chunk(BatchSize))
+            {
+                if (failures >= FailuresBeforeStopping) return;
+                await _pace.Take(part.Length, cancel);
+                await Act(receiver, await ReceiveDeferred(receiver, part, cancel));
+            }
+        }
+
+        async Task TakeFromSessions()
+        {
+            foreach (var session in (await FindDeferred(entity, shelf, wanted, cancel)).GroupBy(d => d.Session))
+            {
+                if (failures >= FailuresBeforeStopping) return;
+                await using var receiver = await Session(entity, session.Key, cancel);
+                if (receiver is null)
+                {
+                    problem = $"Another app is using the session {session.Key}. Try again when it’s done.";
+                    return;
+                }
+                try
+                {
+                    await TakeDeferred(receiver, [.. session.Select(d => d.Sequence)]);
+                }
+                finally
+                {
+                    await ReleaseAll(receiver, held);
+                    held.Clear();
+                }
+            }
+        }
+
+        async Task Act(ServiceBusReceiver receiver, IReadOnlyList<ServiceBusReceivedMessage> matched)
+        {
+            var chunks = byPartition ? matched.GroupBy(PartitionOf).SelectMany(ChunkBySize) : ChunkBySize(matched);
+            await Parallel.ForEachAsync(chunks, new ParallelOptions { MaxDegreeOfParallelism = byPartition ? 16 : 1 }, async (chunk, _) =>
+            {
+                lock (gate)
+                {
+                    if (failures >= FailuresBeforeStopping || cancel.IsCancellationRequested)
+                    {
+                        held.AddRange(chunk);
+                        return;
+                    }
+                }
+                try
+                {
+                    var kept = await act(receiver, chunk);
+                    lock (gate)
+                    {
+                        notRemoved += kept;
+                        done += chunk.Count;
+                        foreach (var message in chunk) wanted.Remove(message.SequenceNumber);
+                        progress.Report(done);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    lock (gate) held.AddRange(chunk);
+                }
+                catch (Exception failure) when (failure is ServiceBusException or InvalidOperationException or UnauthorizedAccessException)
                 {
                     lock (gate)
                     {
-                        if (failures >= FailuresBeforeStopping || cancel.IsCancellationRequested)
-                        {
-                            held.AddRange(chunk);
-                            return;
-                        }
+                        failures = failure is CopyFailedException or UnsureSendException ? FailuresBeforeStopping : failures + 1;
+                        unsure += (failure as UnsureSendException)?.Count ?? 0;
+                        problem = FirstLine(failure);
+                        held.AddRange(chunk);
+                        foreach (var message in chunk) wanted.Remove(message.SequenceNumber);
                     }
-                    try
-                    {
-                        var kept = await act(receiver, chunk);
-                        lock (gate)
-                        {
-                            notRemoved += kept;
-                            done += chunk.Count;
-                            foreach (var message in chunk) wanted.Remove(message.SequenceNumber);
-                            progress.Report(done);
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        lock (gate) held.AddRange(chunk);
-                    }
-                    catch (Exception failure) when (failure is ServiceBusException or InvalidOperationException or UnauthorizedAccessException)
-                    {
-                        lock (gate)
-                        {
-                            failures = failure is CopyFailedException or UnsureSendException ? FailuresBeforeStopping : failures + 1;
-                            unsure += (failure as UnsureSendException)?.Count ?? 0;
-                            problem = FirstLine(failure);
-                            held.AddRange(chunk);
-                            foreach (var message in chunk) wanted.Remove(message.SequenceNumber);
-                        }
-                    }
-                });
-                cancel.ThrowIfCancellationRequested();
-            }
+                }
+            });
+            cancel.ThrowIfCancellationRequested();
         }
-        catch (OperationCanceledException)
+    }
+
+    private async Task<IReadOnlyList<(long Sequence, string Session)>> FindDeferred(BusEntity entity, Shelf shelf, IReadOnlySet<long> wanted, CancellationToken cancel)
+    {
+        var found = new List<(long, string)>();
+        await using var receiver = Receiver(entity, shelf, ServiceBusReceiveMode.PeekLock);
+        var next = -1L;
+        foreach (var sequence in wanted.Order().ToList())
         {
-            if (problem.Length == 0) problem = "Stopped before finishing.";
+            if (sequence < next) continue;
+            await _pace.Take(PeekSize, cancel);
+            var page = await receiver.PeekMessagesAsync(PeekSize, sequence, cancel);
+            _pace.Settle(PeekSize, page.Sum(Credits));
+            if (page.Count == 0) break;
+            found.AddRange(page.Where(m => m.State == ServiceBusMessageState.Deferred && wanted.Contains(m.SequenceNumber)).Select(m => (m.SequenceNumber, m.SessionId ?? "")));
+            next = page[^1].SequenceNumber + 1;
         }
-        catch (Exception failure) when (failure is ServiceBusException or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+        return found;
+    }
+
+    private static async Task<IReadOnlyList<ServiceBusReceivedMessage>> ReceiveDeferred(ServiceBusReceiver receiver, long[] sequences, CancellationToken cancel)
+    {
+        try
         {
-            if (problem.Length == 0) problem = FirstLine(failure);
+            return await receiver.ReceiveDeferredMessagesAsync(sequences, cancel);
         }
-        finally
+        catch (ServiceBusException missing) when (missing.Reason == ServiceBusFailureReason.MessageNotFound)
         {
-            await ReleaseAll(receiver, held);
+            if (sequences.Length == 1) return [];
+            var half = sequences.Length / 2;
+            return [.. await ReceiveDeferred(receiver, sequences[..half], cancel), .. await ReceiveDeferred(receiver, sequences[half..], cancel)];
         }
-        if (unsure > 0) problem = $"{problem} Up to {Plans.ActionPlan.Messages(unsure)} may have gone out, so check for duplicates before you try again.";
-        return new BatchOutcome(done, problem.Length == 0 ? wanted.Count : 0, notRemoved, problem) { Unsure = unsure };
+    }
+
+    private async Task<ServiceBusSessionReceiver?> Session(BusEntity entity, string id, CancellationToken cancel)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(SessionWait);
+        try
+        {
+            return entity.Kind == EntityKind.Subscription
+                ? await _client.AcceptSessionAsync(entity.Topic, entity.Name, id, cancellationToken: limit.Token)
+                : await _client.AcceptSessionAsync(entity.Name, id, cancellationToken: limit.Token);
+        }
+        catch (Exception busy) when (!cancel.IsCancellationRequested && busy is OperationCanceledException or ServiceBusException { Reason: ServiceBusFailureReason.SessionCannotBeLocked or ServiceBusFailureReason.ServiceTimeout })
+        {
+            return null;
+        }
     }
 
     public async Task<SendOutcome> Send(BusEntity target, Outgoing message, IReadOnlyList<DateTimeOffset?> times, IProgress<int> progress, CancellationToken cancel)
@@ -820,7 +924,7 @@ public sealed class AzureBus : IBus
         var options = new ServiceBusReceiverOptions
         {
             ReceiveMode = mode,
-            SubQueue = shelf == Shelf.DeadLetters ? SubQueue.DeadLetter : SubQueue.None,
+            SubQueue = shelf switch { Shelf.DeadLetters => SubQueue.DeadLetter, Shelf.NotForwarded => SubQueue.TransferDeadLetter, _ => SubQueue.None },
         };
         return entity.Kind == EntityKind.Subscription
             ? _client.CreateReceiver(entity.Topic, entity.Name, options)
@@ -862,6 +966,7 @@ public sealed class AzureBus : IBus
             ReplyToSessionId = message.ReplyToSessionId ?? "",
             To = message.To ?? "",
             ScheduledFor = message.State == ServiceBusMessageState.Scheduled ? message.ScheduledEnqueueTime : null,
+            IsDeferred = message.State == ServiceBusMessageState.Deferred,
             DeliveryCount = message.DeliveryCount,
             DeadLetterReason = message.DeadLetterReason ?? "",
             DeadLetterDescription = message.DeadLetterErrorDescription ?? "",

@@ -11,7 +11,7 @@ public sealed record MessageField(FieldSource Source, string Key)
     [
         ("subject", "Subject", m => m.IsSubjectOwn ? m.Subject : ""), ("messageId", "Message ID", m => m.MessageId), ("correlationId", "Correlation ID", m => m.CorrelationId), ("sessionId", "Session ID", m => m.SessionId),
         ("contentType", "Content type", m => m.ContentType), ("tries", "Tries", m => m.DeliveryCount.ToString()), ("reason", "Reason", m => m.DeadLetterReason), ("description", "Description", m => m.DeadLetterDescription),
-        ("replyTo", "Reply to", m => m.ReplyTo), ("to", "To", m => m.To), ("exchange", "Exchange", m => m.Exchange), ("routingKey", "Routing key", m => m.RoutingKey),
+        ("state", "State", m => m.State), ("replyTo", "Reply to", m => m.ReplyTo), ("to", "To", m => m.To), ("exchange", "Exchange", m => m.Exchange), ("routingKey", "Routing key", m => m.RoutingKey),
     ];
 
     public static MessageField Error { get; } = new(FieldSource.Error, "");

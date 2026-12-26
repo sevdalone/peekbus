@@ -19,7 +19,7 @@ public sealed record RemovedBatch(KeptBatch Batch, BusEntity? Target, string Pla
         if (batch.Header is not { } header) return new RemovedBatch(batch, null, "", "A copy that can’t be opened", when, kept, batch.Problem);
         var entity = header.Entity;
         var target = entities.Count == 0 ? entity : entities.FirstOrDefault(e => e.Kind == entity.Kind && e.Key == entity.Key);
-        var kind = header.Shelf == Shelf.DeadLetters ? "dead letter" : "active message";
+        var kind = header.Shelf switch { Shelf.Active when header.Action == PlanAction.Delete => "deferred message", Shelf.Active => "active message", Shelf.NotForwarded => "unforwarded message", _ => "dead letter" };
         var what = $"{batch.Saved:N0} {kind}{(batch.Saved == 1 ? "" : "s")} {(header.Action == PlanAction.Purge ? "purged" : "deleted")}";
         return new RemovedBatch(batch, target, entity.Key.Replace("/", " / "), what, when, kept, Effects(batch, entity, target, entities, now));
     }

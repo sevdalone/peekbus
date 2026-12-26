@@ -173,7 +173,7 @@ public sealed class FlowMapCanvas : Control
         var place = node.Entity;
         FormattedText? detail = null, more = null;
         if (place is not null && Traced?.TryGetValue(place.Key, out var shelf) == true)
-            detail = paint.Text(shelf == Shelf.DeadLetters ? "dead letter here" : "waiting here", shelf == Shelf.DeadLetters ? paint.Danger : paint.Accent, 12, FontWeight.SemiBold);
+            detail = paint.Text(shelf switch { Shelf.Active => "waiting here", Shelf.NotForwarded => "not forwarded", _ => "dead letter here" }, shelf != Shelf.Active ? paint.Danger : paint.Accent, 12, FontWeight.SemiBold);
         else if (place is { HoldsMessages: true })
         {
             if (place.DeadLetters > 0) detail = paint.Text($"{place.CountText(Shelf.DeadLetters)} dead", paint.Danger, 12, FontWeight.SemiBold);

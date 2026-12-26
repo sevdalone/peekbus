@@ -4,7 +4,7 @@ namespace Peekbus.Features.Bus;
 
 public enum EntityKind { Queue, Topic, Subscription }
 
-public enum Shelf { Active, DeadLetters }
+public enum Shelf { Active, DeadLetters, NotForwarded }
 
 public enum Broker { ServiceBus, RabbitMq }
 
@@ -16,6 +16,8 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
 
     public long Active { get; init; }
     public long DeadLetters { get; init; }
+    public long NotForwarded { get; init; }
+    public long Stuck => DeadLetters + NotForwarded;
     public long Scheduled { get; init; }
     public bool RequiresSession { get; init; }
     public bool DetectsDuplicates { get; init; }
@@ -50,7 +52,9 @@ public sealed record BusEntity(EntityKind Kind, string Name, string Topic = "")
     public bool Forwards => ForwardsTo.Length > 0;
     public string SendTarget => Kind == EntityKind.Subscription ? Topic : Name;
     public bool HoldsMessages => Kind != EntityKind.Topic && !IsBinding;
-    public long Count(Shelf shelf) => shelf == Shelf.Active ? Active : DeadLetters;
+    public long Count(Shelf shelf) => shelf switch { Shelf.Active => Active, Shelf.NotForwarded => NotForwarded, _ => DeadLetters };
+    public bool HidesMessages(Shelf shelf) => shelf == Shelf.Active && Forwards && !IsRabbit;
+    public bool MayMissForwards => !IsRabbit && HoldsMessages && (Forwards || NotForwarded > 0);
     public bool MayHoldMore(Shelf shelf) => CountsByPeeking && Count(shelf) >= PeekedCountLimit;
     private string Last(string name) => IsRabbit ? name : name[(name.LastIndexOf('/') + 1)..];
     public string CountText(Shelf shelf) => $"{Count(shelf):N0}{(MayHoldMore(shelf) ? "+" : "")}";
@@ -89,6 +93,8 @@ public sealed class BusMessage
     public string ReplyToSessionId { get; init; } = "";
     public string To { get; init; } = "";
     public DateTimeOffset? ScheduledFor { get; init; }
+    public bool IsDeferred { get; init; }
+    public string State => IsDeferred ? "Deferred" : ScheduledFor is not null ? "Scheduled" : "";
     public int DeliveryCount { get; init; }
     public string DeadLetterReason { get; init; } = "";
     public string DeadLetterDescription { get; init; } = "";

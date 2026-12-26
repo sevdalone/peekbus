@@ -348,7 +348,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task OpenAlert() => Alert is { } alert ? Open(_entities.FirstOrDefault(e => e.Key == alert.Worst.Key && e.Kind == alert.Worst.Kind) ?? alert.Worst, Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
+    private Task OpenAlert() => Alert is { } alert ? Open(_entities.FirstOrDefault(e => e.Key == alert.Worst.Key && e.Kind == alert.Worst.Kind) ?? alert.Worst, alert.Worst is { DeadLetters: 0, NotForwarded: > 0 } ? Shelf.NotForwarded : Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
 
     [RelayCommand]
     private void DismissCrash() => CrashPath = "";
@@ -563,7 +563,7 @@ public sealed partial class ShellViewModel : ObservableObject
         entry == _entries && Messages.Entity is null && _entities.Where(e => e.HoldsMessages).MaxBy(e => e.DeadLetters) is { DeadLetters: > 0 } worst
             ? Open(worst, Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
 
-    private static Shelf BestShelf(BusEntity entity) => entity.DeadLetters > 0 ? Shelf.DeadLetters : Shelf.Active;
+    private static Shelf BestShelf(BusEntity entity) => entity.DeadLetters > 0 ? Shelf.DeadLetters : entity.NotForwarded > 0 ? Shelf.NotForwarded : Shelf.Active;
 
     [RelayCommand]
     private void RemoveConnection()
@@ -612,7 +612,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (done is { Plan.Action: PlanAction.Resend, DoneCount: > 0 } && Messages.Entity?.Key == done.Plan.Entity.Key) Messages.EndBulk(true);
         if (done.IsClean && !isSendAgain)
         {
-            Messages.ForgetEdits(done.Plan.Entity, done.Sequences);
+            Messages.ForgetEdits(done.Plan.Entity, done.Plan.Shelf, done.Sequences);
             if (Messages.Entity?.Key == done.Plan.Entity.Key && Messages.Shelf == done.Plan.Shelf)
                 Messages.RemoveRows(done.Plan.Action == PlanAction.Purge ? [.. Messages.Rows.Select(r => r.Message.Key)] : done.Sequences);
         }
@@ -833,6 +833,9 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private Task ShowDeadLetters() => SwitchShelf(Shelf.DeadLetters);
 
+    [RelayCommand]
+    private Task ShowNotForwarded() => SwitchShelf(Shelf.NotForwarded);
+
     private Task SwitchShelf(Shelf shelf) =>
         Messages.Entity is { } entity && Messages.Shelf != shelf ? Open(entity, shelf, MessageFilter.None) : Task.CompletedTask;
 
@@ -856,7 +859,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _isOpeningByIntent = false;
         var place = Destination(entity);
         var opened = entity.IsBinding ? BestShelf(place) : shelf;
-        if (opened == Shelf.DeadLetters)
+        if (opened != Shelf.Active)
         {
             _watch.Seen(place.Key);
             Alert = _watch.Alert;
@@ -876,15 +879,19 @@ public sealed partial class ShellViewModel : ObservableObject
         RememberTick();
         if (Messages is not { CanChange: true, Entity: { } entity } || Messages.Targets() is not { Count: > 0 } targets) return;
         var messages = Messages.Chosen();
-        var others = ActionPlan.OtherTargets(entity, _entities);
-        var target = chosen.Length > 0 ? others.FirstOrDefault(t => t.Key == chosen) : null;
+        var shelf = Messages.Shelf;
+        var others = shelf == Shelf.NotForwarded ? ActionPlan.Targets(_entities) : ActionPlan.OtherTargets(entity, _entities);
+        var home = shelf == Shelf.NotForwarded ? ActionPlan.WhereTheyWereGoing(entity, others) : null;
+        if (shelf == Shelf.NotForwarded && home is null) others = ActionPlan.OtherTargets(entity, _entities);
+        var target = chosen.Length == 0 ? home : others.FirstOrDefault(t => t.Key == chosen);
         if (target is null && chosen.Length > 0)
         {
             Plan = null;
             return;
         }
-        var plan = target is not null ? ActionPlan.ResendTo(entity, messages, target, _entities)
-            : entity.IsRabbit ? ActionPlan.SendBack(entity, messages, _entities) : ActionPlan.Resend(entity, targets.Count, _entities);
+        var plan = target is not null && target.Name != entity.SendTarget ? ActionPlan.ResendTo(entity, messages, target, _entities, shelf, target == home)
+            : entity.IsRabbit ? ActionPlan.SendBack(entity, messages, _entities) : ActionPlan.Resend(entity, targets.Count, _entities, shelf) with { Target = target };
+        if (shelf == Shelf.Active) plan = plan.Including(ActionPlan.DeferredNote);
         IReadOnlyList<long> sent = target is not null ? [.. messages.Where(m => ActionPlan.MayArrive(m, target)).Select(m => m.Key)]
             : entity.IsRabbit ? ActionPlan.MayGoBack(messages, _entities) : targets;
         var edits = EditsFor(sent);
@@ -923,14 +930,15 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         RememberTick();
         if (Messages is { CanChange: true, Entity: { } entity } && Messages.Targets() is { Count: > 0 } targets)
-            Review(ActionPlan.Delete(entity, targets.Count).Including(NotLoaded()), targets);
+            Review(ActionPlan.Delete(entity, targets.Count, Messages.Shelf).Including(Messages.IsActiveShelf ? ActionPlan.DeferredNote : "").Including(NotLoaded()), targets);
     }
 
     [RelayCommand]
     private void PlanPurge()
     {
         if (Messages is { CanPurge: true, Entity: { } entity })
-            Review(ActionPlan.Purge(entity, Messages.Shelf).Including(Messages.HiddenCount > 0 ? $"This includes {ActionPlan.Messages(Messages.HiddenCount)} hidden by your filter." : ""), []);
+            Review(ActionPlan.Purge(entity, Messages.Shelf).Including(Messages.HiddenCount > 0 ? $"This includes {ActionPlan.Messages(Messages.HiddenCount)} hidden by your filter." : "")
+                .Including(Messages.DeferredCount is var deferred and > 0 ? $"{ActionPlan.Messages(deferred)} an app deferred {(deferred == 1 ? "stays" : "stay")}. Select {(deferred == 1 ? "it to delete it" : "them to delete them")}." : ""), []);
     }
 
     private void RememberTick()
@@ -997,8 +1005,12 @@ public sealed partial class ShellViewModel : ObservableObject
         Review(ActionPlan.Import(file, target, _entities), [], others: [.. targets.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)], file: file);
     }
 
-    private IReadOnlyList<ResendTarget> TargetsFor(BusEntity entity, IReadOnlyList<BusEntity> others)
+    private IReadOnlyList<ResendTarget> TargetsFor(ActionPlan plan, IReadOnlyList<BusEntity> others)
     {
+        var entity = plan.Entity;
+        if (plan.Shelf == Shelf.NotForwarded && ActionPlan.WhereTheyWereGoing(entity, others) is { } home)
+            return SameList([Choice(home) with { Note = "where they were going" }, .. others.Where(o => o != home).OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(o => o.Name == entity.SendTarget ? Choice(o) with { Note = "where they came from" } : Choice(o))]);
         List<ResendTarget> targets =
         [
             entity.IsRabbit ? new("", "Where they came from", "", "arrow-right") : new("", Plain.Show(entity.SendTarget), "where they came from", entity.Kind == EntityKind.Queue ? "inbox" : "waypoints"),
@@ -1024,7 +1036,7 @@ public sealed partial class ShellViewModel : ObservableObject
             Copies = _store.CopiesOf(connection),
             Batch = batch,
             File = file,
-            Targets = others is null ? [] : file is not null ? SameList([.. others.Select(Choice)]) : TargetsFor(plan.Entity, others),
+            Targets = others is null ? [] : file is not null ? SameList([.. others.Select(Choice)]) : TargetsFor(plan, others),
             HoldReason = plan.Action == PlanAction.Resend ? Messages.Bulk?.HoldReason ?? "" : "",
         };
         review.TargetChosen += key =>

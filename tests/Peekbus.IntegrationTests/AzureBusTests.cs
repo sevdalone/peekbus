@@ -248,6 +248,93 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.True(Packed.Is((await client.CreateReceiver(name).PeekMessageAsync()).Body));
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Deferred_messages_can_be_resent_and_deleted(bool hasSessions)
+    {
+        var name = Name("deferred");
+        await _admin.CreateQueueAsync(new CreateQueueOptions(name) { RequiresSession = hasSessions });
+        await using var client = new ServiceBusClient(emulator.Messaging);
+        await client.CreateSender(name).SendMessagesAsync(Enumerable.Range(0, 6).Select(i => new ServiceBusMessage($"body {i}") { MessageId = $"m{i}", SessionId = hasSessions ? $"s{i % 2}" : null }));
+        for (var i = 0; i < (hasSessions ? 2 : 1); i++)
+        {
+            await using ServiceBusReceiver receiver = hasSessions ? await client.AcceptSessionAsync(name, $"s{i}") : client.CreateReceiver(name);
+            for (var left = hasSessions ? 3 : 6; left > 0;)
+                foreach (var message in await receiver.ReceiveMessagesAsync(left, TimeSpan.FromSeconds(10)))
+                {
+                    left--;
+                    if (message.MessageId == "m5") await receiver.AbandonMessageAsync(message);
+                    else await receiver.DeferMessageAsync(message);
+                }
+        }
+        var queue = new BusEntity(EntityKind.Queue, name) { RequiresSession = hasSessions };
+        await using var bus = Bus();
+        var all = await bus.Peek(queue, Shelf.Active, 0, 10, default);
+        Assert.Equal(["m0", "m1", "m2", "m3", "m4"], all.Where(m => m.IsDeferred).Select(m => m.MessageId));
+        long Of(string id) => all.Single(m => m.MessageId == id).Sequence;
+        Assert.Equal((2, 2, ""), await bus.Delete(queue, Shelf.Active, [Of("m0"), Of("m1"), Of("m5"), 999_999], Quiet, default) is var gone ? (gone.Done, gone.NotFound, gone.Problem) : default);
+        var outcome = await bus.Resend(queue, Shelf.Active, [Of("m2"), Of("m3")], new ResendOptions(true, new Dictionary<long, string> { [Of("m2")] = "fixed" }), Quiet, default);
+        Assert.True(outcome.IsClean, outcome.ToString());
+        KeepCopies fails = _ => throw new CopyFailedException("The disk is full.");
+        Assert.Equal((0, "The disk is full."), await bus.Delete(queue, Shelf.Active, [Of("m4")], fails, Quiet, default) is var kept ? (kept.Done, kept.Problem) : default);
+        var after = await bus.Peek(queue, Shelf.Active, 0, 10, default);
+        Assert.Equal([("m2", "fixed", false), ("m3", "body 3", false), ("m4", "body 4", true), ("m5", "body 5", false)], after.Select(m => (m.MessageId, m.Text, m.IsDeferred)).Order());
+    }
+
+    [Fact]
+    public async Task A_deferred_dead_letter_can_be_deleted()
+    {
+        var queue = await DeadQueue(3);
+        await using (var client = new ServiceBusClient(emulator.Messaging))
+        await using (var receiver = client.CreateReceiver(queue.Name, new ServiceBusReceiverOptions { SubQueue = SubQueue.DeadLetter }))
+            await receiver.DeferMessageAsync(await receiver.ReceiveMessageAsync(TimeSpan.FromSeconds(10)));
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default);
+        Assert.Equal(1, dead.Count(m => m.IsDeferred));
+        Assert.Equal(new BatchOutcome(3, 0, 0, ""), await bus.Delete(queue, Shelf.DeadLetters, [.. dead.Select(m => m.Sequence)], Quiet, default));
+        Assert.Empty(await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default));
+    }
+
+    [Fact]
+    public async Task A_queue_that_forwards_does_not_stop_the_listing()
+    {
+        string[] names = [Name("from"), Name("to")];
+        await _admin.CreateQueueAsync(names[1]);
+        await _admin.CreateQueueAsync(new CreateQueueOptions(names[0]) { ForwardTo = names[1] });
+        await using var bus = Bus();
+        var from = (await bus.ListEntities(null, default)).Single(e => e.Name == names[0]);
+        Assert.Equal((names[1], true), (from.ForwardsTo, from.MayMissForwards));
+        Assert.Empty(await bus.Peek(from, Shelf.Active, 0, 10, default));
+        Assert.Empty(await bus.Peek(from, Shelf.NotForwarded, 0, 10, default));
+    }
+
+    [Fact]
+    public async Task Messages_that_could_not_be_forwarded_can_be_sent_on()
+    {
+        Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator puts these messages in the dead letters.");
+        string[] names = [Name("from"), Name("to")];
+        await _admin.CreateQueueAsync(names[1]);
+        await _admin.CreateQueueAsync(new CreateQueueOptions(names[0]) { ForwardTo = names[1] });
+        await _admin.DeleteQueueAsync(names[1]);
+        await using var client = new ServiceBusClient(emulator.Messaging);
+        await client.CreateSender(names[0]).SendMessagesAsync(Enumerable.Range(0, 3).Select(i => new ServiceBusMessage($"body {i}")));
+        await using var bus = Bus();
+        BusEntity? stuck = null;
+        for (var tries = 0; stuck is null && tries < 30; tries++)
+        {
+            await Task.Delay(1000);
+            stuck = (await bus.ListEntities(null, default)).FirstOrDefault(e => names.Contains(e.Name) && e.NotForwarded == 3);
+        }
+        Assert.True(stuck is not null, string.Join("; ", (await bus.ListEntities(null, default)).Where(e => names.Contains(e.Name)).Select(e => $"{e.Name} active {e.Active} dead {e.DeadLetters} stuck {e.NotForwarded}")));
+        var messages = await bus.Peek(stuck, Shelf.NotForwarded, 0, 10, default);
+        var end = new BusEntity(EntityKind.Queue, names[^1]);
+        await _admin.CreateQueueAsync(names[1]);
+        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Resend(stuck, Shelf.NotForwarded, [messages[0].Sequence], ResendOptions.Default with { Target = end }, Quiet, default));
+        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Delete(stuck, Shelf.NotForwarded, [messages[1].Sequence], Quiet, default));
+        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Purge(stuck, Shelf.NotForwarded, Quiet, default));
+        Assert.Equal("body 0", Assert.Single(await bus.Peek(end, Shelf.Active, 0, 10, default)).Text);
+        Assert.Empty(await bus.Peek(stuck, Shelf.NotForwarded, 0, 10, default));
+    }
+
     [Fact]
     public async Task Deleting_reports_messages_that_are_already_gone()
     {

@@ -76,7 +76,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         Document.Text = _original;
     }
 
-    private void UpdateEditable() => IsEditable = !_isPreview && Message is { IsEditable: true } && _messages is { CanChange: true, Bulk: null };
+    private void UpdateEditable() => IsEditable = !_isPreview && Message is { IsEditable: true } message && _messages.Bulk is null && _messages.MayChange(message);
 
     public void Preview(BusMessage message, string entity)
     {
@@ -140,6 +140,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         yield return new Fact("Error", message.DeadLetterReason.Length > 0 ? message.Error : "", false, true);
         yield return new Fact("Reason", message.DeadLetterReason != message.Error ? message.DeadLetterReason : "", false, false);
         yield return new Fact("Description", message.DeadLetterDescription, false, false);
+        if (message.IsDeferred) yield return new Fact("State", "Deferred. An app set it aside to pick up later by its sequence number", false, false);
         if (message.ScheduledFor is { } time) yield return new Fact("Scheduled", $"{time.ToLocalTime():MMM d, HH:mm:ss}, not delivered yet", false, false);
         else if (message.IsTimed) yield return new Fact(message.RoutingKey.Length + message.Exchange.Length == 0 ? "Enqueued" : message.DeadLetterReason.Length > 0 ? "Failed" : "Sent", $"{message.Enqueued.ToLocalTime():MMM d, HH:mm:ss}, {Ago(DateTimeOffset.Now - message.Enqueued)}", false, false);
         if (message.IsCut) yield return new Fact("Body", $"Only the first {message.Body.Length / 1024} KB of {message.FullSize / 1024:N0} KB is shown", false, false);

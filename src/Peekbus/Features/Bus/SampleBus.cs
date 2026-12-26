@@ -6,7 +6,7 @@ namespace Peekbus.Features.Bus;
 
 public sealed class SampleBus : IBus
 {
-    private sealed record Shape(EntityKind Kind, string Name, string Topic, int Active, int Dead, string ForwardsTo);
+    private sealed record Shape(EntityKind Kind, string Name, string Topic, int Active, int Dead, string ForwardsTo, int NotForwarded = 0, int Deferred = 0);
 
     private static readonly Shape[] Shapes =
     [
@@ -14,7 +14,7 @@ public sealed class SampleBus : IBus
         new(EntityKind.Subscription, "billing", "orders", 38, 214, ""),
         new(EntityKind.Subscription, "inventory", "orders", 0, 0, "pick-and-pack"),
         new(EntityKind.Subscription, "email-receipts", "orders", 0, 0, "receipt-email"),
-        new(EntityKind.Subscription, "audit", "orders", 5, 0, ""),
+        new(EntityKind.Subscription, "audit", "orders", 5, 0, "", 0, 2),
         new(EntityKind.Topic, "payments", "", 0, 0, ""),
         new(EntityKind.Subscription, "ledger", "payments", 4, 12, ""),
         new(EntityKind.Subscription, "receipts", "payments", 0, 0, "receipt-email"),
@@ -22,7 +22,7 @@ public sealed class SampleBus : IBus
         new(EntityKind.Subscription, "labels", "shipments", 0, 0, "label-printing"),
         new(EntityKind.Subscription, "tracking", "shipments", 0, 0, "webhook-out"),
         new(EntityKind.Topic, "customers", "", 0, 0, ""),
-        new(EntityKind.Subscription, "crm-sync", "customers", 0, 0, "webhook-out"),
+        new(EntityKind.Subscription, "crm-sync", "customers", 0, 0, "webhook-out", 3),
         new(EntityKind.Queue, "payment-capture", "", 6, 41, ""),
         new(EntityKind.Queue, "refunds", "", 0, 0, ""),
         new(EntityKind.Queue, "pick-and-pack", "", 12, 0, ""),
@@ -54,18 +54,20 @@ public sealed class SampleBus : IBus
         foreach (var shape in Shapes.Where(s => s.Kind != EntityKind.Topic))
         {
             var key = shape.Topic.Length > 0 ? $"{shape.Topic}/{shape.Name}" : shape.Name;
-            _messages[(key, Shelf.Active)] = Fill(shape.Active, now, Shelf.Active, shape.Name);
+            _messages[(key, Shelf.Active)] = Fill(shape.Active, now, Shelf.Active, shape.Name, shape.Deferred);
+            _messages[(key, Shelf.NotForwarded)] = Fill(shape.NotForwarded, now, Shelf.NotForwarded, shape.Name);
             _messages[(key, Shelf.DeadLetters)] = Fill(shape.Dead, now, Shelf.DeadLetters, shape.Name);
         }
     }
 
-    private static List<BusMessage> Fill(int count, DateTimeOffset now, Shelf shelf, string name) =>
-        [.. Enumerable.Range(0, count).Select(i => Make(i, count, now, shelf, name == PackingQueue))];
+    private static List<BusMessage> Fill(int count, DateTimeOffset now, Shelf shelf, string name, int deferred = 0) =>
+        [.. Enumerable.Range(0, count).Select(i => Make(i, count, now, shelf, name == PackingQueue, i >= count - deferred))];
 
-    private static BusMessage Make(int i, int count, DateTimeOffset now, Shelf shelf, bool isPacked)
+    private static BusMessage Make(int i, int count, DateTimeOffset now, Shelf shelf, bool isPacked, bool isDeferred)
     {
         var order = 70_000 + i * 7;
         var dead = shelf == Shelf.DeadLetters;
+        var stuck = shelf == Shelf.NotForwarded;
         var (type, description) = Errors[(i % 10) switch { 3 => 1, 7 => 2, _ => 0 }];
         var subject = (i % 6) switch { 2 => "OrderAmended", 4 => "OrderCancelled", _ => "OrderPlaced" };
         var body = $$"""
@@ -96,9 +98,10 @@ public sealed class SampleBus : IBus
             CorrelationId = $"{(uint)(i * 7919 + 48271) * 2654435761u:x8}",
             SessionId = $"customer-{2000 + i * 13 % 900}",
             ContentType = "application/json",
+            IsDeferred = isDeferred,
             DeliveryCount = dead ? 10 : 1,
-            DeadLetterReason = dead ? "MaxDeliveryCountExceeded" : "",
-            DeadLetterDescription = dead ? description : "",
+            DeadLetterReason = dead ? "MaxDeliveryCountExceeded" : stuck ? "ForwardToQuotaExceeded" : "",
+            DeadLetterDescription = dead ? description : stuck ? "The queue webhook-out was full" : "",
             Properties = dead
                 ? [new("ExceptionType", type), new("Source", "storefront"), new("Attempt-Host", "billing-worker-2")]
                 : [new("Source", "storefront")],
@@ -134,7 +137,7 @@ public sealed class SampleBus : IBus
             {
                 var entity = new BusEntity(s.Kind, s.Name, s.Topic) { ForwardsTo = s.ForwardsTo };
                 return entity.HoldsMessages
-                    ? entity with { Active = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is null), Scheduled = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is not null), DeadLetters = _messages[(entity.Key, Shelf.DeadLetters)].Count }
+                    ? entity with { Active = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is null), Scheduled = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is not null), DeadLetters = _messages[(entity.Key, Shelf.DeadLetters)].Count, NotForwarded = _messages[(entity.Key, Shelf.NotForwarded)].Count }
                     : entity;
             })];
             return Task.FromResult(entities);
@@ -161,7 +164,7 @@ public sealed class SampleBus : IBus
 
     public async Task<BatchOutcome> Resend(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, ResendOptions options, IProgress<int> progress, CancellationToken cancel)
     {
-        var taken = Take(entity, sequences);
+        var taken = Take(entity, shelf, sequences);
         lock (_gate)
             foreach (var receiver in options.Target is { } target ? ReceiversOf(target) : Receivers(entity))
                 foreach (var message in taken)
@@ -194,20 +197,20 @@ public sealed class SampleBus : IBus
 
     public Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, IProgress<int> progress, CancellationToken cancel)
     {
-        var taken = Take(entity, sequences);
+        var taken = Take(entity, shelf, sequences);
         progress.Report(taken.Count);
         return Task.FromResult(new BatchOutcome(taken.Count, sequences.Count - taken.Count, 0, ""));
     }
 
     public async Task<BatchOutcome> Delete(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)
     {
-        await Keep(entity, Shelf.DeadLetters, m => sequences.Contains(m.Sequence), keep);
+        await Keep(entity, shelf, m => MayTake(m, shelf) && sequences.Contains(m.Sequence), keep);
         return await Delete(entity, shelf, sequences, progress, cancel);
     }
 
     public async Task<BatchOutcome> Purge(BusEntity entity, Shelf shelf, KeepCopies keep, IProgress<int> progress, CancellationToken cancel)
     {
-        await Keep(entity, shelf, m => m.ScheduledFor is null, keep);
+        await Keep(entity, shelf, MayPurge, keep);
         return await Purge(entity, shelf, progress, cancel);
     }
 
@@ -250,14 +253,17 @@ public sealed class SampleBus : IBus
         return Task.FromResult(new SentAgain([.. Enumerable.Range(0, messages.Count)], ""));
     }
 
-    private List<BusMessage> Take(BusEntity entity, IReadOnlyCollection<long> sequences)
+    private static bool MayPurge(BusMessage message) => message is { ScheduledFor: null, IsDeferred: false };
+
+    private static bool MayTake(BusMessage message, Shelf shelf) => shelf != Shelf.Active || message.IsDeferred;
+
+    private List<BusMessage> Take(BusEntity entity, Shelf shelf, IReadOnlyCollection<long> sequences)
     {
         var wanted = sequences.ToHashSet();
         lock (_gate)
         {
-            var shelf = _messages[(entity.Key, Shelf.DeadLetters)];
-            var taken = shelf.Where(m => wanted.Contains(m.Sequence)).ToList();
-            shelf.RemoveAll(m => wanted.Contains(m.Sequence));
+            var taken = _messages[(entity.Key, shelf)].Where(m => MayTake(m, shelf) && wanted.Contains(m.Sequence)).ToList();
+            _messages[(entity.Key, shelf)].RemoveAll(taken.Contains);
             return taken;
         }
     }
@@ -266,7 +272,7 @@ public sealed class SampleBus : IBus
     {
         lock (_gate)
         {
-            var count = _messages[(entity.Key, shelf)].RemoveAll(m => m.ScheduledFor is null);
+            var count = _messages[(entity.Key, shelf)].RemoveAll(m => MayPurge(m));
             progress.Report(count);
             return Task.FromResult(new BatchOutcome(count, 0, 0, ""));
         }

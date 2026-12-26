@@ -39,7 +39,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
         "entity":{"type":"string","description":"A queue name, or topic/subscription."}
         """;
     private const string ShelfChoice = """
-        "shelf":{"type":"string","enum":["dead_letters","active"],"description":"Which messages to read. Default dead_letters."}
+        "shelf":{"type":"string","enum":["dead_letters","active","not_forwarded"],"description":"Which messages to read. Default dead_letters. not_forwarded holds messages Service Bus could not pass on, which Azure calls transfer dead letters."}
         """;
 
     public static IReadOnlyList<BusTool> All { get; } =
@@ -122,8 +122,8 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
     {
         var filter = asked.Text("filter");
         var found = (await SessionFor(asked).Entities(cancel))
-            .Where(e => e.Key.Contains(filter, StringComparison.OrdinalIgnoreCase) && (!asked.Flag("only_with_dead_letters") || e.DeadLetters > 0))
-            .OrderByDescending(e => e.DeadLetters).ThenBy(e => e.Key, StringComparer.OrdinalIgnoreCase).ToList();
+            .Where(e => e.Key.Contains(filter, StringComparison.OrdinalIgnoreCase) && (!asked.Flag("only_with_dead_letters") || e.Stuck > 0))
+            .OrderByDescending(e => e.Stuck).ThenBy(e => e.Key, StringComparer.OrdinalIgnoreCase).ToList();
         return new JsonObject
         {
             ["total"] = found.Count,
@@ -138,6 +138,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
         {
             node["active"] = entity.Active;
             node["dead_letters"] = entity.DeadLetters;
+            if (entity.NotForwarded > 0) node["not_forwarded"] = entity.NotForwarded;
             if (entity.MayHoldMore(Shelf.Active) || entity.MayHoldMore(Shelf.DeadLetters)) node["counts_are_at_least"] = true;
         }
         if (entity.Forwards) node["forwards_to"] = entity.ForwardsTo;
@@ -199,6 +200,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
     {
         var node = new JsonObject { ["sequence"] = message.Sequence, ["enqueued"] = Time(message.Enqueued), ["delivery_count"] = message.DeliveryCount };
         if (message.ScheduledFor is { } time) node["scheduled_for"] = Time(time);
+        if (message.IsDeferred) node["state"] = "deferred";
         void Add(string name, string value)
         {
             if (value.Length > 0) node[name] = Cut(value, length);
@@ -266,7 +268,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
 
     private sealed class Arguments(JsonElement json)
     {
-        public Shelf Shelf => Text("shelf") is "active" ? Shelf.Active : Shelf.DeadLetters;
+        public Shelf Shelf => Text("shelf") switch { "active" => Shelf.Active, "not_forwarded" => Shelf.NotForwarded, _ => Shelf.DeadLetters };
         public string Text(string name) => Has(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()!.Trim() : "";
         public bool Flag(string name) => Has(name, out var value) && value.ValueKind == JsonValueKind.True;
 

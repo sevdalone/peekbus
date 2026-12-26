@@ -256,6 +256,20 @@ A dead letter from a subscription goes back to its topic, because Service Bus ca
 
 If Peekbus loses the connection between sending a message and removing the dead letter, the message can be in both places. The result says how many are affected.
 
+### Messages that weren’t forwarded
+
+A queue or subscription can pass its messages on to another queue or topic. When Service Bus can’t do that, for example because the destination is gone, turned off or full, it keeps the message in a separate place that Azure calls the transfer dead-letter queue. Peekbus shows it as the **Not forwarded** tab, on every queue and subscription that forwards. The number in the list on the left counts these messages too.
+
+**Resend** sends them straight to where they were going. Fix that queue or topic first. You can pick another destination in the review. Delete, purge, edit and export work as for dead letters.
+
+The **Active** tab of a queue that forwards is always empty, because Service Bus doesn’t let anyone read messages on their way.
+
+### Deferred messages
+
+An app can set a message aside and come back to it later by its sequence number. If the app loses that number, the message stays forever. Peekbus marks these messages as **Deferred** in the **Active** tab.
+
+Select one, or several that are all deferred, to edit, resend or delete them. A resent message arrives as a new one, and the app no longer finds the old one. **Purge all** leaves deferred messages alone. To see them together, group by **State**.
+
 ### Compressed messages
 
 Some apps compress message bodies with gzip. Peekbus unpacks them, so you can read, search, group, edit and compare them like any other message. The details say how large the body is compressed and unpacked. What you resend, copy or import goes out compressed again. Peekbus doesn't unpack a body that grows beyond 4 MB, isn't text, or was cut because it is too long. Other compression, such as Brotli, isn't recognised.
@@ -385,7 +399,7 @@ You can compare Service Bus with Service Bus, and RabbitMQ with RabbitMQ. Peekbu
 
 - Peekbus loads up to 50,000 messages of a queue by itself, or 256 MB of message bodies. Use **Load more** for the rest. A review says when messages are missing from it.
 - Searching everywhere reads up to 20,000 messages per tab and says so when it stops early.
-- Active messages can be read and purged, not edited or deleted one by one.
+- Active messages can be read and purged, not edited or deleted one by one, unless they are deferred.
 
 ## Sharing the namespace with your apps
 

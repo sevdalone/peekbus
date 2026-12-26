@@ -27,13 +27,14 @@ public sealed partial class MessageRow(BusMessage message, RowFields? fields = n
     public string Enqueued { get; } = message.ScheduledFor is { } time ? time.ToLocalTime().ToString(time.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss" : "MMM d, HH:mm")
         : !message.IsTimed ? "" : message.Enqueued.ToLocalTime().ToString(message.Enqueued.ToLocalTime().Date == DateTime.Today ? "HH:mm:ss.fff" : "MMM d, HH:mm");
     public bool IsScheduled => Message.ScheduledFor is not null;
+    public bool IsDeferred => Message.IsDeferred;
     public string Subject => Message.Subject.Length > 0 ? Shorten(Message.Subject) : "(no subject)";
     public string Id => Shorten(Message.MessageId);
     public string Error => Message.Error;
     public string ShownError => Shorten(Message.Error);
     public string Tries { get; } = message.DeliveryCount.ToString();
     public string Size { get; } = message.Size < 1024 ? $"{message.Size} B" : $"{message.Size / 1024.0:F1} KB";
-    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}{(IsNew ? ", new" : "")}{(fields is null ? "" : string.Concat(fields.Columns.Select((c, i) => $", {c.Label} {Cell(i)}")))}{(Bulk is { After.Length: > 0 } bulk ? $", {(bulk.Now.Length > 0 ? $"now {bulk.Now}, " : "")}after the edit {bulk.After}" : "")}";
+    public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}{(IsDeferred ? ", deferred" : "")}{(IsNew ? ", new" : "")}{(fields is null ? "" : string.Concat(fields.Columns.Select((c, i) => $", {c.Label} {Cell(i)}")))}{(Bulk is { After.Length: > 0 } bulk ? $", {(bulk.Now.Length > 0 ? $"now {bulk.Now}, " : "")}after the edit {bulk.After}" : "")}";
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Spoken))]
     private bool _isNew;
@@ -95,7 +96,8 @@ public sealed partial class MessagesViewModel : ObservableObject
     private const int MostLiveFailures = 3;
     private static readonly TimeSpan SlowAfter = TimeSpan.FromMilliseconds(200);
 
-    private readonly Dictionary<(string Entity, long Sequence), string> _edits = [];
+    private readonly Dictionary<(string Place, long Sequence), string> _edits = [];
+    private static string Place(BusEntity entity, Shelf shelf) => $"{shelf}:{entity.Key}";
     private readonly Dictionary<long, string?> _beforeBulk = [];
     private List<MessageRow> _all = [];
     private readonly RowFields _fields = new();
@@ -109,6 +111,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     private QueueViews? _views;
     private bool _showsAllChips;
     private bool _isCheckingMany;
+    private bool _areAllDeferred;
     private CancellationTokenSource _loading = new();
     private AvaloniaList<MessageRow> _rowList = [];
     private HashSet<long> _wasChecked = [];
@@ -118,10 +121,10 @@ public sealed partial class MessagesViewModel : ObservableObject
     private bool _mayUseDelivery;
     private MessageFilter _waitingFilter = MessageFilter.None;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(CanChange), nameof(CanSelect), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote), nameof(MayFollow), nameof(ShowsListBar))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(NotForwardedText), nameof(HasNotForwarded), nameof(NotForwardedTip), nameof(CanChange), nameof(CanSelect), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote), nameof(MayFollow), nameof(ShowsListBar))]
     private BusEntity? _entity;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(GroupLabel), nameof(GroupSpoken), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText), nameof(LiveTip))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(IsDeadTab), nameof(IsNotForwardedTab), nameof(HasNotForwarded), nameof(ShowsLiveNote), nameof(CanEditTogether), nameof(GroupLabel), nameof(GroupSpoken), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText), nameof(LiveTip), nameof(MayFollow), nameof(ShowsListBar))]
     private Shelf _shelf = Shelf.Active;
 
     [ObservableProperty]
@@ -130,7 +133,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty]
     private IReadOnlyList<ErrorChip> _chips = [];
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChange), nameof(ShowsLiveNote))]
     private MessageRow? _selected;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(EmptyTitle), nameof(EmptyText))]
@@ -181,7 +184,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     [ObservableProperty]
     private string _shownText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasChecked), nameof(CheckedText), nameof(AllChecked), nameof(ShowsChecked), nameof(CanEditTogether), nameof(CanCompareTwo))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasChecked), nameof(CheckedText), nameof(AllChecked), nameof(ShowsChecked), nameof(CanChange), nameof(ShowsLiveNote), nameof(CanEditTogether), nameof(CanCompareTwo))]
     private int _checkedCount;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsBulkEditing), nameof(ShowsChecked), nameof(CanEditTogether), nameof(CanCompareTwo))]
@@ -191,7 +194,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     public bool IsBulkEditing => Bulk is not null;
     public bool ShowsChecked => HasChecked && Bulk is null;
     public bool CanCompareTwo => CheckedCount == 2 && Bulk is null;
-    public bool CanEditTogether => CanChange && CheckedCount > 1 && Bulk is null;
+    public bool CanEditTogether => IsDeadShelf && CanChange && CheckedCount > 1 && Bulk is null;
 
     public bool HasEntity => Entity is not null;
     public bool HoldsMessages => Entity is { HoldsMessages: true };
@@ -212,8 +215,16 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string ActiveText => Entity?.CountText(Shelf.Active) ?? "0";
     public string DeadText => Entity?.CountText(Shelf.DeadLetters) ?? "0";
     public bool IsActiveShelf => Shelf == Shelf.Active;
-    public bool IsDeadShelf => Shelf == Shelf.DeadLetters;
-    public bool CanChange => IsDeadShelf && Entity is { HoldsMessages: true, MayFix: true };
+    public string NotForwardedText => Entity?.CountText(Shelf.NotForwarded) ?? "0";
+    public bool IsDeadShelf => Shelf != Shelf.Active;
+    public bool IsDeadTab => Shelf == Shelf.DeadLetters;
+    public bool IsNotForwardedTab => Shelf == Shelf.NotForwarded;
+    public bool HasNotForwarded => Entity?.MayMissForwards == true || IsNotForwardedTab;
+    public string NotForwardedTip => $"Messages Service Bus couldn’t pass on{(Entity is { Forwards: true } entity ? $" to {Plain.Show(entity.ForwardsTo)}" : "")}. Azure calls them transfer dead letters.";
+    public bool CanChange => Entity is { HoldsMessages: true, MayFix: true } && (IsDeadShelf || HasChecked && _areAllDeferred || !HasChecked && Selected is { IsDeferred: true });
+    public bool ShowsLiveNote => IsActiveShelf && !CanChange;
+    public int DeferredCount => IsActiveShelf ? _all.Count(r => r.IsDeferred) : 0;
+    public bool MayChange(BusMessage message) => Entity is { HoldsMessages: true, MayFix: true } && (IsDeadShelf || message.IsDeferred);
     public bool CanSelect => HoldsMessages;
     public bool HasDeadShelf => Entity?.OnlyShelf is not Shelf.Active;
     public bool HasActiveShelf => Entity?.OnlyShelf is not Shelf.DeadLetters;
@@ -246,15 +257,17 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string? Column2 => ColumnLabel(1);
     public string? Column3 => ColumnLabel(2);
     public bool HasLoaded => _all.Count > 0;
-    public bool MayFollow => Entity is { HoldsMessages: true, IsRabbit: false, IsPartitioned: false } && _tail.IsNumberedInOrder;
+    public bool MayFollow => Entity is { HoldsMessages: true, IsRabbit: false, IsPartitioned: false } entity && !entity.HidesMessages(Shelf) && _tail.IsNumberedInOrder;
     public bool ShowsListBar => HasLoaded || MayFollow;
     public string LiveSpoken => IsLive ? "Live is on. New messages show as they arrive" : "Live is off";
-    public string LiveTip => IsDeadShelf ? "Add new dead letters as they arrive (L)" : "Add new messages as they arrive (L). They stay in the list after your apps take them.";
+    public string LiveTip => IsNotForwardedTab ? "Add new messages that couldn’t be forwarded as they arrive (L)" : IsDeadShelf ? "Add new dead letters as they arrive (L)" : "Add new messages as they arrive (L). They stay in the list after your apps take them.";
     private string? ColumnLabel(int at) => at < _fields.Columns.Count ? _fields.Columns[at].Label : null;
     private bool IsChipOn => Chips.Any(c => c.IsOn);
-    public string EmptyTitle => Search.Length > 0 || IsChipOn ? "No messages match" : IsDeadShelf ? "No dead letters" : "No active messages";
+    public string EmptyTitle => Search.Length > 0 || IsChipOn ? "No messages match" : Entity?.HidesMessages(Shelf) == true ? "Messages don’t stay here" : IsNotForwardedTab ? "Nothing is stuck here" : IsDeadShelf ? "No dead letters" : "No active messages";
     public string EmptyText => Search.Length > 0 || IsChipOn ? "Clear the search or the filter above to see the rest."
+        : Entity is { } entity && entity.HidesMessages(Shelf) ? $"Service Bus passes them on to {Plain.Show(entity.ForwardsTo)}, and lets no one read them on the way."
         : IsLive && MayFollow ? "New messages show up here as they arrive."
+        : IsNotForwardedTab ? NotForwardedTip
         : IsDeadShelf ? "Messages that fail too often end up here." : "Messages show up here while they wait to be processed.";
     public string ActiveError => Chips.FirstOrDefault(c => c.IsOn)?.Error ?? "";
     public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet") + (IsCapped ? $". RabbitMQ hands out only the oldest {_all.Count:N0}" : "");
@@ -265,7 +278,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     public int HiddenCount => _all.Count - Rows.Count;
     public int EditCount => _edits.Count;
     public IReadOnlyDictionary<long, string> Edits =>
-        _edits.Where(e => e.Key.Entity == Entity?.Key).ToDictionary(e => e.Key.Sequence, e => e.Value);
+        _edits.Where(e => Entity is { } entity && e.Key.Place == Place(entity, Shelf)).ToDictionary(e => e.Key.Sequence, e => e.Value);
     private MessageFilter CurrentFilter => Chips.FirstOrDefault(c => c.IsOn) is { } on ? new(on.Error, Search, on.IsExact) { Field = _fields.Group, IsBlank = on.IsBlank } : new("", Search) { Field = _fields.Group };
 
     public void Attach(IBus? bus, QueueViews? views = null)
@@ -599,7 +612,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         if (rows.Count > 0) _tail.Took(rows[^1].Message.Sequence);
         foreach (var row in rows)
         {
-            row.IsEdited = Entity is { } entity && _edits.ContainsKey((entity.Key, row.Message.Key));
+            row.IsEdited = Entity is { } entity && _edits.ContainsKey((Place(entity, Shelf), row.Message.Key));
             row.IsChecked = _wasChecked.Contains(row.Message.Key);
             if (Bulk is not null) row.Bulk = row.IsChecked ? BulkRow.Waiting : BulkRow.NotSelected;
         }
@@ -818,7 +831,15 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     private void CountChecked()
     {
+        var areAllDeferred = Rows.Where(r => r.IsChecked).All(r => r.IsDeferred);
+        var hasTurned = areAllDeferred != _areAllDeferred;
+        _areAllDeferred = areAllDeferred;
         CheckedCount = Rows.Count(r => r.IsChecked);
+        if (hasTurned)
+        {
+            OnPropertyChanged(nameof(CanChange));
+            OnPropertyChanged(nameof(ShowsLiveNote));
+        }
         OnPropertyChanged(nameof(AllChecked));
         Bulk?.Follow([.. Rows.Where(r => r.IsChecked)]);
     }
@@ -863,9 +884,9 @@ public sealed partial class MessagesViewModel : ObservableObject
         if (Selected is { } row && CanSelect) row.IsChecked = !row.IsChecked;
     }
 
-    public void ForgetEdits(BusEntity entity, IEnumerable<long> sequences)
+    public void ForgetEdits(BusEntity entity, Shelf shelf, IEnumerable<long> sequences)
     {
-        foreach (var sequence in sequences) _edits.Remove((entity.Key, sequence));
+        foreach (var sequence in sequences) _edits.Remove((Place(entity, shelf), sequence));
     }
 
     public void RemoveRows(IReadOnlyCollection<long> sequences)
@@ -879,9 +900,9 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     public void ForgetMissingEdits()
     {
-        if (HasMore || !IsDeadShelf || Entity is not { } entity) return;
+        if (HasMore || Entity is not { } entity) return;
         var present = _all.Select(r => r.Message.Key).ToHashSet();
-        ForgetEdits(entity, [.. Edits.Keys.Where(s => !present.Contains(s))]);
+        ForgetEdits(entity, Shelf, [.. Edits.Keys.Where(s => !present.Contains(s))]);
     }
 
     public IReadOnlyList<long> Targets()
@@ -896,7 +917,7 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     public IReadOnlyList<BusMessage> Chosen() => [.. Rows.Where(r => r.IsChecked).Select(r => r.Message)];
 
-    public string? EditOf(long key) => Entity is { } entity ? _edits.GetValueOrDefault((entity.Key, key)) : null;
+    public string? EditOf(long key) => Entity is { } entity ? _edits.GetValueOrDefault((Place(entity, Shelf), key)) : null;
 
     public BulkEditViewModel? StartBulk()
     {
@@ -932,7 +953,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         {
             if (body is null) continue;
             if (!_beforeBulk.ContainsKey(key)) _beforeBulk[key] = EditOf(key);
-            _edits[(entity.Key, key)] = body;
+            _edits[(Place(entity, Shelf), key)] = body;
         }
         foreach (var row in _all) (row.Bulk, row.IsEdited) = (byKey.GetValueOrDefault(row.Message.Key)?.Row ?? BulkRow.NotSelected, EditOf(row.Message.Key) is not null);
         BulkApplied?.Invoke();
@@ -941,15 +962,15 @@ public sealed partial class MessagesViewModel : ObservableObject
     private void Restore(long key)
     {
         if (Entity is not { } entity || !_beforeBulk.Remove(key, out var before)) return;
-        if (before is null) _edits.Remove((entity.Key, key));
-        else _edits[(entity.Key, key)] = before;
+        if (before is null) _edits.Remove((Place(entity, Shelf), key));
+        else _edits[(Place(entity, Shelf), key)] = before;
     }
 
     public void Edit(long sequence, string? body)
     {
         if (Entity is null) return;
-        if (body is null) _edits.Remove((Entity.Key, sequence));
-        else _edits[(Entity.Key, sequence)] = body;
+        if (body is null) _edits.Remove((Place(Entity, Shelf), sequence));
+        else _edits[(Place(Entity, Shelf), sequence)] = body;
         if (_all.Find(r => r.Message.Key == sequence) is { } row) row.IsEdited = body is not null;
     }
 }

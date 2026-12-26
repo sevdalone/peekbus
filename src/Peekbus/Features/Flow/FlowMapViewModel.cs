@@ -126,7 +126,7 @@ public sealed partial class FlowMapViewModel(IBus bus, Action<BusEntity, Shelf, 
         if (search != _search) return;
         IsTracing = false;
         TraceStatus = found.Count == 0 ? $"“{text}”: {search.NothingText}"
-            : $"“{text}” is waiting in {(found.Count == 1 ? "1 place" : $"{found.Count} places")}: {string.Join(", ", found.Take(3).Select(f => $"{f.Key.Replace("/", " / ")}{(f.Value == Shelf.DeadLetters ? " (dead letter)" : "")}"))}{(found.Count > 3 ? " and more" : "")}.";
+            : $"“{text}” is waiting in {(found.Count == 1 ? "1 place" : $"{found.Count} places")}: {string.Join(", ", found.Take(3).Select(f => $"{f.Key.Replace("/", " / ")}{(f.Value switch { Shelf.DeadLetters => " (dead letter)", Shelf.NotForwarded => " (not forwarded)", _ => "" })}"))}{(found.Count > 3 ? " and more" : "")}.";
         if (found.Count == 1) Selected = Plan.Nodes.FirstOrDefault(n => n.Entity is { } entity && found.ContainsKey(entity.Key));
     }
 

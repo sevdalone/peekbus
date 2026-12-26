@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" xmlns:bus="using:Peekbus.Features.Bus" xmlns:tr="using:Peekbus.Features.Trends" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel" Classes.extra="{Binding Messages.HasColumns}" Classes.many="{Binding Messages.HasManyColumns}">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" xmlns:bus="using:Peekbus.Features.Bus" xmlns:tr="using:Peekbus.Features.Trends" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel" Classes.extra="{Binding Messages.HasColumns}" Classes.forwards="{Binding Messages.HasNotForwarded}" Classes.many="{Binding Messages.HasManyColumns}">
   <UserControl.Resources><Flyout x:Key="ExportFlyout" Placement="BottomEdgeAlignedRight" /><Flyout x:Key="FieldFlyout" Placement="BottomEdgeAlignedLeft" />
     <DataTemplate x:Key="RowTemplate" x:DataType="vm:MessageRow">
       <Grid ColumnDefinitions="48,Auto,118,*,Auto,Auto">
@@ -14,6 +14,7 @@
           <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource GoodSoft}" IsVisible="{Binding IsEdited}"><TextBlock Text="Edited" Classes="good" FontSize="12" /></Border>
           <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource Checked}" IsVisible="{Binding IsNew}" ToolTip.Tip="Arrived while Live was on"><TextBlock Text="New" FontSize="12" /></Border>
           <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource Hover}" IsVisible="{Binding IsScheduled}" ToolTip.Tip="Service Bus delivers this at the time shown"><TextBlock Text="Scheduled" FontSize="12" /></Border>
+          <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" CornerRadius="4" Padding="6,1" Background="{DynamicResource Hover}" IsVisible="{Binding IsDeferred}" ToolTip.Tip="An app set this aside to pick up later"><TextBlock Text="Deferred" FontSize="12" /></Border>
           <Panel><TextBlock Text="{Binding ShownError}" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding Id}" Classes="mono muted" TextTrimming="CharacterEllipsis" IsVisible="{Binding !Error.Length}" /></Panel>
         </DockPanel>
         </vm:CellsPanel>
@@ -31,7 +32,7 @@
       </Grid>
     </DataTemplate>
   </UserControl.Resources>
-  <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide, :is(UserControl).extra TextBlock.sequence, :is(UserControl).many TextBlock.figure"><Setter Property="IsVisible" Value="False" /></Style><Style Selector="ListBox#Table"><Setter Property="ItemTemplate" Value="{StaticResource RowTemplate}" /></Style><Style Selector="ListBox#Table.bulk"><Setter Property="ItemTemplate" Value="{StaticResource BulkRowTemplate}" /></Style>
+  <UserControl.Styles><Style Selector=":is(UserControl).narrow TextBlock.wide, :is(UserControl).narrow.forwards TextBlock.spare, :is(UserControl).extra TextBlock.sequence, :is(UserControl).many TextBlock.figure"><Setter Property="IsVisible" Value="False" /></Style><Style Selector=":is(UserControl).narrow.forwards Button.tab"><Setter Property="Margin" Value="0,0,10,0" /></Style><Style Selector="ListBox#Table"><Setter Property="ItemTemplate" Value="{StaticResource RowTemplate}" /></Style><Style Selector="ListBox#Table.bulk"><Setter Property="ItemTemplate" Value="{StaticResource BulkRowTemplate}" /></Style>
     <Style Selector="Border.value"><Setter Property="VerticalAlignment" Value="Center" /><Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="Margin" Value="0,0,10,0" /><Setter Property="Padding" Value="0,1" /><Setter Property="CornerRadius" Value="4" /></Style><Style Selector="Border.value.old"><Setter Property="Padding" Value="6,1" /><Setter Property="Background" Value="{DynamicResource DangerSoft}" /></Style><Style Selector="Border.value.new"><Setter Property="Padding" Value="6,1" /><Setter Property="Background" Value="{DynamicResource GoodSoft}" /></Style>
     <Style Selector=":is(UserControl).narrow Border#Selection Button"><Setter Property="Padding" Value="8,0" /></Style><Style Selector=":is(UserControl).narrow Button.crowded"><Setter Property="IsVisible" Value="False" /></Style></UserControl.Styles>
   <Panel>
@@ -48,18 +49,21 @@
         <Button Grid.Column="5" x:Name="NewMessageButton" Classes="small" Margin="6,0,0,0" Command="{Binding NewMessageCommand}" IsVisible="{Binding MayWrite}" ToolTip.Tip="{Binding NewMessageHint}" AutomationProperties.Name="New message"><StackPanel Orientation="Horizontal"><s:Icon Kind="pencil" Size="13" /><TextBlock Text="New message" Classes="wide" Margin="6,0,0,0" /></StackPanel></Button>
       </Grid>
       <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="18,6,18,0" IsVisible="{Binding !Messages.IsTopic}">
-        <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-          <Button x:Name="DeadTab" Classes="tab" IsVisible="{Binding Messages.HasDeadShelf}" Classes.on="{Binding Messages.IsDeadShelf}" Command="{Binding ShowDeadLettersCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="Dead letters" /><TextBlock Text="{Binding Messages.DeadText}" Classes="mono danger strong" /></StackPanel>
+        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto">
+          <Button x:Name="DeadTab" Classes="tab" AutomationProperties.Name="{Binding Messages.DeadText, StringFormat='Dead letters {0}'}" IsVisible="{Binding Messages.HasDeadShelf}" Classes.on="{Binding Messages.IsDeadTab}" Command="{Binding ShowDeadLettersCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="6"><StackPanel Orientation="Horizontal"><TextBlock Text="Dead" /><TextBlock Text=" letters" Classes="spare" /></StackPanel><TextBlock Text="{Binding Messages.DeadText}" Classes="mono danger strong" /></StackPanel>
           </Button>
           <Button Grid.Column="1" x:Name="ActiveTab" Classes="tab" IsVisible="{Binding Messages.HasActiveShelf}" Classes.on="{Binding Messages.IsActiveShelf}" Command="{Binding ShowActiveCommand}">
             <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="Active" /><TextBlock Text="{Binding Messages.ActiveText}" Classes="mono strong" /></StackPanel>
           </Button>
-          <Panel Grid.Column="2" x:Name="TrendPlace"><Button x:Name="TrendButton" Classes="small quiet" DataContext="{Binding Trend}" IsVisible="{Binding HasEnough, FallbackValue=False}" HorizontalAlignment="Left" Padding="8,0" Margin="-8,0,0,4" ToolTip.Tip="How the counts changed" AutomationProperties.Name="{Binding Spoken, FallbackValue=''}">
+          <Button Grid.Column="2" x:Name="NotForwardedTab" Classes="tab" IsVisible="{Binding Messages.HasNotForwarded}" Classes.on="{Binding Messages.IsNotForwardedTab}" Command="{Binding ShowNotForwardedCommand}" ToolTip.Tip="{Binding Messages.NotForwardedTip}">
+            <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="Not forwarded" /><TextBlock Text="{Binding Messages.NotForwardedText}" Classes="mono danger strong" /></StackPanel>
+          </Button>
+          <Panel Grid.Column="3" x:Name="TrendPlace"><Button x:Name="TrendButton" Classes="small quiet" DataContext="{Binding Trend}" IsVisible="{Binding HasEnough, FallbackValue=False}" HorizontalAlignment="Left" Padding="8,0" Margin="-8,0,0,4" ToolTip.Tip="How the counts changed" AutomationProperties.Name="{Binding Spoken, FallbackValue=''}">
           <StackPanel Orientation="Horizontal" Spacing="8"><Panel VerticalAlignment="Center"><tr:TrendLine Width="64" Height="18" Trend="{Binding}" Stroke="{DynamicResource Danger}" IsVisible="{Binding LeadsWithDead, FallbackValue=False}" /><tr:TrendLine Width="64" Height="18" Trend="{Binding}" ShowsActive="True" Stroke="{DynamicResource Accent}" IsVisible="{Binding LeadsWithActive, FallbackValue=False}" /></Panel><TextBlock Text="{Binding LeadText}" Classes="muted" VerticalAlignment="Center" /></StackPanel>
           <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><tr:TrendView /></Flyout></Button.Flyout>
         </Button></Panel>
-          <TextBox Grid.Column="3" x:Name="SearchBox" Text="{Binding Messages.Search}" PlaceholderText="Search messages" MaxWidth="260" MinWidth="72" x:FieldModifier="private" HorizontalAlignment="Right" Margin="0,0,0,6" AutomationProperties.Name="Search in messages">
+          <TextBox Grid.Column="4" x:Name="SearchBox" Text="{Binding Messages.Search}" PlaceholderText="Search messages" MaxWidth="260" MinWidth="72" x:FieldModifier="private" HorizontalAlignment="Right" Margin="0,0,0,6" AutomationProperties.Name="Search in messages">
             <TextBox.InnerLeftContent><s:Icon Kind="text-search" Size="14" Classes="muted" Margin="9,0,0,0" /></TextBox.InnerLeftContent>
           </TextBox>
         </Grid>

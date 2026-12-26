@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Headless;
 using Peekbus.Features.Ai;
 using Peekbus.Features.Flow;
@@ -455,6 +456,63 @@ public class ScreenTests
         await stage.Settle();
         Assert.Equal("Valid JSON, goes out compressed like the original", stage.Shell.Compose!.BodyNote);
         stage.Shoot($"packed-copy-{theme}");
+    }
+
+    [AvaloniaTheory, InlineData("light", 1440), InlineData("dark", 980)]
+    public async Task Messages_that_were_not_forwarded_have_their_own_tab(string theme, int width)
+    {
+        using var stage = await Stage.Sample(theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);
+        stage.Window.Width = width;
+        stage.Shell.Tree.Select(new BusEntity(EntityKind.Subscription, "crm-sync", "customers"));
+        await stage.Until(() => stage.Shell.Messages is { Title: "crm-sync", Rows.Count: 3 });
+        Assert.True(stage.Shell.Messages is { IsNotForwardedTab: true, IsDeadTab: false, CanChange: true });
+        stage.Shoot($"not-forwarded-{theme}");
+        var search = stage.Window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "SearchBox");
+        var place = stage.Window.GetVisualDescendants().OfType<Peekbus.Features.Messages.MessagesView>().Single();
+        Assert.True(search.TranslatePoint(new Point(search.Bounds.Width, 0), place)!.Value.X <= place.Bounds.Width);
+        stage.Shell.PlanResend();
+        await stage.Settle();
+        var plan = stage.Shell.Plan!;
+        Assert.Equal(("webhook-out", "where they were going", false), (plan.Target!.Name, plan.Target.Note, plan.HasTargetNote));
+        Assert.Equal(["customers / crm-sync", "webhook-out"], plan.Plan.Steps.Select(s => s.Title));
+        stage.Shoot($"not-forwarded-review-{theme}");
+        plan.Target = plan.Targets.Single(t => t.Note == "where they came from");
+        await stage.Settle();
+        Assert.Equal(("customers", "Not to webhook-out, where they were going"), (stage.Shell.Plan!.Target!.Name, stage.Shell.Plan.TargetNote));
+        stage.Shell.Plan.Close();
+        stage.Shell.ToggleLockCommand.Execute(null);
+        stage.Shell.PlanResend();
+        await stage.Shell.Plan!.RunCommand.ExecuteAsync(null);
+        await stage.Until(() => stage.Shell.Messages.Rows.Count == 2);
+        Assert.Equal("1 message resent", stage.Shell.Plan!.Title);
+    }
+
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task Deferred_messages_can_be_fixed_among_active_ones(string theme)
+    {
+        using var stage = await Stage.Sample(theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);
+        stage.Shell.Tree.Select(new BusEntity(EntityKind.Subscription, "audit", "orders"));
+        await stage.Until(() => stage.Shell.Messages is { Title: "audit", Rows.Count: 5 });
+        var messages = stage.Shell.Messages;
+        Assert.True(messages.Selected!.IsDeferred && stage.Shell.CanFix && stage.Shell.Inspector.IsEditable && !messages.ShowsLiveNote);
+        stage.Shoot($"deferred-{theme}");
+        messages.Selected = messages.Rows.First(r => !r.IsDeferred);
+        await stage.Settle();
+        Assert.True(messages.ShowsLiveNote && !stage.Shell.CanFix && !stage.Shell.Inspector.IsEditable);
+        stage.Shoot($"deferred-active-{theme}");
+        messages.CheckAll(true);
+        Assert.False(messages.CanChange);
+        messages.CheckAll(false);
+        foreach (var row in messages.Rows.Where(r => r.IsDeferred)) row.IsChecked = true;
+        Assert.True(messages is { CanChange: true, CanEditTogether: false });
+        stage.Shell.PlanDelete();
+        await stage.Settle();
+        Assert.Contains("An app set these aside", stage.Shell.Plan!.Plan.Caution);
+        stage.Shoot($"deferred-review-{theme}");
+        stage.Shell.ToggleLockCommand.Execute(null);
+        await stage.Shell.Plan.RunCommand.ExecuteAsync(null);
+        await stage.Until(() => messages.Rows.Count == 3);
+        Assert.DoesNotContain(messages.Rows, r => r.IsDeferred);
     }
 
     private static IReadOnlyList<BusEntity> LongNames()

@@ -90,7 +90,7 @@ public sealed partial class EntityTreeViewModel(AppFolder folder) : ObservableOb
     public void Show(IReadOnlyList<BusEntity> entities)
     {
         if (_entities.Count == 0)
-            foreach (var topic in entities.Where(e => e.Kind == EntityKind.Subscription && e.DeadLetters > 0)) _opened.Add(topic.Topic);
+            foreach (var topic in entities.Where(e => e.Kind == EntityKind.Subscription && e.Stuck > 0)) _opened.Add(topic.Topic);
         _entities = entities;
         Rebuild();
     }
@@ -144,14 +144,14 @@ public sealed partial class EntityTreeViewModel(AppFolder folder) : ObservableOb
             if (Filter.Length > 0 && matches.Count == 0 && !Matches(topic)) continue;
             topicCount++;
             var open = Filter.Length > 0 || _opened.Contains(topic.Name);
-            topics.Add(Row("topic", topic, Context(topic), open ? "chevron-down" : "chevron-right", 0, open ? 0 : children.Sum(c => c.DeadLetters), open ? 0 : children.Sum(c => c.Active)));
-            if (open) topics.AddRange(matches.Select(s => Row("topic", s, s.Route, "git-branch", 1, s.DeadLetters, s.Active)));
+            topics.Add(Row("topic", topic, Context(topic), open ? "chevron-down" : "chevron-right", 0, open ? 0 : children.Sum(c => c.Stuck), open ? 0 : children.Sum(c => c.Active)));
+            if (open) topics.AddRange(matches.Select(s => Row("topic", s, s.Route, "git-branch", 1, s.Stuck, s.Active)));
         }
         var queues = _entities.Where(e => e.Kind == EntityKind.Queue && Matches(e)).OrderByDescending(Weight).ThenBy(e => e.ShortName, StringComparer.OrdinalIgnoreCase)
-            .Select(q => Row("queue", q, Context(q), "inbox", 0, q.DeadLetters, q.Active)).ToList();
-        var attention = _entities.Count <= LargeNamespace || Filter.Length > 0 || !SortsByName ? [] : _entities.Where(e => e is { HoldsMessages: true, DeadLetters: > 0 })
-            .OrderByDescending(e => e.DeadLetters).ThenBy(e => e.Key, StringComparer.Ordinal).Take(AttentionLimit)
-            .Select(e => Row("attention", e, e.Kind == EntityKind.Subscription ? e.ShortTopic : Context(e), e.Kind == EntityKind.Subscription ? "git-branch" : "inbox", 0, e.DeadLetters, e.Active)).ToList();
+            .Select(q => Row("queue", q, Context(q), "inbox", 0, q.Stuck, q.Active)).ToList();
+        var attention = _entities.Count <= LargeNamespace || Filter.Length > 0 || !SortsByName ? [] : _entities.Where(e => e is { HoldsMessages: true, Stuck: > 0 })
+            .OrderByDescending(e => e.Stuck).ThenBy(e => e.Key, StringComparer.Ordinal).Take(AttentionLimit)
+            .Select(e => Row("attention", e, e.Kind == EntityKind.Subscription ? e.ShortTopic : Context(e), e.Kind == EntityKind.Subscription ? "git-branch" : "inbox", 0, e.Stuck, e.Active)).ToList();
         List<EntityRow> rows = [.. Section("Most dead letters", attention, 0), .. Section("Queues", queues, queues.Count), .. Section(_entities.Any(e => e.IsRabbit) ? "Exchanges" : "Topics", topics, topicCount)];
         FoundNothing = rows.Count == 0 && Filter.Length > 0;
         if (rows.Select(Shape).SequenceEqual(Rows.Select(Shape))) return;
@@ -189,7 +189,7 @@ public sealed partial class EntityTreeViewModel(AppFolder folder) : ObservableOb
 
     private long Weight(BusEntity entity) => Sort switch
     {
-        EntitySort.DeadLetters => entity.DeadLetters,
+        EntitySort.DeadLetters => entity.Stuck,
         EntitySort.Active => entity.Active,
         _ => 0,
     };

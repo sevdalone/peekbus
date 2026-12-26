@@ -23,6 +23,7 @@ public sealed partial class MessagesView : UserControl
         };
         DeadTab.SizeChanged += (_, _) => FitSearch();
         ActiveTab.SizeChanged += (_, _) => FitSearch();
+        NotForwardedTab.SizeChanged += (_, _) => FitSearch();
         Table.AddHandler(KeyDownEvent, OnTableKey, RoutingStrategies.Tunnel);
         Table.SelectionChanged += (_, _) =>
         {
@@ -68,12 +69,13 @@ public sealed partial class MessagesView : UserControl
 
     private void FitSearch()
     {
-        var tabs = new[] { DeadTab, ActiveTab }.Where(t => t.IsVisible).Sum(t => t.Bounds.Width + t.Margin.Left + t.Margin.Right);
+        var tabs = new[] { DeadTab, ActiveTab, NotForwardedTab }.Where(t => t.IsVisible).Sum(t => t.Bounds.Width + t.Margin.Left + t.Margin.Right);
         SearchBox.Width = Math.Clamp(Bounds.Width - SideMargins - tabs, 72, 260);
-        SearchBox.PlaceholderText = SearchBox.Width < RoomForFullHint ? "Search" : "Search messages";
+        SearchBox.PlaceholderText = SearchBox.Width switch { < RoomForHint => "Find", < RoomForFullHint => "Search", _ => "Search messages" };
     }
 
     private const double SideMargins = 40;
+    private const double RoomForHint = 90;
     private const double RoomForFullHint = 160;
     private readonly ExportView _export = new();
 

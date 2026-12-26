@@ -28,18 +28,18 @@ public sealed class LiveTail
     public void Counted(long count) => _counted = count;
 
     public async Task<Arrivals> ReadNew(IBus bus, BusEntity entity, Shelf shelf, IReadOnlyList<MessageRow> loaded, bool isWhole, CancellationToken cancel) =>
-        shelf == Shelf.Active ? new Arrivals(await ReadAfter(bus, entity, shelf, _last + 1, PagesAtOnce * IBus.QuickRead, cancel), Unknown) : await ReadDead(bus, entity, loaded, isWhole, cancel);
+        shelf == Shelf.Active ? new Arrivals(await ReadAfter(bus, entity, shelf, _last + 1, PagesAtOnce * IBus.QuickRead, cancel), Unknown) : await ReadDead(bus, entity, shelf, loaded, isWhole, cancel);
 
-    private async Task<Arrivals> ReadDead(IBus bus, BusEntity entity, IReadOnlyList<MessageRow> loaded, bool isWhole, CancellationToken cancel)
+    private async Task<Arrivals> ReadDead(IBus bus, BusEntity entity, Shelf shelf, IReadOnlyList<MessageRow> loaded, bool isWhole, CancellationToken cancel)
     {
         if (_checks++ % ChecksPerCount != 0) return new Arrivals([], _counted);
         var window = entity.CountsByPeeking ? EmulatorWindow : DeadWindow;
         var from = loaded.Count > window ? loaded[^window].Message.Sequence : isWhole || loaded.Count == 0 ? 0 : loaded[0].Message.Sequence;
         var known = loaded.TakeLast(window).Select(r => r.Message.Key).ToHashSet();
-        var count = (await bus.Recount(entity, cancel)).Count(Shelf.DeadLetters);
+        var count = (await bus.Recount(entity, cancel)).Count(shelf);
         if (count == _counted && !entity.CountsByPeeking) return new Arrivals([], count);
         var most = window + PagesAtOnce * IBus.QuickRead;
-        var read = await ReadAfter(bus, entity, Shelf.DeadLetters, from, most, cancel);
+        var read = await ReadAfter(bus, entity, shelf, from, most, cancel);
         return new Arrivals([.. read.Where(m => !known.Contains(m.Key))], read.Count < most ? count : Unknown);
     }
 

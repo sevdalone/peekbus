@@ -69,7 +69,7 @@ public sealed class DeadLetterWatch
         {
             if (!entity.HoldsMessages) continue;
             present.Add(entity.Key);
-            var now = entity.DeadLetters;
+            var now = entity.Stuck;
             var before = Settled(entity.Key, now);
             if (!_hasRead || !IsOn)
             {
