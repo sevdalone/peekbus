@@ -122,10 +122,10 @@ public sealed partial class MessagesViewModel : ObservableObject
     private bool _mayUseDelivery;
     private MessageFilter _waitingFilter = MessageFilter.None;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(NotForwardedText), nameof(HasNotForwarded), nameof(NotForwardedTip), nameof(CanChange), nameof(CanSelect), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote), nameof(MayFollow), nameof(ShowsListBar))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(HasEntity), nameof(IsTopic), nameof(HoldsMessages), nameof(ActiveText), nameof(DeadText), nameof(NotDeliveredText), nameof(HasNotDelivered), nameof(NotDeliveredTip), nameof(CanChange), nameof(CanSelect), nameof(HasDeadShelf), nameof(HasActiveShelf), nameof(TimeTitle), nameof(SequenceTitle), nameof(AskTitle), nameof(AskText), nameof(MayAsk), nameof(TopicText), nameof(FixNote), nameof(MayFollow), nameof(ShowsListBar))]
     private BusEntity? _entity;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(IsDeadTab), nameof(IsNotForwardedTab), nameof(HasNotForwarded), nameof(ShowsLiveNote), nameof(CanEditTogether), nameof(GroupLabel), nameof(GroupSpoken), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText), nameof(LiveTip), nameof(MayFollow), nameof(ShowsListBar))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsActiveShelf), nameof(IsDeadShelf), nameof(IsDeadTab), nameof(IsNotDeliveredTab), nameof(HasNotDelivered), nameof(ShowsLiveNote), nameof(CanEditTogether), nameof(GroupLabel), nameof(GroupSpoken), nameof(CanChange), nameof(FixNote), nameof(EmptyTitle), nameof(EmptyText), nameof(LiveTip), nameof(MayFollow), nameof(ShowsListBar))]
     private Shelf _shelf = Shelf.Active;
 
     [ObservableProperty]
@@ -216,12 +216,12 @@ public sealed partial class MessagesViewModel : ObservableObject
     public string ActiveText => Entity?.CountText(Shelf.Active) ?? "0";
     public string DeadText => Entity?.CountText(Shelf.DeadLetters) ?? "0";
     public bool IsActiveShelf => Shelf == Shelf.Active;
-    public string NotForwardedText => Entity?.CountText(Shelf.NotForwarded) ?? "0";
+    public string NotDeliveredText => Entity?.CountText(Shelf.NotDelivered) ?? "0";
     public bool IsDeadShelf => Shelf != Shelf.Active;
     public bool IsDeadTab => Shelf == Shelf.DeadLetters;
-    public bool IsNotForwardedTab => Shelf == Shelf.NotForwarded;
-    public bool HasNotForwarded => Entity?.MayMissForwards == true || IsNotForwardedTab;
-    public string NotForwardedTip => $"Messages Service Bus couldn’t pass on{(Entity is { Forwards: true } entity ? $" to {Plain.Show(entity.ForwardsTo)}" : "")}. Azure calls them transfer dead letters.";
+    public bool IsNotDeliveredTab => Shelf == Shelf.NotDelivered;
+    public bool HasNotDelivered => Entity?.NotDelivered > 0 || IsNotDeliveredTab;
+    public string NotDeliveredTip => "Messages an app sent from here in a transaction, which Service Bus couldn’t deliver. Azure calls them transfer dead letters.";
     public bool CanChange => Entity is { HoldsMessages: true, MayFix: true } && (IsDeadShelf || HasChecked && _areAllDeferred || !HasChecked && Selected is { IsDeferred: true });
     public bool ShowsLiveNote => IsActiveShelf && !CanChange;
     public int DeferredCount => IsActiveShelf ? _all.Count(r => r.IsDeferred) : 0;
@@ -261,14 +261,14 @@ public sealed partial class MessagesViewModel : ObservableObject
     public bool MayFollow => Entity is { HoldsMessages: true, IsRabbit: false, IsPartitioned: false } entity && !entity.HidesMessages(Shelf) && _tail.IsNumberedInOrder;
     public bool ShowsListBar => HasLoaded || MayFollow;
     public string LiveSpoken => IsLive ? "Live is on. New messages show as they arrive" : "Live is off";
-    public string LiveTip => IsNotForwardedTab ? "Add new messages that couldn’t be forwarded as they arrive (L)" : IsDeadShelf ? "Add new dead letters as they arrive (L)" : "Add new messages as they arrive (L). They stay in the list after your apps take them.";
+    public string LiveTip => IsNotDeliveredTab ? "Add new undelivered messages as they arrive (L)" : IsDeadShelf ? "Add new dead letters as they arrive (L)" : "Add new messages as they arrive (L). They stay in the list after your apps take them.";
     private string? ColumnLabel(int at) => at < _fields.Columns.Count ? _fields.Columns[at].Label : null;
     private bool IsChipOn => Chips.Any(c => c.IsOn);
-    public string EmptyTitle => Search.Length > 0 || IsChipOn ? "No messages match" : Entity?.HidesMessages(Shelf) == true ? "Messages don’t stay here" : IsNotForwardedTab ? "Nothing is stuck here" : IsDeadShelf ? "No dead letters" : "No active messages";
+    public string EmptyTitle => Search.Length > 0 || IsChipOn ? "No messages match" : Entity?.HidesMessages(Shelf) == true ? "Messages don’t stay here" : IsNotDeliveredTab ? "Nothing is stuck here" : IsDeadShelf ? "No dead letters" : "No active messages";
     public string EmptyText => Search.Length > 0 || IsChipOn ? "Clear the search or the filter above to see the rest."
         : Entity is { } entity && entity.HidesMessages(Shelf) ? $"Service Bus passes them on to {Plain.Show(entity.ForwardsTo)}, and lets no one read them on the way."
         : IsLive && MayFollow ? "New messages show up here as they arrive."
-        : IsNotForwardedTab ? NotForwardedTip
+        : IsNotDeliveredTab ? NotDeliveredTip
         : IsDeadShelf ? "Messages that fail too often end up here." : "Messages show up here while they wait to be processed.";
     public string ActiveError => Chips.FirstOrDefault(c => c.IsOn)?.Error ?? "";
     public string SortText => (IsNewestFirst ? "Newest first" : "Oldest first") + (!HasMore ? "" : _readsBack ? ". Older messages aren’t loaded yet" : ". Newer messages aren’t loaded yet") + (IsCapped ? $". RabbitMQ hands out only the oldest {_all.Count:N0}" : "");

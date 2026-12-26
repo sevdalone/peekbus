@@ -348,7 +348,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task OpenAlert() => Alert is { } alert ? Open(_entities.FirstOrDefault(e => e.Key == alert.Worst.Key && e.Kind == alert.Worst.Kind) ?? alert.Worst, alert.Worst is { DeadLetters: 0, NotForwarded: > 0 } ? Shelf.NotForwarded : Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
+    private Task OpenAlert() => Alert is { } alert ? Open(_entities.FirstOrDefault(e => e.Key == alert.Worst.Key && e.Kind == alert.Worst.Kind) ?? alert.Worst, alert.Worst is { DeadLetters: 0, NotDelivered: > 0 } ? Shelf.NotDelivered : Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
 
     [RelayCommand]
     private void DismissCrash() => CrashPath = "";
@@ -563,7 +563,7 @@ public sealed partial class ShellViewModel : ObservableObject
         entry == _entries && Messages.Entity is null && _entities.Where(e => e.HoldsMessages).MaxBy(e => e.DeadLetters) is { DeadLetters: > 0 } worst
             ? Open(worst, Shelf.DeadLetters, MessageFilter.None) : Task.CompletedTask;
 
-    private static Shelf BestShelf(BusEntity entity) => entity.DeadLetters > 0 ? Shelf.DeadLetters : entity.NotForwarded > 0 ? Shelf.NotForwarded : Shelf.Active;
+    private static Shelf BestShelf(BusEntity entity) => entity.DeadLetters > 0 ? Shelf.DeadLetters : entity.NotDelivered > 0 ? Shelf.NotDelivered : Shelf.Active;
 
     [RelayCommand]
     private void RemoveConnection()
@@ -834,7 +834,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private Task ShowDeadLetters() => SwitchShelf(Shelf.DeadLetters);
 
     [RelayCommand]
-    private Task ShowNotForwarded() => SwitchShelf(Shelf.NotForwarded);
+    private Task ShowNotDelivered() => SwitchShelf(Shelf.NotDelivered);
 
     private Task SwitchShelf(Shelf shelf) =>
         Messages.Entity is { } entity && Messages.Shelf != shelf ? Open(entity, shelf, MessageFilter.None) : Task.CompletedTask;
@@ -880,17 +880,17 @@ public sealed partial class ShellViewModel : ObservableObject
         if (Messages is not { CanChange: true, Entity: { } entity } || Messages.Targets() is not { Count: > 0 } targets) return;
         var messages = Messages.Chosen();
         var shelf = Messages.Shelf;
-        var others = shelf == Shelf.NotForwarded ? ActionPlan.Targets(_entities) : ActionPlan.OtherTargets(entity, _entities);
-        var home = shelf == Shelf.NotForwarded ? ActionPlan.WhereTheyWereGoing(entity, others) : null;
-        if (shelf == Shelf.NotForwarded && home is null) others = ActionPlan.OtherTargets(entity, _entities);
-        var target = chosen.Length == 0 ? home : others.FirstOrDefault(t => t.Key == chosen);
+        var others = shelf == Shelf.NotDelivered ? ActionPlan.Targets(_entities) : ActionPlan.OtherTargets(entity, _entities);
+        var target = chosen.Length == 0 ? null : others.FirstOrDefault(t => t.Key == chosen);
         if (target is null && chosen.Length > 0)
         {
             Plan = null;
             return;
         }
-        var plan = target is not null && target.Name != entity.SendTarget ? ActionPlan.ResendTo(entity, messages, target, _entities, shelf, target == home)
-            : entity.IsRabbit ? ActionPlan.SendBack(entity, messages, _entities) : ActionPlan.Resend(entity, targets.Count, _entities, shelf) with { Target = target };
+        var plan = shelf == Shelf.NotDelivered ? ActionPlan.ResendUndelivered(entity, messages, target, _entities)
+            : target is not null ? ActionPlan.ResendTo(entity, messages, target, _entities, shelf)
+            : entity.IsRabbit ? ActionPlan.SendBack(entity, messages, _entities) : ActionPlan.Resend(entity, targets.Count, _entities, shelf);
+        target = plan.Target;
         if (shelf == Shelf.Active) plan = plan.Including(ActionPlan.DeferredNote);
         IReadOnlyList<long> sent = target is not null ? [.. messages.Where(m => ActionPlan.MayArrive(m, target)).Select(m => m.Key)]
             : entity.IsRabbit ? ActionPlan.MayGoBack(messages, _entities) : targets;
@@ -1012,9 +1012,9 @@ public sealed partial class ShellViewModel : ObservableObject
     private IReadOnlyList<ResendTarget> TargetsFor(ActionPlan plan, IReadOnlyList<BusEntity> others)
     {
         var entity = plan.Entity;
-        if (plan.Shelf == Shelf.NotForwarded && ActionPlan.WhereTheyWereGoing(entity, others) is { } home)
-            return SameList([Choice(home) with { Note = "where they were going" }, .. others.Where(o => o != home).OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(o => o.Name == entity.SendTarget ? Choice(o) with { Note = "where they came from" } : Choice(o))]);
+        if (plan.Shelf == Shelf.NotDelivered)
+            return SameList([plan.Home is { } home ? Choice(home) with { Note = "where they were going" } : new("", "Choose a destination", "", "arrow-right"),
+                .. others.Where(o => o.Key != plan.Home?.Key).OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).Select(Choice)]);
         List<ResendTarget> targets =
         [
             entity.IsRabbit ? new("", "Where they came from", "", "arrow-right") : new("", Plain.Show(entity.SendTarget), "where they came from", entity.Kind == EntityKind.Queue ? "inbox" : "waypoints"),

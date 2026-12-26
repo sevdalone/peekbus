@@ -14,11 +14,14 @@ public sealed record PlanStep(string Title, string Detail, string Change, bool I
 public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf, long Count, IReadOnlyList<PlanStep> Steps, string Caution)
 {
     public bool Removes => Action is PlanAction.Delete or PlanAction.Purge;
-    public bool MayKeepCopy => Removes && Count > 0 && Entity.ReadCost != ReadCost.UsesDelivery;
+    public bool MayKeepCopy => Removes && Count > 0 && Shelf != Shelf.NotDelivered && Entity.ReadCost != ReadCost.UsesDelivery;
     public bool NeedsTypedCount => Action == PlanAction.Purge;
     public bool CanKeepIds => Action is PlanAction.Resend or PlanAction.Import && !(Target ?? Entity).DetectsDuplicates && !Entity.IsRabbit;
     public BusEntity? Target { get; init; }
-    public bool IsWhereTheyWereGoing { get; init; }
+    public BusEntity? Home { get; init; }
+    public string GoingTo { get; init; } = "";
+    public string HoldReason { get; init; } = "";
+    public bool IsWhereTheyWereGoing => Home is not null && Target?.Key == Home.Key;
     public string Destination { get; init; } = Plain.Show(Entity.Kind == EntityKind.Queue && Entity.Forwards ? Entity.ForwardsTo : Entity.SendTarget);
     public string CautionWithCopy => Caution.Replace(" They can’t be recovered.", "").Replace("Deleted messages can’t be recovered.", "").Trim();
     public string Verb => Action switch { PlanAction.Resend => "Resend", PlanAction.Delete => "Delete", PlanAction.SendAgain => "Send", PlanAction.Import => "Import", _ => "Purge" };
@@ -69,19 +72,18 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
         return receivers.Count == 0 ? [topic] : [topic, new PlanStep(string.Join(", ", receivers), "receive a copy if their rules match", $"up to {count:N0}{(receivers.Count > 1 ? " each" : "")}")];
     }
 
-    public static ActionPlan ResendTo(BusEntity entity, IReadOnlyList<BusMessage> messages, BusEntity target, IReadOnlyList<BusEntity> all, Shelf shelf = Shelf.DeadLetters, bool isWhereTheyWereGoing = false)
+    public static ActionPlan ResendTo(BusEntity entity, IReadOnlyList<BusMessage> messages, BusEntity target, IReadOnlyList<BusEntity> all, Shelf shelf = Shelf.DeadLetters)
     {
         var count = messages.Count(m => MayArrive(m, target));
         List<PlanStep> steps = [From(entity, shelf, count)];
         steps.AddRange(ArrivingAt(target, count, all));
         if (messages.Count - count is var refused and > 0) steps.Add(new PlanStep($"{Messages(refused)} can’t go there", $"{target.Name} needs a session ID, and {(refused == 1 ? "it has" : "they have")} none", $"{(refused == 1 ? "stays" : "stay")} here", true));
-        var origin = entity.IsRabbit ? "another queue" : entity.SendTarget;
-        var written = isWhereTheyWereGoing ? $"They go straight to {target.Name} this time, without passing {entity.Name}." : $"{(entity.IsRabbit ? Held(entity, count) : "")}These messages were written for {origin}. Check that {(target.Kind == EntityKind.Queue ? $"the app reading {(target.Forwards ? target.ForwardsTo : target.Name)} understands" : $"the apps reading {target.Name} understand")} them.";
+        var origin = entity.IsRabbit ? "another queue" : shelf == Shelf.NotDelivered ? GoingToOf(messages) is { Length: > 0 } going ? going : "another queue or topic" : entity.SendTarget;
+        var written = shelf == Shelf.NotDelivered && origin.Equals(target.Name, StringComparison.OrdinalIgnoreCase) ? "" : $"{(entity.IsRabbit ? Held(entity, count) : "")}These messages were written for {origin}. Check that {(target.Kind == EntityKind.Queue ? $"the app reading {(target.Forwards ? target.ForwardsTo : target.Name)} understands" : $"the apps reading {target.Name} understand")} them.";
         var caution = written + (target.Kind == EntityKind.Topic ? " A message that matches no subscription’s rules is lost." : "");
-        return new ActionPlan(PlanAction.Resend, entity, shelf, count, steps, count == 0 ? "" : Plain.Show(caution))
+        return new ActionPlan(PlanAction.Resend, entity, shelf, count, steps, count == 0 ? "" : Plain.Show(caution.Trim()))
         {
             Target = target,
-            IsWhereTheyWereGoing = isWhereTheyWereGoing,
             Destination = Plain.Show(target.Forwards ? target.ForwardsTo : target.Name),
         };
     }
@@ -148,8 +150,24 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
     private static string Held(BusEntity entity, long count) => entity.DeadLetters - count is var others and > 0
         ? $"While this runs, your apps can’t get the other {(others == 1 ? "message" : $"{others:N0} messages")} here. RabbitMQ then marks {(others == 1 ? "it" : "them")} as redelivered. " : "";
 
-    public static BusEntity? WhereTheyWereGoing(BusEntity entity, IReadOnlyList<BusEntity> targets) =>
-        targets.FirstOrDefault(t => t.Name.Equals(entity.ForwardsTo, StringComparison.OrdinalIgnoreCase));
+    private static List<string> Destinations(IReadOnlyList<BusMessage> messages) => [.. messages.Select(m => m.GoingTo).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    private static string GoingToOf(IReadOnlyList<BusMessage> messages) => Destinations(messages) is var places && places.Contains("") ? "" : places.Count > 3 ? $"{places.Count} different places" : Join(places);
+
+    public static ActionPlan ResendUndelivered(BusEntity entity, IReadOnlyList<BusMessage> messages, BusEntity? chosen, IReadOnlyList<BusEntity> all)
+    {
+        var places = Destinations(messages);
+        var going = GoingToOf(messages);
+        var home = places is [{ Length: > 0 } only] ? Targets(all).FirstOrDefault(t => t.Name.Equals(only, StringComparison.OrdinalIgnoreCase)) : null;
+        var plan = (chosen ?? home) is { } target ? ResendTo(entity, messages, target, all, Shelf.NotDelivered)
+            : new ActionPlan(PlanAction.Resend, entity, Shelf.NotDelivered, messages.Count, [From(entity, Shelf.NotDelivered, messages.Count)], "")
+            {
+                HoldReason = Plain.Show(going.Length == 0 ? "Peekbus can’t tell where these messages were going, so choose a destination"
+                    : places.Count > 1 ? $"These messages were going to {going}. Select those for one destination, or choose one for all"
+                    : $"{going}, where these messages were going, isn’t here any more. Choose another destination"),
+            };
+        return plan with { Home = home, GoingTo = Plain.Show(going) };
+    }
 
     public const string DeferredNote = "An app set these aside to come back to later. It won’t find them after this.";
 
@@ -173,7 +191,7 @@ public sealed record ActionPlan(PlanAction Action, BusEntity Entity, Shelf Shelf
         : new(Path(entity), ShelfName(shelf), entity.MayHoldMore(shelf) ? $"{count:N0} fewer" : $"{entity.Count(shelf):N0} to {Math.Max(0, entity.Count(shelf) - count):N0}");
 
     private static string Path(BusEntity entity) => entity.Key.Replace("/", " / ");
-    internal static string ShelfName(Shelf shelf) => shelf switch { Shelf.Active => "active messages", Shelf.NotForwarded => "messages that weren’t forwarded", _ => "dead letters" };
+    internal static string ShelfName(Shelf shelf) => shelf switch { Shelf.Active => "active messages", Shelf.NotDelivered => "messages that weren’t delivered", _ => "dead letters" };
     public static string Messages(long count) => count == 1 ? "1 message" : $"{count:N0} messages";
 
     internal static string Join(List<string> names) => names.Count switch

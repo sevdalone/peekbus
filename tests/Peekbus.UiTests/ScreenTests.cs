@@ -459,26 +459,26 @@ public class ScreenTests
     }
 
     [AvaloniaTheory, InlineData("light", 1440), InlineData("dark", 980)]
-    public async Task Messages_that_were_not_forwarded_have_their_own_tab(string theme, int width)
+    public async Task Messages_that_were_not_delivered_have_their_own_tab(string theme, int width)
     {
         using var stage = await Stage.Sample(theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);
         stage.Window.Width = width;
-        stage.Shell.Tree.Select(new BusEntity(EntityKind.Subscription, "crm-sync", "customers"));
-        await stage.Until(() => stage.Shell.Messages is { Title: "crm-sync", Rows.Count: 3 });
-        Assert.True(stage.Shell.Messages is { IsNotForwardedTab: true, IsDeadTab: false, CanChange: true });
-        stage.Shoot($"not-forwarded-{theme}");
+        stage.Shell.Tree.Select(new BusEntity(EntityKind.Queue, "pick-and-pack"));
+        await stage.Until(() => stage.Shell.Messages is { Title: "pick-and-pack", Rows.Count: 3 });
+        Assert.True(stage.Shell.Messages is { IsNotDeliveredTab: true, IsDeadTab: false, CanChange: true });
+        stage.Shoot($"not-delivered-{theme}");
         var search = stage.Window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "SearchBox");
         var place = stage.Window.GetVisualDescendants().OfType<Peekbus.Features.Messages.MessagesView>().Single();
         Assert.True(search.TranslatePoint(new Point(search.Bounds.Width, 0), place)!.Value.X <= place.Bounds.Width);
         stage.Shell.PlanResend();
         await stage.Settle();
         var plan = stage.Shell.Plan!;
-        Assert.Equal(("webhook-out", "where they were going", false), (plan.Target!.Name, plan.Target.Note, plan.HasTargetNote));
-        Assert.Equal(["customers / crm-sync", "webhook-out"], plan.Plan.Steps.Select(s => s.Title));
-        stage.Shoot($"not-forwarded-review-{theme}");
-        plan.Target = plan.Targets.Single(t => t.Note == "where they came from");
+        Assert.Equal(("label-printing", "where they were going", false), (plan.Target!.Name, plan.Target.Note, plan.HasTargetNote));
+        Assert.Equal(["pick-and-pack", "label-printing"], plan.Plan.Steps.Select(s => s.Title));
+        stage.Shoot($"not-delivered-review-{theme}");
+        plan.Target = plan.Targets.Single(t => t.Name == "refunds");
         await stage.Settle();
-        Assert.Equal(("customers", "Not to webhook-out, where they were going"), (stage.Shell.Plan!.Target!.Name, stage.Shell.Plan.TargetNote));
+        Assert.Equal(("refunds", "Not to label-printing, where they were going"), (stage.Shell.Plan!.Target!.Name, stage.Shell.Plan.TargetNote));
         stage.Shell.Plan.Close();
         stage.Shell.ToggleLockCommand.Execute(null);
         stage.Shell.PlanResend();

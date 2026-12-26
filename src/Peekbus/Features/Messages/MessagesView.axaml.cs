@@ -23,7 +23,7 @@ public sealed partial class MessagesView : UserControl
         };
         DeadTab.SizeChanged += (_, _) => FitSearch();
         ActiveTab.SizeChanged += (_, _) => FitSearch();
-        NotForwardedTab.SizeChanged += (_, _) => FitSearch();
+        NotDeliveredTab.SizeChanged += (_, _) => FitSearch();
         Table.AddHandler(KeyDownEvent, OnTableKey, RoutingStrategies.Tunnel);
         Table.SelectionChanged += (_, _) =>
         {
@@ -75,7 +75,7 @@ public sealed partial class MessagesView : UserControl
 
     private void FitSearch()
     {
-        var tabs = new[] { DeadTab, ActiveTab, NotForwardedTab }.Where(t => t.IsVisible).Sum(t => t.Bounds.Width + t.Margin.Left + t.Margin.Right);
+        var tabs = new[] { DeadTab, ActiveTab, NotDeliveredTab }.Where(t => t.IsVisible).Sum(t => t.Bounds.Width + t.Margin.Left + t.Margin.Right);
         SearchBox.Width = Math.Clamp(Bounds.Width - SideMargins - tabs, 72, 260);
         SearchIcon.IsVisible = SearchBox.Width >= RoomForIcon;
         SearchBox.PlaceholderText = SearchBox.Width switch { < RoomForHint => "Find", < RoomForFullHint => "Search", _ => "Search messages" };

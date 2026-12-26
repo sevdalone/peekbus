@@ -6,7 +6,7 @@ namespace Peekbus.Features.Bus;
 
 public sealed class SampleBus : IBus
 {
-    private sealed record Shape(EntityKind Kind, string Name, string Topic, int Active, int Dead, string ForwardsTo, int NotForwarded = 0, int Deferred = 0);
+    private sealed record Shape(EntityKind Kind, string Name, string Topic, int Active, int Dead, string ForwardsTo, int NotDelivered = 0, int Deferred = 0);
 
     private static readonly Shape[] Shapes =
     [
@@ -22,10 +22,10 @@ public sealed class SampleBus : IBus
         new(EntityKind.Subscription, "labels", "shipments", 0, 0, "label-printing"),
         new(EntityKind.Subscription, "tracking", "shipments", 0, 0, "webhook-out"),
         new(EntityKind.Topic, "customers", "", 0, 0, ""),
-        new(EntityKind.Subscription, "crm-sync", "customers", 0, 0, "webhook-out", 3),
+        new(EntityKind.Subscription, "crm-sync", "customers", 0, 0, "webhook-out"),
         new(EntityKind.Queue, "payment-capture", "", 6, 41, ""),
         new(EntityKind.Queue, "refunds", "", 0, 0, ""),
-        new(EntityKind.Queue, "pick-and-pack", "", 12, 0, ""),
+        new(EntityKind.Queue, "pick-and-pack", "", 12, 0, "", 3),
         new(EntityKind.Queue, "label-printing", "", 1, 2, ""),
         new(EntityKind.Queue, "receipt-email", "", 0, 0, ""),
         new(EntityKind.Queue, "nightly-export", "", 0, 0, ""),
@@ -55,7 +55,7 @@ public sealed class SampleBus : IBus
         {
             var key = shape.Topic.Length > 0 ? $"{shape.Topic}/{shape.Name}" : shape.Name;
             _messages[(key, Shelf.Active)] = Fill(shape.Active, now, Shelf.Active, shape.Name, shape.Deferred);
-            _messages[(key, Shelf.NotForwarded)] = Fill(shape.NotForwarded, now, Shelf.NotForwarded, shape.Name);
+            _messages[(key, Shelf.NotDelivered)] = Fill(shape.NotDelivered, now, Shelf.NotDelivered, shape.Name);
             _messages[(key, Shelf.DeadLetters)] = Fill(shape.Dead, now, Shelf.DeadLetters, shape.Name);
         }
     }
@@ -67,7 +67,7 @@ public sealed class SampleBus : IBus
     {
         var order = 70_000 + i * 7;
         var dead = shelf == Shelf.DeadLetters;
-        var stuck = shelf == Shelf.NotForwarded;
+        var stuck = shelf == Shelf.NotDelivered;
         var (type, description) = Errors[(i % 10) switch { 3 => 1, 7 => 2, _ => 0 }];
         var subject = (i % 6) switch { 2 => "OrderAmended", 4 => "OrderCancelled", _ => "OrderPlaced" };
         var body = $$"""
@@ -100,8 +100,9 @@ public sealed class SampleBus : IBus
             ContentType = "application/json",
             IsDeferred = isDeferred,
             DeliveryCount = dead ? 10 : 1,
-            DeadLetterReason = dead ? "MaxDeliveryCountExceeded" : stuck ? "ForwardToQuotaExceeded" : "",
-            DeadLetterDescription = dead ? description : stuck ? "The queue webhook-out was full" : "",
+            DeadLetterReason = dead ? "MaxDeliveryCountExceeded" : stuck ? "The messaging entity label-printing is currently disabled for Send operations" : "",
+            DeadLetterDescription = dead ? description : "",
+            GoingTo = stuck ? "label-printing" : "",
             Properties = dead
                 ? [new("ExceptionType", type), new("Source", "storefront"), new("Attempt-Host", "billing-worker-2")]
                 : [new("Source", "storefront")],
@@ -137,7 +138,7 @@ public sealed class SampleBus : IBus
             {
                 var entity = new BusEntity(s.Kind, s.Name, s.Topic) { ForwardsTo = s.ForwardsTo };
                 return entity.HoldsMessages
-                    ? entity with { Active = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is null), Scheduled = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is not null), DeadLetters = _messages[(entity.Key, Shelf.DeadLetters)].Count, NotForwarded = _messages[(entity.Key, Shelf.NotForwarded)].Count }
+                    ? entity with { Active = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is null), Scheduled = _messages[(entity.Key, Shelf.Active)].Count(m => m.ScheduledFor is not null), DeadLetters = _messages[(entity.Key, Shelf.DeadLetters)].Count, NotDelivered = _messages[(entity.Key, Shelf.NotDelivered)].Count }
                     : entity;
             })];
             return Task.FromResult(entities);

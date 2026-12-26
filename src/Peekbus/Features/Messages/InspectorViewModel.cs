@@ -154,6 +154,7 @@ public sealed partial class InspectorViewModel : ObservableObject
         yield return new Fact("Error", message.DeadLetterReason.Length > 0 ? message.Error : "", false, true);
         yield return new Fact("Reason", message.DeadLetterReason != message.Error ? message.DeadLetterReason : "", false, false);
         yield return new Fact("Description", message.DeadLetterDescription, false, false);
+        yield return new Fact("Was going to", message.GoingTo, true, false);
         if (message.IsDeferred) yield return new Fact("State", "Deferred. An app set it aside to pick up later by its sequence number", false, false);
         if (message.ScheduledFor is { } time) yield return new Fact("Scheduled", $"{time.ToLocalTime():MMM d, HH:mm:ss}, not delivered yet", false, false);
         else if (message.IsTimed) yield return new Fact(message.RoutingKey.Length + message.Exchange.Length == 0 ? "Enqueued" : message.DeadLetterReason.Length > 0 ? "Failed" : "Sent", $"{message.Enqueued.ToLocalTime():MMM d, HH:mm:ss}, {Ago(DateTimeOffset.Now - message.Enqueued)}", false, false);

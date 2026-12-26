@@ -6,7 +6,8 @@
 - Reads bodies that were compressed with gzip. Search, group, edit and compare them like any other. A message you edit and resend goes out compressed again.
 - **Edit all** also changes properties, and fields inside lists, such as `lines[].qty`.
 - Save a search: the bookmark in the search box keeps the text and the group you chose, for every queue of the connection.
-- Messages that Service Bus couldn’t forward have their own tab, **Not forwarded**. Azure calls them transfer dead letters. Read them, then send them on to where they were going, or delete them.
+- Messages an app sent in a transaction and Service Bus couldn’t deliver have their own tab, **Not delivered**. Azure calls them transfer dead letters. Read them, then send them to where they were going, or delete them.
+- Dead letters from a failed forward say where they were going, and are grouped by error without the tracking ID that made each one look different.
 - Deferred messages are marked in the **Active** tab, and you can edit, resend or delete them there.
 - Fixed: with the emulator, one queue that forwards stopped the whole list from loading.
 

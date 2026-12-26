@@ -49,7 +49,7 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsReviewing)), NotifyCanExecuteChangedFor(nameof(RunCommand))]
     private bool _isRunning;
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCommand)), NotifyPropertyChangedFor(nameof(IsHeld))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCommand)), NotifyPropertyChangedFor(nameof(IsHeld), nameof(ShownHold))]
     private string _holdReason = "";
 
     [ObservableProperty]
@@ -70,8 +70,8 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
     public ActionPlan Plan => plan;
     public IReadOnlyList<ResendTarget> Targets { get; init; } = [];
     public bool OffersTargets => Targets.Count > 1 && !IsDone;
-    public bool HasTargetNote => plan is { Target: not null, IsWhereTheyWereGoing: false, Action: PlanAction.Resend } && !IsDone;
-    public string TargetNote => plan.Target is null ? "" : plan.Entity.IsRabbit ? "Not back to where they came from" : plan.Shelf == Shelf.NotForwarded ? $"Not to {Plain.Show(plan.Entity.ForwardsTo)}, where they were going" : $"Not to {Plain.Show(plan.Entity.SendTarget)}, where they came from";
+    public bool HasTargetNote => plan is { Target: not null, IsWhereTheyWereGoing: false, Action: PlanAction.Resend } && TargetNote.Length > 0 && !IsDone;
+    public string TargetNote => plan.Target is null ? "" : plan.Entity.IsRabbit ? "Not back to where they came from" : plan.Shelf == Shelf.NotDelivered ? plan.GoingTo.Length == 0 ? "" : $"Not to {plan.GoingTo}, where they were going" : $"Not to {Plain.Show(plan.Entity.SendTarget)}, where they came from";
     public ResendTarget? Target
     {
         get => Targets.FirstOrDefault(t => t.Key == (plan.Target?.Key ?? ""));
@@ -82,7 +82,8 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         }
     }
     public event Action<string>? TargetChosen;
-    public bool IsHeld => HoldReason.Length > 0;
+    public bool IsHeld => ShownHold.Length > 0;
+    public string ShownHold => plan.HoldReason.Length > 0 ? plan.HoldReason : HoldReason;
     public int DoneCount { get; private set; }
     public IReadOnlyList<long> Sequences => sequences;
     public bool TakesFocus { get; init; } = true;
@@ -242,9 +243,9 @@ public sealed partial class PlanViewModel(string place, ActionPlan plan, IReadOn
         var notes = new List<string>();
         if (outcome.Problem.Length > 0 && plan.Action == PlanAction.SendAgain) notes.Add($"{outcome.Problem} The copy still has {(outcome.Done > 0 ? "the rest" : plan.Count == 1 ? "it" : "them")}.");
         else if (outcome.Unsure > 0 || outcome.Problem.Length > 0 && plan.Action == PlanAction.Import) notes.Add(outcome.Problem);
-        else if (outcome.Problem.Length > 0) notes.Add($"{outcome.Problem} {(outcome.Done > 0 ? "The rest are" : plan.Count == 1 ? "It is" : "They are")} still in {(plan.Shelf == Shelf.Active ? "this queue" : plan.Entity.IsRabbit ? plan.Entity.Name : plan.Shelf == Shelf.NotForwarded ? "Not forwarded" : "dead letters")}.");
+        else if (outcome.Problem.Length > 0) notes.Add($"{outcome.Problem} {(outcome.Done > 0 ? "The rest are" : plan.Count == 1 ? "It is" : "They are")} still in {(plan.Shelf == Shelf.Active ? "this queue" : plan.Entity.IsRabbit ? plan.Entity.Name : plan.Shelf == Shelf.NotDelivered ? "Not delivered" : "dead letters")}.");
         if (outcome.NotFound > 0) notes.Add($"{ActionPlan.Messages(outcome.NotFound)} had already gone{(plan.Entity.IsRabbit ? " or changed" : "")}.");
-        if (outcome.SentButNotRemoved > 0) notes.Add($"{ActionPlan.Messages(outcome.SentButNotRemoved)} went out but stayed in {(plan.Shelf switch { Shelf.Active => "this queue", Shelf.NotForwarded => "Not forwarded", _ => "dead letters" })}. Delete them so they aren’t sent twice.");
+        if (outcome.SentButNotRemoved > 0) notes.Add($"{ActionPlan.Messages(outcome.SentButNotRemoved)} went out but stayed in {(plan.Shelf switch { Shelf.Active => "this queue", Shelf.NotDelivered => "Not delivered", _ => "dead letters" })}. Delete them so they aren’t sent twice.");
         if (notes.Count == 0) notes.Add(!plan.Removes ? $"{(outcome.Done == 1 ? "It" : "They")} went {(plan is { Action: PlanAction.Resend, Entity.IsRabbit: true, Target: null } ? "back " : "")}to {plan.Destination}." : $"{(outcome.Done == 1 ? "It is" : "They are")} gone from {plan.Entity.Name}.");
         if (KeptId.Length > 0) notes.Add("The copy is kept for 7 days.");
         ResultText = string.Join(" ", notes);

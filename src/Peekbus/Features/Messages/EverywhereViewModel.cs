@@ -10,7 +10,7 @@ public sealed record Hit(BusEntity Entity, Shelf Shelf, MessageRow Row)
 {
     public string Place => Entity.Key.Replace("/", " / ");
     public bool IsDead => Shelf != Shelf.Active;
-    public string ShelfText => Shelf switch { Shelf.Active => "Active", Shelf.NotForwarded => "Not forwarded", _ => "Dead letters" };
+    public string ShelfText => Shelf switch { Shelf.Active => "Active", Shelf.NotDelivered => "Not delivered", _ => "Dead letters" };
     public string Spoken => $"{Place}, {ShelfText}, {Row.Spoken}";
 }
 
@@ -48,7 +48,7 @@ public sealed partial class EverywhereViewModel(string text, IBus bus, Action<Hi
     public async Task Search(IReadOnlyList<BusEntity> entities)
     {
         var shelves = entities.Where(e => e is { HoldsMessages: true, MayRead: true })
-            .SelectMany(e => new[] { (Entity: e, Shelf: Shelf.DeadLetters), (Entity: e, Shelf: Shelf.NotForwarded), (Entity: e, Shelf: Shelf.Active) })
+            .SelectMany(e => new[] { (Entity: e, Shelf: Shelf.DeadLetters), (Entity: e, Shelf: Shelf.NotDelivered), (Entity: e, Shelf: Shelf.Active) })
             .Where(p => p.Entity.Count(p.Shelf) > 0).OrderByDescending(p => p.Shelf).ToList();
         _skipped = entities.Count(e => e is { HoldsMessages: true, MayRead: false });
         _isRabbit = entities.Any(e => e.IsRabbit);

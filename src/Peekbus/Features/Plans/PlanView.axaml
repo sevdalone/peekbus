@@ -22,7 +22,7 @@
             </Grid>
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Border Classes="note" IsVisible="{Binding IsHeld}"><TextBlock x:Name="HoldNote" Text="{Binding HoldReason, StringFormat='{}{0}.'}" Classes="caution wrap" /></Border>
+        <Border Classes="note" IsVisible="{Binding IsHeld}"><TextBlock x:Name="HoldNote" Text="{Binding ShownHold, StringFormat='{}{0}.'}" Classes="caution wrap" /></Border>
         <Border Classes="note" IsVisible="{Binding ShowsOff}"><TextBlock x:Name="OffNote" Text="Changes are off for this connection, so this can’t run. You can allow them in Settings." Classes="caution wrap" /></Border>
         <Border Classes="note" IsVisible="{Binding ShownCaution.Length}"><TextBlock Text="{Binding ShownCaution}" Classes="caution wrap" /></Border>
         <StackPanel Spacing="12" IsVisible="{Binding IsReviewing}">

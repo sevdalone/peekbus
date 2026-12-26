@@ -173,10 +173,10 @@ public sealed class AzureBus : IBus
         if (entity.Kind == EntityKind.Queue)
         {
             var queue = (await _admin.GetQueueRuntimePropertiesAsync(entity.Name, cancel)).Value;
-            return entity with { Active = queue.ActiveMessageCount, DeadLetters = queue.DeadLetterMessageCount, NotForwarded = queue.TransferDeadLetterMessageCount, Scheduled = queue.ScheduledMessageCount };
+            return entity with { Active = queue.ActiveMessageCount, DeadLetters = queue.DeadLetterMessageCount, NotDelivered = queue.TransferDeadLetterMessageCount, Scheduled = queue.ScheduledMessageCount };
         }
         var subscription = (await _admin.GetSubscriptionRuntimePropertiesAsync(entity.Topic, entity.Name, cancel)).Value;
-        return entity with { Active = subscription.ActiveMessageCount, DeadLetters = subscription.DeadLetterMessageCount, NotForwarded = subscription.TransferDeadLetterMessageCount };
+        return entity with { Active = subscription.ActiveMessageCount, DeadLetters = subscription.DeadLetterMessageCount, NotDelivered = subscription.TransferDeadLetterMessageCount };
     }
 
     private async Task FindTier(CancellationToken cancel)
@@ -202,8 +202,7 @@ public sealed class AzureBus : IBus
     {
         var active = await Peek(entity, Shelf.Active, 0, BusEntity.PeekedCountLimit, cancel);
         var dead = await Peek(entity, Shelf.DeadLetters, 0, BusEntity.PeekedCountLimit, cancel);
-        var stuck = entity.Forwards ? await Peek(entity, Shelf.NotForwarded, 0, BusEntity.PeekedCountLimit, cancel) : [];
-        return entity with { Active = active.Count, DeadLetters = dead.Count, NotForwarded = stuck.Count, CountsByPeeking = true };
+        return entity with { Active = active.Count, DeadLetters = dead.Count, CountsByPeeking = true };
     }
 
     private async Task<List<BusEntity>> ListQueues(CancellationToken cancel)
@@ -220,7 +219,7 @@ public sealed class AzureBus : IBus
             {
                 Active = count?.ActiveMessageCount ?? 0,
                 DeadLetters = count?.DeadLetterMessageCount ?? 0,
-                NotForwarded = count?.TransferDeadLetterMessageCount ?? 0,
+                NotDelivered = count?.TransferDeadLetterMessageCount ?? 0,
                 Scheduled = count?.ScheduledMessageCount ?? 0,
                 RequiresSession = q.RequiresSession,
                 DetectsDuplicates = q.RequiresDuplicateDetection,
@@ -257,7 +256,7 @@ public sealed class AzureBus : IBus
             {
                 Active = count.ActiveMessageCount,
                 DeadLetters = count.DeadLetterMessageCount,
-                NotForwarded = count.TransferDeadLetterMessageCount,
+                NotDelivered = count.TransferDeadLetterMessageCount,
                 RequiresSession = setting?.RequiresSession ?? false,
                 DetectsDuplicates = topic.RequiresDuplicateDetection,
                 IsPartitioned = topic.EnablePartitioning,
@@ -924,7 +923,7 @@ public sealed class AzureBus : IBus
         var options = new ServiceBusReceiverOptions
         {
             ReceiveMode = mode,
-            SubQueue = shelf switch { Shelf.DeadLetters => SubQueue.DeadLetter, Shelf.NotForwarded => SubQueue.TransferDeadLetter, _ => SubQueue.None },
+            SubQueue = shelf switch { Shelf.DeadLetters => SubQueue.DeadLetter, Shelf.NotDelivered => SubQueue.TransferDeadLetter, _ => SubQueue.None },
         };
         return entity.Kind == EntityKind.Subscription
             ? _client.CreateReceiver(entity.Topic, entity.Name, options)
@@ -967,6 +966,7 @@ public sealed class AzureBus : IBus
             ReplyTo = message.ReplyTo ?? "",
             ReplyToSessionId = message.ReplyToSessionId ?? "",
             To = message.To ?? "",
+            GoingTo = Destination(message.GetRawAmqpMessage()),
             ScheduledFor = message.State == ServiceBusMessageState.Scheduled ? message.ScheduledEnqueueTime : null,
             IsDeferred = message.State == ServiceBusMessageState.Deferred,
             DeliveryCount = message.DeliveryCount,
@@ -977,6 +977,9 @@ public sealed class AzureBus : IBus
                 .Select(p => new MessageProperty(p.Key, PropertyText(p.Value), p.Value))],
         };
     }
+
+    private static string Destination(AmqpAnnotatedMessage raw) =>
+        raw.DeliveryAnnotations.TryGetValue("x-opt-transfer-destination", out var place) && Uri.TryCreate(place?.ToString(), UriKind.Absolute, out var address) ? Uri.UnescapeDataString(address.AbsolutePath.Trim('/')) : "";
 
     private static string PropertyText(object? value) => value switch
     {

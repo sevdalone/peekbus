@@ -16,10 +16,18 @@ internal static class ErrorLabel
 
     private static string Shorten(string type)
     {
-        if (type.Contains(' ')) return type;
+        if (type.Contains(' ')) return WithoutTracking(type);
         var name = type[(type.LastIndexOf('.') + 1)..];
         return name.Length > "Exception".Length && name.EndsWith("Exception", StringComparison.Ordinal)
             ? name[..^"Exception".Length]
             : name;
+    }
+
+    private static string WithoutTracking(string reason)
+    {
+        var end = reason.IndexOf(" TrackingId:", StringComparison.Ordinal);
+        if (end <= 0) return reason;
+        var start = reason.StartsWith("BR", StringComparison.Ordinal) && reason[2..end].TakeWhile(char.IsAsciiDigit).Count() is > 0 and var digits ? digits + 2 : 0;
+        return start < end ? reason[start..end].TrimEnd(' ', '.') : reason[..end];
     }
 }

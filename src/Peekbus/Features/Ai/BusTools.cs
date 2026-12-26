@@ -39,7 +39,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
         "entity":{"type":"string","description":"A queue name, or topic/subscription."}
         """;
     private const string ShelfChoice = """
-        "shelf":{"type":"string","enum":["dead_letters","active","not_forwarded"],"description":"Which messages to read. Default dead_letters. not_forwarded holds messages Service Bus could not pass on, which Azure calls transfer dead letters."}
+        "shelf":{"type":"string","enum":["dead_letters","active","not_delivered"],"description":"Which messages to read. Default dead_letters. not_delivered holds messages an app sent in a transaction and Service Bus could not deliver, which Azure calls transfer dead letters."}
         """;
 
     public static IReadOnlyList<BusTool> All { get; } =
@@ -138,7 +138,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
         {
             node["active"] = entity.Active;
             node["dead_letters"] = entity.DeadLetters;
-            if (entity.NotForwarded > 0) node["not_forwarded"] = entity.NotForwarded;
+            if (entity.NotDelivered > 0) node["not_delivered"] = entity.NotDelivered;
             if (entity.MayHoldMore(Shelf.Active) || entity.MayHoldMore(Shelf.DeadLetters)) node["counts_are_at_least"] = true;
         }
         if (entity.Forwards) node["forwards_to"] = entity.ForwardsTo;
@@ -268,7 +268,7 @@ public sealed class BusTools(Func<IReadOnlyList<Connection>> namespaces, Func<Co
 
     private sealed class Arguments(JsonElement json)
     {
-        public Shelf Shelf => Text("shelf") switch { "active" => Shelf.Active, "not_forwarded" => Shelf.NotForwarded, _ => Shelf.DeadLetters };
+        public Shelf Shelf => Text("shelf") switch { "active" => Shelf.Active, "not_delivered" => Shelf.NotDelivered, _ => Shelf.DeadLetters };
         public string Text(string name) => Has(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()!.Trim() : "";
         public bool Flag(string name) => Has(name, out var value) && value.ValueKind == JsonValueKind.True;
 

@@ -262,11 +262,15 @@ A dead letter from a subscription goes back to its topic, because Service Bus ca
 
 If Peekbus loses the connection between sending a message and removing the dead letter, the message can be in both places. The result says how many are affected.
 
-### Messages that weren’t forwarded
+### Messages that weren’t delivered
 
-A queue or subscription can pass its messages on to another queue or topic. When Service Bus can’t do that, for example because the destination is gone, turned off or full, it keeps the message in a separate place that Azure calls the transfer dead-letter queue. Peekbus shows it as the **Not forwarded** tab, on every queue and subscription that forwards. The number in the list on the left counts these messages too.
+An app can take a message from one queue and send its result to another in one transaction. When Service Bus can't deliver the result, for example because the destination is gone or turned off, it keeps it with the first queue. Azure calls this the transfer dead-letter queue. Peekbus shows it as the **Not delivered** tab when there is something in it. The number in the list on the left counts these messages too.
 
-**Resend** sends them straight to where they were going. Fix that queue or topic first. You can pick another destination in the review. Delete, purge, edit and export work as for dead letters.
+**Resend** sends them to where they were going. Fix that queue or topic first. If the messages were going to different places, or the destination is gone, choose one in the review. Delete, purge, edit and export work as for dead letters, but Peekbus can't keep a copy for 7 days.
+
+### Queues that forward
+
+A queue or subscription can pass its messages on to another queue or topic. When that fails, the messages go to the normal dead letters, and the details say where they were going.
 
 The **Active** tab of a queue that forwards is always empty, because Service Bus doesn’t let anyone read messages on their way.
 

@@ -1,3 +1,4 @@
+using System.Transactions;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using DotNet.Testcontainers.Builders;
@@ -17,6 +18,7 @@ public sealed class Emulator : IAsyncLifetime
     private const string DatabaseAlias = "database";
     private const string DatabasePassword = "Peekbus-Test-1!";
     internal static readonly string? Real = Environment.GetEnvironmentVariable("PEEKBUS_TEST_NAMESPACE") is { Length: > 0 } real ? real : null;
+    internal static readonly bool UsesWebSockets = Real is not null && Environment.GetEnvironmentVariable("PEEKBUS_TEST_WEBSOCKETS") == "1";
     private readonly INetwork? _network;
     private readonly MsSqlContainer? _database;
     private readonly ServiceBusContainer? _container;
@@ -30,6 +32,7 @@ public sealed class Emulator : IAsyncLifetime
             .WithAcceptLicenseAgreement(true).WithMsSqlContainer(_network, _database, DatabaseAlias, DatabasePassword).WithPortBinding(AdministrationPort, true).Build();
     }
 
+    public ServiceBusClient Client() => new(Messaging, new ServiceBusClientOptions { TransportType = UsesWebSockets ? ServiceBusTransportType.AmqpWebSockets : ServiceBusTransportType.AmqpTcp });
     public string Messaging => Real ?? _container!.GetConnectionString();
     public string Administration => Real ?? $"Endpoint=sb://{_container!.Hostname}:{_container.GetMappedPublicPort(AdministrationPort)};SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
 
@@ -58,7 +61,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     private static string Name(string prefix) => $"{prefix}-{Guid.NewGuid().ToString("N")[..8]}";
-    private AzureBus Bus() => AzureBus.FromConnectionString(emulator.Messaging, emulator.Administration);
+    private AzureBus Bus() => AzureBus.FromConnectionString(emulator.Messaging, emulator.Administration, Emulator.UsesWebSockets);
 
     private async Task<BusEntity> DeadQueue(int count)
     {
@@ -70,7 +73,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
 
     private async Task Kill(BusEntity entity, string sendTo, int count)
     {
-        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var client = emulator.Client();
         await using var sender = client.CreateSender(sendTo);
         await sender.SendMessagesAsync(Enumerable.Range(0, count).Select(i => new ServiceBusMessage($$"""{"order":{{i}}}""")
             { MessageId = $"m{i}", Subject = "OrderPlaced", CorrelationId = $"c{i}", ApplicationProperties = { ["Source"] = "test" } }));
@@ -130,7 +133,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     {
         var name = Name("live");
         await _admin.CreateQueueAsync(name);
-        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var client = emulator.Client();
         await using var sender = client.CreateSender(name);
         foreach (var id in new[] { "first", "second" }) await sender.SendMessageAsync(new ServiceBusMessage("{}") { MessageId = id });
         await using var bus = Bus();
@@ -233,7 +236,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     {
         var name = Name("properties");
         await _admin.CreateQueueAsync(name);
-        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var client = emulator.Client();
         await client.CreateSender(name).SendMessageAsync(new ServiceBusMessage("body") { ApplicationProperties = { ["tenant"] = "a", ["part"] = 5, ["rate"] = 1.5m, ["vip"] = false, ["kept"] = 7L } });
         await using (var receiver = client.CreateReceiver(name)) await receiver.DeadLetterMessageAsync(await receiver.ReceiveMessageAsync(TimeSpan.FromSeconds(10)));
         var queue = new BusEntity(EntityKind.Queue, name);
@@ -251,7 +254,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     {
         var name = Name("packed");
         await _admin.CreateQueueAsync(name);
-        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var client = emulator.Client();
         await client.CreateSender(name).SendMessagesAsync(Enumerable.Range(0, 2).Select(i => new ServiceBusMessage(Packed.Pack(System.Text.Encoding.UTF8.GetBytes($$"""{"order":{{i}}}""")))));
         await using (var receiver = client.CreateReceiver(name))
             for (var i = 0; i < 2; i++) await receiver.DeadLetterMessageAsync(await receiver.ReceiveMessageAsync(TimeSpan.FromSeconds(10)));
@@ -271,7 +274,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     {
         var name = Name("deferred");
         await _admin.CreateQueueAsync(new CreateQueueOptions(name) { RequiresSession = hasSessions });
-        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var client = emulator.Client();
         await client.CreateSender(name).SendMessagesAsync(Enumerable.Range(0, 6).Select(i => new ServiceBusMessage($"body {i}") { MessageId = $"m{i}", SessionId = hasSessions ? $"s{i % 2}" : null }));
         for (var i = 0; i < (hasSessions ? 2 : 1); i++)
         {
@@ -302,7 +305,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     public async Task A_deferred_dead_letter_can_be_deleted()
     {
         var queue = await DeadQueue(3);
-        await using (var client = new ServiceBusClient(emulator.Messaging))
+        await using (var client = emulator.Client())
         await using (var receiver = client.CreateReceiver(queue.Name, new ServiceBusReceiverOptions { SubQueue = SubQueue.DeadLetter }))
             await receiver.DeferMessageAsync(await receiver.ReceiveMessageAsync(TimeSpan.FromSeconds(10)));
         await using var bus = Bus();
@@ -320,37 +323,72 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         await _admin.CreateQueueAsync(new CreateQueueOptions(names[0]) { ForwardTo = names[1] });
         await using var bus = Bus();
         var from = (await bus.ListEntities(null, default)).Single(e => e.Name == names[0]);
-        Assert.Equal((names[1], true), (from.ForwardsTo, from.MayMissForwards));
+        Assert.Equal(names[1], from.ForwardsTo);
         Assert.Empty(await bus.Peek(from, Shelf.Active, 0, 10, default));
-        Assert.Empty(await bus.Peek(from, Shelf.NotForwarded, 0, 10, default));
+        Assert.Empty(await bus.Peek(from, Shelf.NotDelivered, 0, 10, default));
     }
 
     [Fact]
-    public async Task Messages_that_could_not_be_forwarded_can_be_sent_on()
+    public async Task Undelivered_messages_of_a_transaction_can_be_sent_on()
     {
-        Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator puts these messages in the dead letters.");
+        Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator can't turn a queue off for sending.");
+        string[] names = [Name("work"), Name("result")];
+        foreach (var name in names) await _admin.CreateQueueAsync(name);
+        await using (var client = emulator.Client()) await client.CreateSender(names[0]).SendMessageAsync(new ServiceBusMessage("work"));
+        await using var worker = new ServiceBusClient(emulator.Messaging, new ServiceBusClientOptions { EnableCrossEntityTransactions = true, TransportType = Emulator.UsesWebSockets ? ServiceBusTransportType.AmqpWebSockets : ServiceBusTransportType.AmqpTcp });
+        var receiver = worker.CreateReceiver(names[0]);
+        var work = await receiver.ReceiveMessageAsync(TimeSpan.FromSeconds(20));
+        var sender = worker.CreateSender(names[1]);
+        var result = (await _admin.GetQueueAsync(names[1])).Value;
+        using (var together = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+        {
+            await receiver.CompleteMessageAsync(work);
+            for (var i = 0; i < 3; i++) await sender.SendMessageAsync(new ServiceBusMessage($"body {i}") { ApplicationProperties = { ["tenant"] = "a" } });
+            result.Status = EntityStatus.SendDisabled;
+            using (new TransactionScope(TransactionScopeOption.Suppress, TransactionScopeAsyncFlowOption.Enabled)) result = (await _admin.UpdateQueueAsync(result)).Value;
+            together.Complete();
+        }
+        await using var bus = Bus();
+        BusEntity? stuck = null;
+        for (var tries = 0; stuck is null && tries < 60; tries++)
+        {
+            await Task.Delay(1000);
+            stuck = (await bus.ListEntities(null, default)).FirstOrDefault(e => e.Name == names[0] && e.NotDelivered == 3);
+        }
+        Assert.NotNull(stuck);
+        var messages = await bus.Peek(stuck, Shelf.NotDelivered, 0, 10, default);
+        Assert.All(messages, m => Assert.Equal(names[1], m.GoingTo));
+        Assert.DoesNotContain("TrackingId", messages[0].Error);
+        Assert.Single(messages.Select(m => m.Error).Distinct());
+        result.Status = EntityStatus.Active;
+        await _admin.UpdateQueueAsync(result);
+        var end = new BusEntity(EntityKind.Queue, names[1]);
+        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Resend(stuck, Shelf.NotDelivered, [messages[0].Sequence], ResendOptions.Default with { Target = end }, Quiet, default));
+        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Delete(stuck, Shelf.NotDelivered, [messages[1].Sequence], Quiet, default));
+        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Purge(stuck, Shelf.NotDelivered, Quiet, default));
+        var arrived = Assert.Single(await bus.Peek(end, Shelf.Active, 0, 10, default));
+        Assert.Equal((messages[0].Text, "", "tenant"), (arrived.Text, arrived.GoingTo, Assert.Single(arrived.Properties).Name));
+        Assert.Empty(await bus.Peek(stuck, Shelf.NotDelivered, 0, 10, default));
+    }
+
+    [Fact]
+    public async Task A_failed_forward_becomes_a_dead_letter_that_says_where_it_was_going()
+    {
+        Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator doesn't say where the message was going.");
         string[] names = [Name("from"), Name("to")];
         await _admin.CreateQueueAsync(names[1]);
         await _admin.CreateQueueAsync(new CreateQueueOptions(names[0]) { ForwardTo = names[1] });
         await _admin.DeleteQueueAsync(names[1]);
-        await using var client = new ServiceBusClient(emulator.Messaging);
-        await client.CreateSender(names[0]).SendMessagesAsync(Enumerable.Range(0, 3).Select(i => new ServiceBusMessage($"body {i}")));
+        await using var client = emulator.Client();
+        await client.CreateSender(names[0]).SendMessageAsync(new ServiceBusMessage("body"));
         await using var bus = Bus();
-        BusEntity? stuck = null;
-        for (var tries = 0; stuck is null && tries < 30; tries++)
+        IReadOnlyList<BusMessage> dead = [];
+        for (var tries = 0; dead.Count == 0 && tries < 30; tries++)
         {
             await Task.Delay(1000);
-            stuck = (await bus.ListEntities(null, default)).FirstOrDefault(e => names.Contains(e.Name) && e.NotForwarded == 3);
+            dead = await bus.Peek(new BusEntity(EntityKind.Queue, names[0]), Shelf.DeadLetters, 0, 10, default);
         }
-        Assert.True(stuck is not null, string.Join("; ", (await bus.ListEntities(null, default)).Where(e => names.Contains(e.Name)).Select(e => $"{e.Name} active {e.Active} dead {e.DeadLetters} stuck {e.NotForwarded}")));
-        var messages = await bus.Peek(stuck, Shelf.NotForwarded, 0, 10, default);
-        var end = new BusEntity(EntityKind.Queue, names[^1]);
-        await _admin.CreateQueueAsync(names[1]);
-        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Resend(stuck, Shelf.NotForwarded, [messages[0].Sequence], ResendOptions.Default with { Target = end }, Quiet, default));
-        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Delete(stuck, Shelf.NotForwarded, [messages[1].Sequence], Quiet, default));
-        Assert.Equal(new BatchOutcome(1, 0, 0, ""), await bus.Purge(stuck, Shelf.NotForwarded, Quiet, default));
-        Assert.Equal("body 0", Assert.Single(await bus.Peek(end, Shelf.Active, 0, 10, default)).Text);
-        Assert.Empty(await bus.Peek(stuck, Shelf.NotForwarded, 0, 10, default));
+        Assert.Equal(names[1], Assert.Single(dead).GoingTo);
     }
 
     [Fact]
@@ -368,7 +406,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     public async Task Purging_empties_only_the_chosen_shelf()
     {
         var queue = await DeadQueue(150);
-        await using (var client = new ServiceBusClient(emulator.Messaging))
+        await using (var client = emulator.Client())
             await client.CreateSender(queue.Name).SendMessageAsync(new ServiceBusMessage("alive"));
         await using var bus = Bus();
         Assert.Equal(new BatchOutcome(150, 0, 0, ""), await bus.Purge(queue, Shelf.DeadLetters, Quiet, default));
@@ -380,7 +418,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     public async Task Purging_says_when_messages_are_left()
     {
         var queue = await DeadQueue(5);
-        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var client = emulator.Client();
         await using var other = client.CreateReceiver(queue.Name, new ServiceBusReceiverOptions { SubQueue = SubQueue.DeadLetter });
         var held = await other.ReceiveMessageAsync(TimeSpan.FromSeconds(10));
         await using var bus = Bus();
@@ -396,7 +434,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     {
         var name = Name("q");
         await _admin.CreateQueueAsync(new CreateQueueOptions(name) { RequiresSession = true });
-        await using (var client = new ServiceBusClient(emulator.Messaging))
+        await using (var client = emulator.Client())
             await client.CreateSender(name).SendMessagesAsync(Enumerable.Range(0, 12).Select(i => new ServiceBusMessage("hi") { SessionId = $"s{i % 3}" }));
         var queue = new BusEntity(EntityKind.Queue, name) { RequiresSession = true };
         await using var bus = Bus();
@@ -444,7 +482,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     {
         var name = Name("q");
         await _admin.CreateQueueAsync(new CreateQueueOptions(name) { RequiresSession = true });
-        await using (var client = new ServiceBusClient(emulator.Messaging))
+        await using (var client = emulator.Client())
             await client.CreateSender(name).SendMessagesAsync(Enumerable.Range(0, 12).Select(i => new ServiceBusMessage($"{i}") { SessionId = $"s{i % 3}" }));
         var queue = new BusEntity(EntityKind.Queue, name) { RequiresSession = true };
         await using var bus = Bus();
@@ -518,7 +556,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator has no partitioned queues.");
         var name = Name("parts");
         await _admin.CreateQueueAsync(new CreateQueueOptions(name) { EnablePartitioning = true });
-        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var client = emulator.Client();
         await using var sender = client.CreateSender(name);
         for (var i = 0; i < 10; i++) await sender.SendMessageAsync(new ServiceBusMessage("{}"));
         await using var bus = Bus();
@@ -536,7 +574,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         Assert.SkipWhen(Emulator.Real is null, "Set PEEKBUS_TEST_NAMESPACE to a throwaway namespace. The emulator has no partitioned queues.");
         var name = Name("q");
         await _admin.CreateQueueAsync(new CreateQueueOptions(name) { EnablePartitioning = true });
-        await using (var client = new ServiceBusClient(emulator.Messaging))
+        await using (var client = emulator.Client())
         {
             await using var sender = client.CreateSender(name);
             for (var i = 0; i < 30; i++) await sender.SendMessageAsync(new ServiceBusMessage($"{i}") { PartitionKey = $"p{i % 10}" });
@@ -567,7 +605,7 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
         var (from, to) = (Name("q"), Name("q"));
         await _admin.CreateQueueAsync(new CreateQueueOptions(from) { EnablePartitioning = fromPartitioned });
         await _admin.CreateQueueAsync(new CreateQueueOptions(to) { EnablePartitioning = true });
-        await using var client = new ServiceBusClient(emulator.Messaging);
+        await using var client = emulator.Client();
         await using var sender = client.CreateSender(from);
         for (var i = 0; i < 30; i++)
         {
