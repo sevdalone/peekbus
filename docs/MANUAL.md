@@ -117,6 +117,12 @@ Dead letters are grouped by error, with a count for each. Click a group to see o
 
 The fields come from the first 200 messages in the list. Lists inside a body can't be used. Peekbus remembers the grouping and columns of each queue and subscription.
 
+## Save a search
+
+Choose the bookmark in the search box, then **Save**. Peekbus keeps the text you typed and the group you clicked. Open the bookmark in any queue of the same connection and choose a search to use it there. The x removes it.
+
+You can save up to 30 searches for each connection. They are stored as plain text in Peekbus's folder on this computer, and are deleted when you remove the connection. Think twice before you save one that holds personal data.
+
 ## See messages arrive
 
 Turn on **Live** above the list, or press L. It stays on while you look at other queues, until you turn it off or change the connection.

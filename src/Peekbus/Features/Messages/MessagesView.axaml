@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:s="using:Peekbus.Features.Shell" xmlns:vm="using:Peekbus.Features.Messages" xmlns:shell="using:Peekbus.Features.Shell" xmlns:bus="using:Peekbus.Features.Bus" xmlns:tr="using:Peekbus.Features.Trends" x:Class="Peekbus.Features.Messages.MessagesView" x:DataType="shell:ShellViewModel" Classes.extra="{Binding Messages.HasColumns}" Classes.forwards="{Binding Messages.HasNotForwarded}" Classes.many="{Binding Messages.HasManyColumns}">
-  <UserControl.Resources><Flyout x:Key="ExportFlyout" Placement="BottomEdgeAlignedRight" /><Flyout x:Key="FieldFlyout" Placement="BottomEdgeAlignedLeft" />
+  <UserControl.Resources><Flyout x:Key="ExportFlyout" Placement="BottomEdgeAlignedRight" /><Flyout x:Key="FieldFlyout" Placement="BottomEdgeAlignedLeft" /><Flyout x:Key="SavedFlyout" Placement="BottomEdgeAlignedRight" />
     <DataTemplate x:Key="RowTemplate" x:DataType="vm:MessageRow">
       <Grid ColumnDefinitions="48,Auto,118,*,Auto,Auto">
         <CheckBox IsChecked="{Binding IsChecked}" Margin="18,0,0,0" Focusable="False" IsVisible="{Binding $parent[UserControl].((shell:ShellViewModel)DataContext).Messages.CanSelect, FallbackValue=False}" AutomationProperties.Name="Select message" />
@@ -64,7 +64,8 @@
           <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><tr:TrendView /></Flyout></Button.Flyout>
         </Button></Panel>
           <TextBox Grid.Column="4" x:Name="SearchBox" Text="{Binding Messages.Search}" PlaceholderText="Search messages" MaxWidth="260" MinWidth="72" x:FieldModifier="private" HorizontalAlignment="Right" Margin="0,0,0,6" AutomationProperties.Name="Search in messages">
-            <TextBox.InnerLeftContent><s:Icon Kind="text-search" Size="14" Classes="muted" Margin="9,0,0,0" /></TextBox.InnerLeftContent>
+            <TextBox.InnerLeftContent><s:Icon x:Name="SearchIcon" Kind="text-search" Size="14" Classes="muted" Margin="9,0,0,0" /></TextBox.InnerLeftContent>
+            <TextBox.InnerRightContent><Button x:Name="SavedButton" Classes="small quiet" Height="24" Padding="6,0" Margin="0,0,2,0" Cursor="Arrow" IsVisible="{Binding Messages.HasLoaded}" Click="OnSavedAsked" ToolTip.Tip="Saved searches" AutomationProperties.Name="Saved searches"><s:Icon Kind="bookmark" Size="13" Classes="muted" /></Button></TextBox.InnerRightContent>
           </TextBox>
         </Grid>
       </Border>

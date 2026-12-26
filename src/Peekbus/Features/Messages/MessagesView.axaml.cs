@@ -41,6 +41,12 @@ public sealed partial class MessagesView : UserControl
             FieldFlyout.Hide();
             FocusTable();
         };
+        SavedFlyout.Content = _saved;
+        _saved.Finished += () =>
+        {
+            SavedFlyout.Hide();
+            FocusTable();
+        };
         HeaderCells.LayoutUpdated += (_, _) =>
         {
             if (_picker.DataContext is FieldPicker picker) picker.IsTight = HeaderCells.LeftOut > 0;
@@ -71,19 +77,31 @@ public sealed partial class MessagesView : UserControl
     {
         var tabs = new[] { DeadTab, ActiveTab, NotForwardedTab }.Where(t => t.IsVisible).Sum(t => t.Bounds.Width + t.Margin.Left + t.Margin.Right);
         SearchBox.Width = Math.Clamp(Bounds.Width - SideMargins - tabs, 72, 260);
+        SearchIcon.IsVisible = SearchBox.Width >= RoomForIcon;
         SearchBox.PlaceholderText = SearchBox.Width switch { < RoomForHint => "Find", < RoomForFullHint => "Search", _ => "Search messages" };
     }
 
     private const double SideMargins = 40;
+    private const double RoomForIcon = 110;
     private const double RoomForHint = 90;
     private const double RoomForFullHint = 160;
     private readonly ExportView _export = new();
 
     private readonly FieldPickerView _picker = new();
+    private readonly SavedSearchesView _saved = new();
     private int _rowsAbove;
     private object? _lastSelected;
 
     private Flyout FieldFlyout => (Flyout)Resources["FieldFlyout"]!;
+
+    private Flyout SavedFlyout => (Flyout)Resources["SavedFlyout"]!;
+
+    private void OnSavedAsked(object? sender, RoutedEventArgs click)
+    {
+        if (DataContext is not ShellViewModel shell) return;
+        _saved.DataContext = shell.Messages.PickSearch();
+        SavedFlyout.ShowAt(SearchBox);
+    }
 
     private void OnGroupAsked(object? sender, RoutedEventArgs click) => AskFields(GroupButton, m => m.PickGroup(out _));
 

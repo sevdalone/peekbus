@@ -499,7 +499,7 @@ public sealed partial class ShellViewModel : ObservableObject
             Problem = Friendly.Explain(failure);
             return;
         }
-        Messages.Attach(_bus, new QueueViews(_store, connection));
+        Messages.Attach(_bus, new QueueViews(_store, connection), new SavedSearches(_store, connection));
         if (_opensNothing)
         {
             _opensNothing = false;

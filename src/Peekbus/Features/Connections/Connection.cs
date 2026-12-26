@@ -37,6 +37,7 @@ public sealed record Connection(string Id, string Name, ConnectionKind Kind, str
 [JsonSerializable(typeof(List<BusEntity>))]
 [JsonSerializable(typeof(List<ScheduledRun>))]
 [JsonSerializable(typeof(Dictionary<string, QueueView>))]
+[JsonSerializable(typeof(List<SavedSearch>))]
 internal sealed partial class StoreJson : JsonSerializerContext;
 
 public sealed record Candidate(Connection Connection, string Secret);
@@ -96,6 +97,7 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         }
         folder.Delete(ScheduledName(connection));
         folder.Delete(ViewsName(connection));
+        folder.Delete(SearchesName(connection));
         CopiesOf(connection).DeleteAll();
         Save([.. Load().Where(c => c.Id != connection.Id)]);
     }
@@ -149,6 +151,23 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
         }
     }
 
+    public List<SavedSearch> Searches(Connection connection) =>
+        [.. (folder.Read(SearchesName(connection), StoreJson.Default.ListSavedSearch) ?? []).Where(s => s is { IsUsable: true }).Distinct().Take(SavedSearches.Most)];
+
+    public bool KeepSearches(Connection connection, List<SavedSearch> searches)
+    {
+        if (!IsKept(connection)) return true;
+        try
+        {
+            folder.Write(SearchesName(connection), searches, StoreJson.Default.ListSavedSearch);
+            return true;
+        }
+        catch (Exception full) when (full is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     public Copies CopiesOf(Connection connection) => new(folder, secrets, clock ?? TimeProvider.System, connection.Id);
 
     public void DeleteOldCopies() =>
@@ -166,5 +185,6 @@ public sealed class ConnectionStore(AppFolder folder, ISecretStore secrets, Func
     private void Save(List<Connection> connections) => folder.Write(FileName, connections, StoreJson.Default.ListConnection);
     private static string ScheduledName(Connection connection) => $"scheduled-{connection.Id}.json";
     private static string ViewsName(Connection connection) => $"views-{connection.Id}.json";
+    private static string SearchesName(Connection connection) => $"searches-{connection.Id}.json";
     private static string CacheName(Connection connection) => $"entities-{connection.Id}.json";
 }

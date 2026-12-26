@@ -5,6 +5,7 @@
 - Works where the network blocks Service Bus's usual port, as many company networks do. Peekbus notices the block when you add a connection and uses port 443 instead. You can also tick **Port 443** for a connection in Settings.
 - Reads bodies that were compressed with gzip. Search, group, edit and compare them like any other. A message you edit and resend goes out compressed again.
 - **Edit all** also changes properties, and fields inside lists, such as `lines[].qty`.
+- Save a search: the bookmark in the search box keeps the text and the group you chose, for every queue of the connection.
 - Messages that Service Bus couldn’t forward have their own tab, **Not forwarded**. Azure calls them transfer dead letters. Read them, then send them on to where they were going, or delete them.
 - Deferred messages are marked in the **Active** tab, and you can edit, resend or delete them there.
 - Fixed: with the emulator, one queue that forwards stopped the whole list from loading.

@@ -109,6 +109,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     private long _liveBytes;
     private IBus? _bus;
     private QueueViews? _views;
+    private SavedSearches _searches = new();
     private bool _showsAllChips;
     private bool _isCheckingMany;
     private bool _areAllDeferred;
@@ -281,9 +282,10 @@ public sealed partial class MessagesViewModel : ObservableObject
         _edits.Where(e => Entity is { } entity && e.Key.Place == Place(entity, Shelf)).ToDictionary(e => e.Key.Sequence, e => e.Value);
     private MessageFilter CurrentFilter => Chips.FirstOrDefault(c => c.IsOn) is { } on ? new(on.Error, Search, on.IsExact) { Field = _fields.Group, IsBlank = on.IsBlank } : new("", Search) { Field = _fields.Group };
 
-    public void Attach(IBus? bus, QueueViews? views = null)
+    public void Attach(IBus? bus, QueueViews? views = null, SavedSearches? searches = null)
     {
         _views = views;
+        _searches = searches ?? new SavedSearches();
         EndBulk(false);
         _loading.Cancel();
         _bus = bus;
@@ -420,6 +422,26 @@ public sealed partial class MessagesViewModel : ObservableObject
     {
         await Task.Delay(SlowAfter, cancel).ContinueWith(_ => { }, TaskScheduler.Default);
         if (!cancel.IsCancellationRequested && IsLoading && Rows.Count == 0) IsSlow = true;
+    }
+
+    public SavedSearchPicker PickSearch() => new(_searches, SavedSearch.Of(CurrentFilter), Use);
+
+    private async Task Use(SavedSearch search)
+    {
+        var filter = search.Filter;
+        if (search.Field is { } field && field != _fields.Group)
+        {
+            var (entity, shelf) = (Entity, Shelf);
+            UseGroup(field);
+            _showsAllChips = false;
+            Chips = [];
+            var rows = _all.ToList();
+            await Task.Run(() => rows.ForEach(r => r.ValueOf(field)));
+            if (field != _fields.Group || entity?.Key != Entity?.Key || shelf != Shelf) return;
+        }
+        BuildChips(filter);
+        Search = filter.Text;
+        ApplyFilter();
     }
 
     private async Task<bool> Load(MessageFilter filter, bool forgetEmptyFilter = false)
