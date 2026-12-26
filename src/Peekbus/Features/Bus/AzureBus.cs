@@ -309,6 +309,7 @@ public sealed class AzureBus : IBus
     private async Task<IReadOnlyList<BusMessage>> Peek(ServiceBusReceiver receiver, long fromSequence, int count, CancellationToken cancel)
     {
         var messages = new List<BusMessage>(count);
+        var unpacker = new Unpacker();
         while (messages.Count < count)
         {
             var size = Math.Min(count - messages.Count, PeekSize);
@@ -317,7 +318,7 @@ public sealed class AzureBus : IBus
             var page = await receiver.PeekMessagesAsync(size, fromSequence, cancel);
             _pace.Settle(size, page.Sum(Credits));
             if (page.Count == 0) break;
-            foreach (var message in page) messages.Add(Read(message));
+            foreach (var message in page) messages.Add(Read(message, unpacker));
             fromSequence = page[^1].SequenceNumber + 1;
         }
         return messages;
@@ -830,11 +831,11 @@ public sealed class AzureBus : IBus
     {
         var copy = new ServiceBusMessage(original);
         if (!options.KeepMessageIds) copy.MessageId = Guid.NewGuid().ToString("N");
-        if (options.EditedBodies.TryGetValue(original.SequenceNumber, out var body)) copy.Body = BinaryData.FromString(body);
+        if (options.EditedBodies.TryGetValue(original.SequenceNumber, out var body)) copy.Body = BinaryData.FromBytes(Packed.Like(original.Body.ToMemory(), body));
         return copy;
     }
 
-    private static BusMessage Read(ServiceBusReceivedMessage message)
+    private static BusMessage Read(ServiceBusReceivedMessage message, Unpacker unpacker)
     {
         var raw = message.GetRawAmqpMessage().Body;
         var isData = raw.TryGetData(out _);
@@ -843,11 +844,13 @@ public sealed class AzureBus : IBus
         ReadOnlyMemory<byte> body = isData
             ? message.Body.ToMemory()
             : System.Text.Encoding.UTF8.GetBytes(isShown ? value?.ToString() ?? "" : "This message holds an AMQP sequence, which Peekbus can't show yet.");
+        var text = isData ? unpacker.Read(body) : null;
         return new BusMessage
         {
             Sequence = message.SequenceNumber,
             Enqueued = message.EnqueuedTime,
-            Body = body,
+            Body = text ?? body,
+            PackedSize = text is null ? 0 : body.Length,
             IsEditable = isData,
             IsPlaceholder = !isShown,
             Subject = message.Subject ?? "",

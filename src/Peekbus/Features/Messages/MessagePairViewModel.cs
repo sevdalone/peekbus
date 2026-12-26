@@ -112,7 +112,7 @@ public sealed partial class MessagePairViewModel : ObservableObject
     private static IEnumerable<(string, string)> Facts(BusMessage message) =>
         InspectorViewModel.Describe(message).Select(f => (f.Name, f.Value)).Prepend(("Subject", message.Subject))
             .Append(("Tries", message.DeliveryCount.ToString(CultureInfo.InvariantCulture)))
-            .Append(("Size", $"{Math.Max(message.FullSize, message.Body.Length):N0} bytes")).Where(f => f.Item2.Length > 0);
+            .Append(("Size", $"{message.Size:N0} bytes")).Where(f => f.Item2.Length > 0);
 
     private static IReadOnlyList<PairRow> Join(IEnumerable<(string Name, string Value)> left, IEnumerable<(string Name, string Value)> right)
     {

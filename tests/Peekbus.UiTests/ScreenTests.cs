@@ -442,6 +442,21 @@ public class ScreenTests
         Assert.Contains(stage.Shell.Tree.Rows, r => r.Name == "orders" && r.Dead == 214);
     }
 
+    [AvaloniaTheory, InlineData("light"), InlineData("dark")]
+    public async Task A_compressed_message_reads_like_any_other(string theme)
+    {
+        using var stage = await Stage.Sample(theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light);
+        stage.Shell.Tree.Selected = stage.Shell.Tree.Rows.First(r => r.Name == "webhook-out");
+        await stage.Until(() => stage.Shell.Messages is { Title: "webhook-out", Rows.Count: > 0 });
+        Assert.Contains("\"gateway\"", stage.Shell.Inspector.Document.Text);
+        Assert.Contains(stage.Shell.Inspector.Facts, f => f.Value.StartsWith("Compressed with gzip"));
+        stage.Shoot($"packed-{theme}");
+        stage.Shell.SendCopyCommand.Execute(null);
+        await stage.Settle();
+        Assert.Equal("Valid JSON, goes out compressed like the original", stage.Shell.Compose!.BodyNote);
+        stage.Shoot($"packed-copy-{theme}");
+    }
+
     private static IReadOnlyList<BusEntity> LongNames()
     {
         string[] places = ["shop.storefront.contracts.portal.account", "shop.storefront.contracts.events", "shop.storefront.server.features.checkout.payments", "shop.storefront.server.features.catalogue.pricing", "shop.storefront.server.domain.auditing"];

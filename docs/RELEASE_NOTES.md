@@ -3,6 +3,7 @@
 ## Not released yet
 
 - Works where the network blocks Service Bus's usual port, as many company networks do. Peekbus notices the block when you add a connection and uses port 443 instead. You can also tick **Port 443** for a connection in Settings.
+- Reads bodies that were compressed with gzip. Search, group, edit and compare them like any other. A message you edit and resend goes out compressed again.
 
 ## 0.10.1 (2026-12-25)
 

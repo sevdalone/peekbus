@@ -332,14 +332,14 @@ public sealed partial class ComposeViewModel : ObservableObject
     private void CheckBody()
     {
         IsBroken = false;
-        BodyNote = IsBinary ? "Not text, so it goes out unchanged" : "";
+        BodyNote = IsBinary ? "Not text, so it goes out unchanged" : _original is { IsPacked: true } ? "Goes out compressed, like the original" : "";
         if (IsBinary || Document.TextLength is 0 or > CheckedSize) return;
         var text = Document.Text;
         if (!ContentType.Contains("json", StringComparison.OrdinalIgnoreCase) && text.AsSpan().TrimStart() is not ['{' or '[', ..]) return;
         try
         {
             using var json = JsonDocument.Parse(text);
-            BodyNote = "Valid JSON";
+            BodyNote = _original is { IsPacked: true } ? "Valid JSON, goes out compressed like the original" : "Valid JSON";
         }
         catch (JsonException broken)
         {
@@ -537,11 +537,12 @@ public sealed partial class ComposeViewModel : ObservableObject
     private Outgoing Write()
     {
         var body = _original is { } original && Document.Text == _originalText ? original.Body : Encoding.UTF8.GetBytes(Document.Text);
+        if (_original is { IsPacked: true }) body = Packed.Pack(body.Span);
         return new Outgoing(body)
         {
             Subject = Subject.Trim(), MessageId = MessageId.Trim(), SessionId = SessionId.Trim(), CorrelationId = CorrelationId.Trim(), ContentType = ContentType.Trim(),
             ReplyTo = ReplyTo.Trim(), ReplyToSessionId = ReplyToSessionId.Trim(), To = To.Trim(), RoutingKey = RoutingKey.Trim(),
-            Carried = _original?.Properties.Where(p => IsRabbit && !p.IsOwn && Carried.Contains(p.Name)).ToDictionary(p => p.Name, p => p.Value) ?? [],
+            Carried = _original?.Properties.Where(p => IsRabbit && !p.IsOwn && (Carried.Contains(p.Name) || _original.IsPacked && p.Name == "content_encoding")).ToDictionary(p => p.Name, p => p.Value) ?? [],
             Properties = Properties.Where(p => !p.IsBlank).ToDictionary(p => p.Name.Trim(), p => p.Value()!),
         };
     }

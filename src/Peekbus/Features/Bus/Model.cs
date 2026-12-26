@@ -75,6 +75,9 @@ public sealed class BusMessage
     public string RoutingKey { get; init; } = "";
     public long FullSize { get; init; }
     public bool IsCut => FullSize > Body.Length;
+    public long PackedSize { get; init; }
+    public bool IsPacked => PackedSize > 0;
+    public long Size => IsPacked ? PackedSize : Math.Max(FullSize, Body.Length);
     public required ReadOnlyMemory<byte> Body { get; init; }
     public string Subject { get; init; } = "";
     public bool IsSubjectOwn { get; init; } = true;

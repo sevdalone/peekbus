@@ -32,6 +32,8 @@ public sealed class SampleBus : IBus
         new(EntityKind.Queue, "webhook-out", "", 23, 7, ""),
     ];
 
+    private const string PackingQueue = "webhook-out";
+
     private static readonly (string Type, string Description)[] Errors =
     [
         ("Northwind.Payments.PaymentGatewayTimeoutException", "Gateway did not answer in 30 s"),
@@ -52,15 +54,15 @@ public sealed class SampleBus : IBus
         foreach (var shape in Shapes.Where(s => s.Kind != EntityKind.Topic))
         {
             var key = shape.Topic.Length > 0 ? $"{shape.Topic}/{shape.Name}" : shape.Name;
-            _messages[(key, Shelf.Active)] = Fill(shape.Active, now, Shelf.Active);
-            _messages[(key, Shelf.DeadLetters)] = Fill(shape.Dead, now, Shelf.DeadLetters);
+            _messages[(key, Shelf.Active)] = Fill(shape.Active, now, Shelf.Active, shape.Name);
+            _messages[(key, Shelf.DeadLetters)] = Fill(shape.Dead, now, Shelf.DeadLetters, shape.Name);
         }
     }
 
-    private static List<BusMessage> Fill(int count, DateTimeOffset now, Shelf shelf) =>
-        [.. Enumerable.Range(0, count).Select(i => Make(i, count, now, shelf))];
+    private static List<BusMessage> Fill(int count, DateTimeOffset now, Shelf shelf, string name) =>
+        [.. Enumerable.Range(0, count).Select(i => Make(i, count, now, shelf, name == PackingQueue))];
 
-    private static BusMessage Make(int i, int count, DateTimeOffset now, Shelf shelf)
+    private static BusMessage Make(int i, int count, DateTimeOffset now, Shelf shelf, bool isPacked)
     {
         var order = 70_000 + i * 7;
         var dead = shelf == Shelf.DeadLetters;
@@ -88,6 +90,7 @@ public sealed class SampleBus : IBus
             Sequence = 88_000 + i * 3,
             Enqueued = now - TimeSpan.FromMinutes(18) - TimeSpan.FromSeconds((count - i) * 3.7),
             Body = Encoding.UTF8.GetBytes(body),
+            PackedSize = isPacked ? Packed.Pack(Encoding.UTF8.GetBytes(body)).Length : 0,
             Subject = subject,
             MessageId = $"{order:x8}{i:x4}",
             CorrelationId = $"{(uint)(i * 7919 + 48271) * 2654435761u:x8}",
@@ -180,6 +183,7 @@ public sealed class SampleBus : IBus
         Sequence = _nextSequence++,
         Enqueued = message.Enqueued,
         Body = options.EditedBodies.TryGetValue(message.Sequence, out var edited) ? Encoding.UTF8.GetBytes(edited) : message.Body,
+        PackedSize = !message.IsPacked ? 0 : edited is null ? message.PackedSize : Packed.Pack(Encoding.UTF8.GetBytes(edited)).Length,
         Subject = message.Subject,
         MessageId = options.KeepMessageIds ? message.MessageId : Guid.NewGuid().ToString("N"),
         CorrelationId = message.CorrelationId,
@@ -211,7 +215,7 @@ public sealed class SampleBus : IBus
     {
         List<ReadOnlyMemory<byte>> copies;
         lock (_gate) copies = [.. _messages[(entity.Key, shelf)].Where(isChosen).Select(m => (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(
-            new SampleCopy(m.Body.ToArray(), m.Subject, m.CorrelationId, m.SessionId, m.ContentType, m.Properties.ToDictionary(p => p.Name, p => p.Value)), SampleJson.Default.SampleCopy))];
+            new SampleCopy(m.IsPacked ? Packed.Pack(m.Body.Span) : m.Body.ToArray(), m.Subject, m.CorrelationId, m.SessionId, m.ContentType, m.Properties.ToDictionary(p => p.Name, p => p.Value)), SampleJson.Default.SampleCopy))];
         return copies.Count == 0 ? Task.CompletedTask : keep(copies);
     }
 
@@ -221,10 +225,11 @@ public sealed class SampleBus : IBus
             foreach (var copy in copies)
             {
                 var message = JsonSerializer.Deserialize(copy.Span, SampleJson.Default.SampleCopy)!;
+                var text = new Unpacker().Read(message.Body);
                 foreach (var receiver in Receivers(entity))
                     _messages[(receiver, Shelf.Active)].Add(new BusMessage
                     {
-                        Sequence = _nextSequence++, Enqueued = _clock.GetUtcNow(), Body = message.Body, Subject = message.Subject, MessageId = Guid.NewGuid().ToString("N"),
+                        Sequence = _nextSequence++, Enqueued = _clock.GetUtcNow(), Body = text ?? message.Body, PackedSize = text is null ? 0 : message.Body.Length, Subject = message.Subject, MessageId = Guid.NewGuid().ToString("N"),
                         CorrelationId = message.CorrelationId, SessionId = message.SessionId, ContentType = message.ContentType, Properties = [.. message.Properties.Select(p => new MessageProperty(p.Key, p.Value))],
                     });
             }
@@ -313,12 +318,15 @@ public sealed class SampleBus : IBus
                 if (shelf[i].ScheduledFor <= now) shelf[i] = Arrived(shelf[i]);
     }
 
-    private BusMessage Write(Outgoing message, string id, DateTimeOffset? time) => new()
+    private BusMessage Write(Outgoing message, string id, DateTimeOffset? time) => Write(message, id, time, new Unpacker().Read(message.Body));
+
+    private BusMessage Write(Outgoing message, string id, DateTimeOffset? time, byte[]? text) => new()
     {
         Sequence = _nextSequence++,
         Enqueued = _clock.GetUtcNow(),
         ScheduledFor = time,
-        Body = message.Body,
+        Body = text ?? message.Body,
+        PackedSize = text is null ? 0 : message.Body.Length,
         Subject = message.Subject,
         MessageId = id,
         CorrelationId = message.CorrelationId,
@@ -335,6 +343,7 @@ public sealed class SampleBus : IBus
         Sequence = _nextSequence++,
         Enqueued = message.ScheduledFor ?? message.Enqueued,
         Body = message.Body,
+        PackedSize = message.PackedSize,
         Subject = message.Subject,
         MessageId = message.MessageId,
         CorrelationId = message.CorrelationId,

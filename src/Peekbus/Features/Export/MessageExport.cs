@@ -16,7 +16,7 @@ public static partial class MessageExport
     private const int LongestCharacter = 4;
     private static readonly UTF8Encoding Strict = new(false, true);
     private static readonly string[] Columns =
-        ["sequence", "enqueued", "scheduledFor", "subject", "messageId", "correlationId", "sessionId", "contentType", "replyTo", "to", "exchange", "routingKey", "origin", "deliveryCount", "error", "deadLetterReason", "deadLetterDescription", "properties", "body", "bodyEncoding", "bodyFullSize"];
+        ["sequence", "enqueued", "scheduledFor", "subject", "messageId", "correlationId", "sessionId", "contentType", "replyTo", "to", "exchange", "routingKey", "origin", "deliveryCount", "error", "deadLetterReason", "deadLetterDescription", "properties", "body", "bodyEncoding", "bodyFullSize", "bodyCompression"];
 
     public static void Save(string path, ExportFormat format, IReadOnlyList<BusMessage> messages)
     {
@@ -78,6 +78,7 @@ public static partial class MessageExport
             else json.WriteStringValue(body);
             Text("bodyEncoding", Encoding(message, isBase64));
             if (message.IsCut) json.WriteNumber("bodyFullSize", message.FullSize);
+            Text("bodyCompression", Compression(message));
             json.WriteEndObject();
             if (json.BytesPending > FlushAt) json.Flush();
         }
@@ -111,6 +112,8 @@ public static partial class MessageExport
     }
 
     private static string Encoding(BusMessage message, bool isBase64) => message.IsPlaceholder ? "unreadable" : isBase64 ? "base64" : "";
+
+    private static string Compression(BusMessage message) => message.IsPacked ? "gzip" : "";
 
     private static bool IsStructure(ReadOnlySpan<byte> body)
     {
@@ -159,7 +162,7 @@ public static partial class MessageExport
                 message.Sequence.ToString(CultureInfo.InvariantCulture), message.IsTimed ? Time(message.Enqueued) : "", message.ScheduledFor is { } time ? Time(time) : "",
                 message.IsSubjectOwn ? message.Subject : "", message.MessageId, message.CorrelationId, message.SessionId, message.ContentType, message.ReplyTo, message.To, message.Exchange, message.RoutingKey, message.Origin,
                 message.DeliveryCount.ToString(CultureInfo.InvariantCulture), message.Error, message.DeadLetterReason, message.DeadLetterDescription,
-                Properties(message), body, Encoding(message, isBase64), message.IsCut ? message.FullSize.ToString(CultureInfo.InvariantCulture) : "",
+                Properties(message), body, Encoding(message, isBase64), message.IsCut ? message.FullSize.ToString(CultureInfo.InvariantCulture) : "", Compression(message),
             ];
             for (var i = 0; i < cells.Length; i++)
             {

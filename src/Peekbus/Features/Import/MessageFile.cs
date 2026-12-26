@@ -93,7 +93,14 @@ public sealed record MessageFile(string Name, IReadOnlyList<Outgoing> Messages)
         }
     }
 
-    private static byte[]? Body(JsonElement part)
+    private static byte[]? Body(JsonElement part) => Text(part, "bodyCompression") switch
+    {
+        "" => Written(part),
+        "gzip" => Written(part) is { } body ? Packed.Pack(body) : null,
+        _ => null,
+    };
+
+    private static byte[]? Written(JsonElement part)
     {
         if (!part.TryGetProperty("body", out var body)) return null;
         if (body.ValueKind != JsonValueKind.String) return Encoding.UTF8.GetBytes(body.GetRawText());

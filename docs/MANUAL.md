@@ -256,6 +256,10 @@ A dead letter from a subscription goes back to its topic, because Service Bus ca
 
 If Peekbus loses the connection between sending a message and removing the dead letter, the message can be in both places. The result says how many are affected.
 
+### Compressed messages
+
+Some apps compress message bodies with gzip. Peekbus unpacks them, so you can read, search, group, edit and compare them like any other message. The details say how large the body is compressed and unpacked. What you resend, copy or import goes out compressed again. Peekbus doesn't unpack a body that grows beyond 4 MB, isn't text, or was cut because it is too long. Other compression, such as Brotli, isn't recognised.
+
 ## Send a new message
 
 1. Open a queue, topic or subscription and choose **New message**, press ⌘N (Ctrl N), or type `send to refunds` in the command bar. A message for a subscription goes to its topic.
@@ -282,7 +286,7 @@ Scheduled messages waiting in a queue show in its **Active** tab, marked **Sched
 
 Choose **Export**, press ⌘E (Ctrl E), or type `export` in the command bar. It takes the messages you selected or, with nothing selected, all messages in the list. You can select active messages too, but only to export them.
 
-- **JSON** has everything Peekbus read. A JSON body stays as it was, other text is a string, and a binary body is base64 with `bodyEncoding` set.
+- **JSON** has everything Peekbus read. A JSON body stays as it was, other text is a string, and a binary body is base64 with `bodyEncoding` set. A body that was compressed is readable, with `bodyCompression` set to `gzip`.
 - **CSV** has one row per message. Where a spreadsheet would run text as a formula, a `'` goes in front, also after a semicolon or line break inside the text. Use JSON when every character matters.
 
 The panel says when something is missing: messages that aren't loaded yet, edits you haven't sent, or bodies too long for Peekbus to read whole. Exporting reads nothing again from the server.

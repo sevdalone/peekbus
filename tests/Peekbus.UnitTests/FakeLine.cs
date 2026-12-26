@@ -48,7 +48,7 @@ internal sealed class FakeLine : IRabbitLine
             var shown = s.Body[..Math.Min(s.Body.Length, RabbitBus.BodyLimit)];
             var look = RabbitMarks.Look(message, shown);
             var whole = s.Body.Length > shown.Length ? Convert.ToHexString(SHA256.HashData(s.Body)) : "";
-            return new HeldMessage((ulong)i + 1, RabbitMessages.ToBusMessage(message, i + 1, queue, marks.Next(look), shown), s.Properties, s.Body, look, whole);
+            return new HeldMessage((ulong)i + 1, RabbitMessages.ToBusMessage(message, i + 1, queue, marks.Next(look), shown, new Unpacker()), s.Properties, s.Body, look, whole);
         })];
     }
 

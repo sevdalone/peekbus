@@ -229,6 +229,26 @@ public sealed class AzureBusTests(Emulator emulator) : IClassFixture<Emulator>
     }
 
     [Fact]
+    public async Task Compressed_messages_show_their_text_and_stay_compressed()
+    {
+        var name = Name("packed");
+        await _admin.CreateQueueAsync(name);
+        await using var client = new ServiceBusClient(emulator.Messaging);
+        await client.CreateSender(name).SendMessagesAsync(Enumerable.Range(0, 2).Select(i => new ServiceBusMessage(Packed.Pack(System.Text.Encoding.UTF8.GetBytes($$"""{"order":{{i}}}""")))));
+        await using (var receiver = client.CreateReceiver(name))
+            for (var i = 0; i < 2; i++) await receiver.DeadLetterMessageAsync(await receiver.ReceiveMessageAsync(TimeSpan.FromSeconds(10)));
+        var queue = new BusEntity(EntityKind.Queue, name);
+        await using var bus = Bus();
+        var dead = await bus.Peek(queue, Shelf.DeadLetters, 0, 10, default);
+        Assert.Equal(["""{"order":0}""", """{"order":1}"""], dead.Select(m => m.Text));
+        Assert.Equal(2, (await bus.Resend(queue, Shelf.DeadLetters, [.. dead.Select(m => m.Sequence)], new ResendOptions(false, new Dictionary<long, string> { [dead[0].Sequence] = "fixed" }), Quiet, default)).Done);
+        var back = await bus.Peek(queue, Shelf.Active, 0, 10, default);
+        Assert.Equal(["fixed", """{"order":1}"""], back.Select(m => m.Text));
+        Assert.All(back, m => Assert.True(m.IsPacked));
+        Assert.True(Packed.Is((await client.CreateReceiver(name).PeekMessageAsync()).Body));
+    }
+
+    [Fact]
     public async Task Deleting_reports_messages_that_are_already_gone()
     {
         var queue = await DeadQueue(4);

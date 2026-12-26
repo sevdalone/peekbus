@@ -32,7 +32,7 @@ public sealed partial class MessageRow(BusMessage message, RowFields? fields = n
     public string Error => Message.Error;
     public string ShownError => Shorten(Message.Error);
     public string Tries { get; } = message.DeliveryCount.ToString();
-    public string Size { get; } = Math.Max(message.FullSize, message.Body.Length) is var size and < 1024 ? $"{size} B" : $"{Math.Max(message.FullSize, message.Body.Length) / 1024.0:F1} KB";
+    public string Size { get; } = message.Size < 1024 ? $"{message.Size} B" : $"{message.Size / 1024.0:F1} KB";
     public string Spoken => $"{Subject}, {(IsScheduled ? "scheduled for " : "")}{Enqueued}, {ShownError}{(IsNew ? ", new" : "")}{(fields is null ? "" : string.Concat(fields.Columns.Select((c, i) => $", {c.Label} {Cell(i)}")))}{(Bulk is { After.Length: > 0 } bulk ? $", {(bulk.Now.Length > 0 ? $"now {bulk.Now}, " : "")}after the edit {bulk.After}" : "")}";
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Spoken))]

@@ -143,6 +143,8 @@ public sealed partial class InspectorViewModel : ObservableObject
         if (message.ScheduledFor is { } time) yield return new Fact("Scheduled", $"{time.ToLocalTime():MMM d, HH:mm:ss}, not delivered yet", false, false);
         else if (message.IsTimed) yield return new Fact(message.RoutingKey.Length + message.Exchange.Length == 0 ? "Enqueued" : message.DeadLetterReason.Length > 0 ? "Failed" : "Sent", $"{message.Enqueued.ToLocalTime():MMM d, HH:mm:ss}, {Ago(DateTimeOffset.Now - message.Enqueued)}", false, false);
         if (message.IsCut) yield return new Fact("Body", $"Only the first {message.Body.Length / 1024} KB of {message.FullSize / 1024:N0} KB is shown", false, false);
+        else if (message.IsPacked) yield return new Fact("Body", $"Compressed with gzip, {Bytes(message.PackedSize)} for {Bytes(message.Body.Length)}", false, false);
+        else if (Packed.Is(message.Body.Span)) yield return new Fact("Body", "Compressed with gzip. Peekbus can’t show it, because it is too large or not text", false, false);
         yield return new Fact("Exchange", message.Exchange, true, false);
         yield return new Fact("Routing key", message.RoutingKey, true, false);
         yield return new Fact("Message ID", message.MessageId, true, false);
@@ -152,6 +154,8 @@ public sealed partial class InspectorViewModel : ObservableObject
         yield return new Fact("Reply to", message.ReplyToSessionId.Length > 0 ? $"{message.ReplyTo}, session {message.ReplyToSessionId}" : message.ReplyTo, true, false);
         yield return new Fact("To", message.To, true, false);
     }
+
+    private static string Bytes(long size) => size < 1024 ? $"{size} bytes" : $"{size / 1024.0:N1} KB";
 
     internal static string Ago(TimeSpan age) => age switch
     {

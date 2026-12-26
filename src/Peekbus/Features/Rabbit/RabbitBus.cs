@@ -477,7 +477,7 @@ public sealed class RabbitBus : IBus
             }
             if (group.Count == 0) continue;
             tally.Unsure = group.Count;
-            var answers = await _line.Publish([.. group.Select(m => new Parcel(options.Target?.Name ?? m.Message.Origin, Fresh(m.Properties), options.EditedBodies.TryGetValue(m.Message.Key, out var edited) ? Encoding.UTF8.GetBytes(edited) : m.Body))]);
+            var answers = await _line.Publish([.. group.Select(m => new Parcel(options.Target?.Name ?? m.Message.Origin, Fresh(m.Properties), options.EditedBodies.TryGetValue(m.Message.Key, out var edited) ? Packed.Like(m.Body, edited) : m.Body))]);
             tally.NoQueue += answers.Count(a => a == Delivery.NoQueue);
             tally.Refused += answers.Count(a => a == Delivery.Refused);
             var taken = group.Where((_, i) => answers[i] == Delivery.Taken).ToList();

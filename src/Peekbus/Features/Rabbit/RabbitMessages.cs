@@ -23,15 +23,18 @@ internal static class RabbitMessages
     public static IReadOnlyList<BusMessage> ToBusMessages(IReadOnlyList<RabbitMessage> messages, string queue)
     {
         var marks = new RabbitMarks();
+        var unpacker = new Unpacker();
         return [.. messages.Select((message, index) =>
         {
             var body = message.PayloadEncoding == "base64" ? Convert.FromBase64String(message.Payload) : Encoding.UTF8.GetBytes(message.Payload);
-            return ToBusMessage(message, index + 1, queue, marks.Next(RabbitMarks.Look(message, body)), body);
+            return ToBusMessage(message, index + 1, queue, marks.Next(RabbitMarks.Look(message, body)), body, unpacker);
         })];
     }
 
-    public static BusMessage ToBusMessage(RabbitMessage message, long position, string queue, long key, byte[] body)
+    public static BusMessage ToBusMessage(RabbitMessage message, long position, string queue, long key, byte[] body, Unpacker? unpacker = null)
     {
+        var isWhole = body.Length == message.PayloadBytes;
+        var text = isWhole ? unpacker?.Read(body) : null;
         var properties = message.Properties.ValueKind == JsonValueKind.Object ? message.Properties : default;
         var headers = Part(properties, "headers");
         var death = Death(headers);
@@ -44,8 +47,9 @@ internal static class RabbitMessages
             Key = key,
             Origin = origin,
             Enqueued = Time(death, "time") ?? Time(properties, "timestamp") ?? default,
-            Body = body,
-            FullSize = message.PayloadBytes,
+            Body = text ?? body,
+            FullSize = text?.Length ?? message.PayloadBytes,
+            PackedSize = text is null ? 0 : body.Length,
             Subject = type.Length > 0 ? type : routingKey.Length > 0 ? routingKey : message.Exchange,
             IsSubjectOwn = type.Length > 0,
             Exchange = message.Exchange,
@@ -57,7 +61,7 @@ internal static class RabbitMessages
             DeliveryCount = (int)Math.Min(int.MaxValue, Number(headers, "x-delivery-count") ?? Number(death, "count") ?? 0),
             DeadLetterReason = Reason(Text(headers, "x-first-death-reason") is { Length: > 0 } first ? first : Text(death, "reason")),
             DeadLetterDescription = origin.Length > 0 ? $"Came from {origin}" : "",
-            IsEditable = body.Length == message.PayloadBytes && Text(properties, "content_encoding").Length == 0,
+            IsEditable = isWhole && (Text(properties, "content_encoding") is "" || text is not null),
             Properties = [.. Flat(headers), .. Rest(properties), new MessageProperty("redelivered", message.Redelivered ? "true" : "false") { IsOwn = false }],
         };
     }
