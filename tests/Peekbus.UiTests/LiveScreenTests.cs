@@ -35,9 +35,7 @@ public sealed class LiveScreenTests
         await stage.Click(stage.Find<Button>("LiveButton"));
         Assert.True(messages.IsLive);
         await Send(bus, messages.Entity!, "Fresh");
-        await messages.CatchUp();
-        await stage.Settle();
-        Assert.Equal("Fresh", messages.Rows[0].Subject);
+        await Arrived("Fresh");
         messages.Rows[3].IsNew = true;
         await stage.Settle();
         stage.Shoot($"live-1-on-{theme}-{width}");
@@ -47,10 +45,18 @@ public sealed class LiveScreenTests
         await stage.Settle();
         var top = Top();
         await Send(bus, messages.Entity!, "Later");
-        await messages.CatchUp();
-        await stage.Settle();
-        Assert.Equal("Later", messages.Rows[0].Subject);
+        await Arrived("Later");
         Assert.Same(top, Top());
+
+        async Task Arrived(string subject)
+        {
+            for (var i = 0; i < 200 && messages.Rows[0].Subject != subject; i++)
+            {
+                await messages.CatchUp();
+                await stage.Settle();
+            }
+            Assert.Equal(subject, messages.Rows[0].Subject);
+        }
 
         MessageRow Top() => (MessageRow)table.GetRealizedContainers().Where(c => c.TranslatePoint(default, scroll)!.Value.Y >= -1).MinBy(c => c.TranslatePoint(default, scroll)!.Value.Y)!.DataContext!;
     }

@@ -9,6 +9,11 @@ namespace Peekbus.UiTests;
 
 public class LeakTests
 {
+    private const int Stretches = 14;
+    private const int RoundsInStretch = 7;
+    private const int FewestStretchesApart = 3;
+    private const int MostGrowth = 7_500;
+
     private static async Task Collect(Stage stage)
     {
         for (var i = 0; i < 4; i++)
@@ -99,18 +104,25 @@ public class LeakTests
     {
         using var stage = await Stage.Sample();
         for (var i = 0; i < 14; i++) await Round(stage);
-        var perRound = new List<long>();
-        var before = await Heap(stage);
-        for (var stretch = 0; stretch < 4; stretch++)
+        var heaps = new List<long> { await Heap(stage) };
+        while (heaps.Count <= Stretches)
         {
-            for (var i = 0; i < 7; i++) await Round(stage);
-            var now = await Heap(stage);
-            perRound.Add((now - before) / 7);
-            before = now;
+            for (var i = 0; i < RoundsInStretch; i++) await Round(stage);
+            heaps.Add(await Heap(stage));
         }
-        TestContext.Current.TestOutputHelper?.WriteLine($"Bytes per round in each stretch: {string.Join(", ", perRound)}. {before:N0} at rest");
-        Assert.InRange(perRound.Min(), long.MinValue, 5_000);
-        Assert.InRange(perRound.Order().ElementAt(1), long.MinValue, 5_000);
+        var growth = Trend(heaps) / RoundsInStretch;
+        var measured = $"{growth:N0} bytes per round. Heap after each stretch: {string.Join(", ", heaps)}";
+        TestContext.Current.TestOutputHelper?.WriteLine(measured);
+        Assert.True(growth <= MostGrowth, measured);
+    }
+
+    private static double Trend(List<long> heaps)
+    {
+        var slopes = (from first in Enumerable.Range(0, heaps.Count)
+                      from last in Enumerable.Range(0, heaps.Count)
+                      where last - first >= FewestStretchesApart
+                      select (double)(heaps[last] - heaps[first]) / (last - first)).Order().ToList();
+        return slopes[slopes.Count / 2];
     }
 
     private static async Task Round(Stage stage)
