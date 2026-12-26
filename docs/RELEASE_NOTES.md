@@ -1,6 +1,6 @@
 # Release notes
 
-## Not released yet
+## 0.12.0 (2026-12-26)
 
 - Try a few first: tick **Resend 5 first, then wait for me** in the review. Peekbus shows whether they come back as dead letters before you send the rest.
 - Resend slowly: choose a **Speed** in the review, from 1 to 50 messages a second, so an app that has just recovered isn’t flooded.
